@@ -129,7 +129,7 @@ const blankVariant = (productId: number, category: string, product?: any) => ({
   id: 0,
   productId: productId ? String(productId) : '',
   category: category === 'child' ? 'child' : 'adult',
-  gender: fixedGenderForProduct(product),
+  gender: '',
   color: '',
   material: '',
   length: '',
@@ -276,11 +276,11 @@ export function renderInventoryCatalogPanel(ctx: PanelContext) {
       id: variant.id,
       productId: String(variant.productId),
       category: getCatalogVariantCategory(variant),
-      gender: variant.gender || fixedGenderForProduct(product),
-      color: variant.color,
+      gender: variant.gender || 'БЕЗ ПОЛА',
+      color: variant.color || 'БЕЗ ЦВЕТА',
       material: variant.material || 'СТАНДАРТ',
       length: variant.length || 'СТАНДАРТ',
-      sizeLabel: variant.sizeLabel,
+      sizeLabel: variant.sizeLabel || 'БЕЗ РАЗМЕРА',
       sortOrder: String(variant.sortOrder),
     })
     focusCatalogEditor()
@@ -611,7 +611,7 @@ export function renderInventoryCatalogPanel(ctx: PanelContext) {
                     <div>
                       <span className="catalog-detail-eyebrow">{catalogVariantDraft.id ? 'Исправление позиции' : 'Новая позиция'}</span>
                       <h3>{catalogVariantDraft.id ? 'Исправить позицию' : 'Добавить позицию'}</h3>
-                      <p>{catalogVariantDraft.id ? 'Исправляйте только ошибочно указанную характеристику. Если это другая вещь, создайте новую позицию.' : 'Выберите характеристики новой позиции. Для обычного материала или длины можно оставить «Основной».'}</p>
+                      <p>{catalogVariantDraft.id ? 'Исправляйте только ошибочно указанную характеристику. Если это другая вещь, создайте новую позицию.' : 'Выберите характеристики новой позиции. Для обычного материала или длины явно выберите «Стандарт».'}</p>
                     </div>
                     <button className="secondary compact" type="button" onClick={closeEditor}>Закрыть</button>
                   </div>
@@ -626,13 +626,13 @@ export function renderInventoryCatalogPanel(ctx: PanelContext) {
                     </label>
                     <label>
                       <span>Пол</span>
-                      <select value={catalogVariantDraft.productId === String(selectedProduct.id) ? (catalogVariantDraft.gender || fixedGenderForProduct(selectedProduct)) : fixedGenderForProduct(selectedProduct)} onChange={(event) => setCatalogVariantDraft((current: any) => ({ ...current, productId: String(selectedProduct.id), gender: event.target.value }))}>
-                        {!fixedGenderForProduct(selectedProduct) ? <option value="">Выберите для унисекс</option> : null}
+                      <select value={catalogVariantDraft.productId === String(selectedProduct.id) ? (catalogVariantDraft.gender) : fixedGenderForProduct(selectedProduct)} onChange={(event) => setCatalogVariantDraft((current: any) => ({ ...current, productId: String(selectedProduct.id), gender: event.target.value }))}>
+                        <option value="">Выберите пол</option>
                         <option value="МУЖ">МУЖ</option>
                         <option value="ЖЕН">ЖЕН</option>
                         <option value="БЕЗ ПОЛА">Без пола</option>
                       </select>
-                      <small>{fixedGenderForProduct(selectedProduct) ? 'Подставлено по товару. При необходимости пол этой позиции можно исправить.' : 'Для унисекс выберите пол этой позиции.'}</small>
+                      <small>{fixedGenderForProduct(selectedProduct) ? 'Выберите фактический пол позиции.' : 'Если пол не применяется, выберите «Без пола».'}</small>
                     </label>
                     <label>
                       <span>Цвет</span>
