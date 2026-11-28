@@ -12,6 +12,7 @@ const strings=(m:Metrics)=>Object.fromEntries(metricKeys.map(k=>[k,m[k]===null?'
 export function TargetSection({apiFetch}:Props){
  const [month,setMonth]=useState(today().slice(0,7)),[type,setType]=useState<Campaign>('messages')
  const [business,setBusiness]=useState<Business|null>(null)
+ const [pendingChange,setPendingChange]=useState<(()=>void)|null>(null)
  const [rows,setRows]=useState<Daily[]>([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false)
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[date,setDate]=useState(today()),[draft,setDraft]=useState(empty),[revision,setRevision]=useState(0),[dirty,setDirty]=useState(false),[reload,setReload]=useState(0)
  useEffect(()=>{let alive=true;setLoading(true);setError('');setNotice('');setRows([]);setBusiness(null);setDraft(empty());setDirty(false);setRevision(0)
@@ -22,7 +23,7 @@ export function TargetSection({apiFetch}:Props){
   }catch(e){if(alive)setError(e instanceof Error?e.message:'Ошибка загрузки.')}finally{if(alive)setLoading(false)}})()
   return()=>{alive=false}
  },[month,type,reload,apiFetch])
- const change=(fn:()=>void)=>{if(!dirty||window.confirm('Есть несохранённые изменения. Отбросить их?'))fn()}
+ const change=(fn:()=>void)=>{if(dirty)setPendingChange(()=>fn);else fn()}
  const select=(d:string)=>change(()=>{const row=rows.find(r=>r.date===d);setDate(d);setDraft(row?strings(row):empty());setRevision(row?.revision||0);setDirty(false);setError('');setNotice('')})
  const summary=summarize(rows),calc=summary.indicators
  const dates=monthDates(month)
@@ -42,6 +43,7 @@ export function TargetSection({apiFetch}:Props){
  }
  const cell=(r:Metrics,k:MetricKey)=>fmt(r[k]===null?null:r[k]!/(money(k)?100:1),money(k)?2:0)
  return <section className="target-rnp card">
+  {pendingChange&&<div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-label="Несохранённые изменения" onKeyDown={e=>{if(e.key==='Escape')setPendingChange(null)}}><h3>Несохранённые изменения</h3><p>Отбросить введённые данные и перейти к другой записи?</p><div className="modal-actions"><button type="button" className="secondary" autoFocus onClick={()=>setPendingChange(null)}>Продолжить ввод</button><button type="button" className="danger" onClick={()=>{const action=pendingChange;setPendingChange(null);action()}}>Отбросить</button></div></section></div>}
   <div className="target-head"><div><h2>Таргет / РНП</h2><p>Рекламные расходы и результаты по дням.</p></div><label>Месяц<input type="month" value={month} max={today().slice(0,7)} disabled={saving} onChange={e=>{if(e.target.value)change(()=>setMonth(e.target.value))}}/></label><button className="secondary" disabled={saving||loading} onClick={()=>change(()=>setReload(n=>n+1))}>Обновить</button></div>
   <div className="target-tabs">{([['messages','Обычный таргет'],['traffic','Переход']] as const).map(([id,name])=><button key={id} className={type===id?'primary':'secondary'} disabled={saving} onClick={()=>{if(type!==id)change(()=>setType(id))}}>{name}</button>)}</div>
   <p className="muted-note">{type==='messages'?'Кампании для получения обращений.':'Кампании для перехода на страницу компании. Клики по ссылке не равны подтверждённым посещениям профиля.'} Данные направлений хранятся отдельно.</p>

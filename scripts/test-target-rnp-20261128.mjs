@@ -6,7 +6,7 @@ import {handleTargetRoute,targetAccessDenied} from '../worker/domains/target.ts'
 import {normalizeEmployeeRole} from '../worker/core/text.ts'
 const day={budgetKzt:8639200,budgetUsd:19077,impressions:39665,allClicks:990,linkClicks:472,whatsapp:134}
 const d=indicators(day)
-assert.equal(d.cpm.toFixed(2),'2178.07');assert.equal(d.ctr.toFixed(2),'1.19');assert.equal(d.cpc.toFixed(2),'183.03');assert.equal(d.cpl.toFixed(2),'644.72')
+assert.equal(d.cpm.toFixed(2),'2178.04');assert.equal(d.ctr.toFixed(2),'1.19');assert.equal(d.cpc.toFixed(2),'183.03');assert.equal(d.cpl.toFixed(2),'644.72')
 assert.equal(summarize([day,{...day,budgetKzt:10890000,impressions:35000,linkClicks:524,whatsapp:166}]).indicators.cpl.toFixed(2),'650.97')
 assert.equal(summarize([day,{...day,budgetKzt:null}]).indicators.cpl,null)
 assert.equal(indicators({...day,impressions:0}).cpm,null)
