@@ -109,4 +109,58 @@ jobs:
             FROM evidence WHERE v2=0 AND standalone_count>0 AND active_exchanges=0 AND order_status<>'deleted'""")
           select('ALL_ORDER_CASH_CACHE',"""WITH p AS (SELECT order_id,SUM(CASE WHEN amount>0 THEN amount ELSE 0 END) paid FROM payments GROUP BY order_id),r AS (SELECT order_id,SUM(CASE WHEN amount>0 AND COALESCE(status,'completed')<>'cancelled' THEN amount ELSE 0 END) refunded FROM returns GROUP BY order_id) SELECT COUNT(*) AS orders_checked, SUM(CASE WHEN COALESCE(p.paid,0)<>COALESCE(o.received_amount,0) THEN 1 ELSE 0 END) AS received_mismatch,SUM(CASE WHEN COALESCE(r.refunded,0)<>COALESCE(o.return_amount,0) THEN 1 ELSE 0 END) AS refund_mismatch FROM orders o LEFT JOIN p ON p.order_id=o.id LEFT JOIN r ON r.order_id=o.id""")
           print('MAIN_READ_ONLY_AUDIT_COMPLETE')
+          # Each database is queried separately. Only encrypted evidence leaves the runner.
+          import subprocess, gzip, base64, tempfile
+          key="""-----BEGIN PUBLIC KEY-----
+          MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw2uCuzosVfC+X2k0NsQQ
+          MfLCHJBpzGHNoPVMO2oWUeofXXJcsYfdGVI1kxEBuFmlcXe/0qTsBX8dMiOVySks
+          TF8k8IAfwYSpgq0OkPMjarh/fya7PH1h5jC0/BSbLhNvWFn7twcJhWAC1R3bpHSx
+          g3sJr97cwHbbgjuVhVECP2JRazX0CZMPRYQ+YY3Ea9Yxs7yJkIH/6MDoRKA7V18T
+          QDtxeMu+AUzwCZsn5xtlT2C4nMNgIDBTNFakHgo/0S7L/Ve4/6D9G0nWHqPFJXCa
+          ck+topKglw4FlYqKpJtB9yhAiQ6bHr4bBADu3AGMQrnaTHrQp1YGq2SFqYQnDel1
+          pwIDAQAB
+          -----END PUBLIC KEY-----
+          """
+          def read(label, sql):
+              sql=sql.strip()
+              assert re.match(r'(?i)^(WITH|SELECT)\b',sql) and not re.search(r'(?i)\b(UPDATE|DELETE|INSERT|REPLACE|DROP|ALTER|CREATE|ATTACH|DETACH|VACUUM|PRAGMA)\b',sql) and ';' not in sql
+              request=urllib.request.Request(url,data=json.dumps({'sql':sql,'params':[]}).encode(),headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},method='POST')
+              try:
+                  with urllib.request.urlopen(request,timeout=90) as response:
+                      payload=json.load(response)
+              except urllib.error.HTTPError as e:
+                  raise RuntimeError(label+' HTTP '+str(e.code)) from None
+              assert payload['success'] and all(x['success'] for x in payload['result']), label
+              return payload['result'][0]['results']
+          def seal(label, data):
+              # RSA-encrypted random key + AES-encrypted compressed JSON, no cleartext log.
+              with tempfile.TemporaryDirectory() as tmp:
+                  keyfile=tmp+'/public.pem'
+                  open(keyfile,'w').write(key)
+                  pwd=base64.b64encode(os.urandom(32))
+                  encryptedkey=subprocess.run(['openssl','pkeyutl','-encrypt','-pubin','-inkey',keyfile,'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=pwd,stdout=subprocess.PIPE,check=True).stdout
+                  raw=gzip.compress(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode())
+                  enc=subprocess.run(['openssl','enc','-aes-256-cbc','-salt','-pbkdf2','-iter','100000','-pass','stdin'],input=pwd+b'\n'+raw,stdout=subprocess.PIPE,check=True).stdout
+                  print('SEALED_'+label+' '+base64.b64encode(encryptedkey+enc).decode(),flush=True)
+          for env_name, dbid in [('MAIN','17e68a41-1d58-4a36-8a63-47c3e32443c4'),('BRANCH2','0904a573-21ff-44d8-93b0-c9200f771702')]:
+              url='https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+dbid+'/query'
+              rows=read('orders',common+"""SELECT id,order_status,shipping_status,total_amount,paid,refunded,debt_amount,v2,standalone_count,returned_units,returned_line_amount,order_units,line_total,open_reserves,fulfilled_reserves,open_workshop,active_exchanges,later_activity,cohort,last_return_at FROM evidence ORDER BY id""")
+              seal(env_name+'_SUMMARY',rows)
+              # Every suspicious historical return, plus every current debt, including those without a return.
+              predicate="""(o.order_status<>'deleted' AND (o.debt_amount>0 OR EXISTS(SELECT 1 FROM returns r WHERE r.order_id=o.id AND COALESCE(r.status,'completed')<>'cancelled' AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled'))))"""
+              ids="SELECT o.id FROM orders o WHERE "+predicate
+              detail={}
+              detail['orders']=read('order details',"""SELECT o.id,o.order_date,o.shipping_date,o.order_status,o.shipping_status,o.workshop_status,o.total_amount,o.received_amount,o.return_amount,o.debt_amount FROM orders o WHERE """+predicate+" ORDER BY o.id")
+              detail['returns']=read('return details',"""SELECT r.id,r.order_id,r.return_date,r.created_at,r.amount,r.status,CASE WHEN trim(COALESCE(r.comment,''))='' THEN 0 ELSE 1 END AS has_comment FROM returns r WHERE r.order_id IN ("""+ids+") ORDER BY r.order_id,r.id")
+              detail['items']=read('line details',"""SELECT oi.id,oi.order_id,oi.quantity,oi.unit_price,oi.line_total,oi.is_workshop,oi.stock_writeoff_status,oi.shipment_sent_quantity FROM order_items oi WHERE oi.order_id IN ("""+ids+") ORDER BY oi.order_id,oi.id")
+              detail['returned']=read('returned lines',"""SELECT ri.id,ri.return_id,ri.order_item_id,ri.quantity,ri.amount,ri.physical_tracking,CASE WHEN ri.physical_received_at IS NULL THEN 0 ELSE 1 END AS physical_received,ri.inventory_source FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE r.order_id IN ("""+ids+") ORDER BY ri.return_id,ri.id")
+              detail['reserves']=read('reserve details',"""SELECT id,order_id,order_item_id,status,quantity,inventory_source FROM inventory_reservations WHERE order_id IN ("""+ids+") ORDER BY order_id,id")
+              detail['workshop']=read('workshop details',"""SELECT id,order_id,status,quantity FROM workshop_tasks WHERE order_id IN ("""+ids+") ORDER BY order_id,id")
+              detail['payments']=read('payment details',"""SELECT id,order_id,amount,payment_kind,payment_date FROM payments WHERE order_id IN ("""+ids+") ORDER BY order_id,id")
+              detail['activity']=read('activity types',"""SELECT a.order_id,a.event_type,COUNT(*) AS events,MIN(a.created_at) AS first_at,MAX(a.created_at) AS last_at FROM activity_log a WHERE a.order_id IN ("""+ids+") GROUP BY a.order_id,a.event_type ORDER BY a.order_id,a.event_type")
+              for label,data in detail.items():
+                  # Separate small batches, avoiding runner log truncation.
+                  for i in range(0,len(data),100):
+                      seal(env_name+'_'+label.upper()+'_'+str(i//100),data[i:i+100])
+          print('SEALED_EVIDENCE_COMPLETE')
           PY
