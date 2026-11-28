@@ -34,8 +34,8 @@ run("INSERT INTO catalog_products(id,name,category,is_active) VALUES(98002,'QA H
 run("INSERT INTO catalog_variants(id,product_id,gender,color,material,length,size_label,category,is_active) VALUES(98003,98002,'МУЖ','ЧЕРНЫЙ','СТАНДАРТ','СТАНДАРТ','46','adult',1)")
 run("INSERT INTO inventory_stock(id,inventory_source,product_id,variant_id,product_name_snapshot,quantity,reserved_quantity) VALUES(98004,'warehouse',98002,98003,'QA HISTORICAL RETURN',20,0)")
 function fixture(id,{selected=false,received=true,qty=1,reserve=false,late=false,cash=5000,refund=cash,price=20000,returnQty=qty,legacy=false}={}){
- const item=id+1000,ret=id+2000
- run("INSERT INTO orders(id,external_id,order_date,manager_id,order_status,source_type,workshop_status,shipping_status,pricing_mode,total_amount,received_amount,return_amount,debt_amount,created_at,updated_at) VALUES(?,?,'2026-11-01',98001,'active','warehouse','ready',?,?,?,?,?,?,?,?,?)",
+ const item=id+1000,ret=id*10+200000
+ run("INSERT INTO orders(id,external_id,order_date,manager_id,order_status,source_type,workshop_status,shipping_status,pricing_mode,total_amount,received_amount,return_amount,debt_amount,created_at,updated_at) VALUES(?,?,'2026-11-01',98001,'active','warehouse','ready',?,?,?,?,?,?,?,?)",
    id,'QA-OLD-'+id,selected?'sent':'not_sent',legacy?'legacy_total':'itemized_v1',price*qty,cash,refund,Math.max(0,price*qty-cash),stamp,returnedAt)
  run("INSERT INTO order_items(id,order_id,product_id,variant_id,product_name_snapshot,quantity,unit_price,line_total,is_workshop,source_type,stock_writeoff_status,created_at,inventory_obligation_key,inventory_obligation_origin_at) VALUES(?,?,98002,98003,'QA HISTORICAL RETURN',?,?,?,0,'warehouse',?,?,?,?)",
    item,id,qty,price,qty*price,reserve?'reserved':'fulfilled',stamp,'qa-old:'+id,stamp)

@@ -598,6 +598,7 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
        WHERE id=? AND total_amount=? AND updated_at=?
          AND (SELECT COALESCE(SUM(oi.line_total),0) FROM order_items oi
               WHERE oi.order_id=orders.id AND oi.quantity>0)=?
+         `+(wanted.historicalOnly?` AND NOT EXISTS(SELECT 1 FROM order_items oi WHERE oi.order_id=orders.id AND oi.quantity>0)`:'')+`
          AND (SELECT COALESCE(SUM(CASE WHEN pay.amount>0 THEN pay.amount ELSE 0 END),0)
               FROM payments pay WHERE pay.order_id=orders.id)=?`
   ).bind(finalTotal,received,priorRefund+wanted.refund,finalTotal,received,
