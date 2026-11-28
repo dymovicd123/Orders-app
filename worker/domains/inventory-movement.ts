@@ -41,7 +41,7 @@ export async function applyInventoryMovement(
   const comment = cleanText(input.comment);
   const requestId = cleanText(input.requestId) || `manual-${crypto.randomUUID()}`;
   // Validate human-supplied facts before normalizers can supply a default.
-  for (const [index,raw] of (input.items || []).entries()) {
+  for (const [index,raw] of (Array.isArray(input.items) ? input.items : []).entries()) {
     if (!raw || toInt(raw.variantId,0)>0) continue;
     const creates = (movementType === 'arrival' && toInt(raw.quantity,0)>0)
       || (movementType === 'manual_set' && (raw as InventoryItemInput & {createMissingVariant?:boolean}).createMissingVariant === true);
