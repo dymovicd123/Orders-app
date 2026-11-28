@@ -257,9 +257,9 @@ export function useApiClient({ accessRole, targetOnly=false, setError, setMessag
     // Custom headers, signals, cache policies and Request objects keep independent semantics.
     const plainGet = method === 'GET' && !(input instanceof Request)
       && Object.keys(init).every(key => key === 'method')
-    const key = plainGet ? `${accessRole}:${String(input)}` : null
+    const key = plainGet ? `${accessRole}:${targetOnly?'target':'full'}:${String(input)}` : null
     return coalescedReadRef.current(key, mutation, () => fetchWithRetry(input, init))
-  }, [accessRole, fetchWithRetry])
+  }, [accessRole, targetOnly, fetchWithRetry])
 
   return { apiFetch, prepareCriticalRequest, completeCriticalRequest }
 }

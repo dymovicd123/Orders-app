@@ -3473,7 +3473,8 @@ function removeDebtPayment(index: number) {
   if (!authUser) return <AuthGate stage="login" {...authGateProps} />
   if (authUser.mustChangePassword) return <AuthGate stage="change-password" {...authGateProps} />
 
-  if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch}/></main>
+  if(isTargetOnly&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
+  if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch}/></main>
   if (!canOpenWorkspaceSector(accessRole, activeSector)) {
     return <main className="auth-shell" role="status">Открываем раздел «Заказы»…</main>
   }

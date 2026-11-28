@@ -25,7 +25,23 @@ export async function handleTargetRoute(db:D1Database,request:Request,user:AuthU
    const type=campaign(url.searchParams.get('type')),month=url.searchParams.get('month')||'',dates=monthDates(month)
    const result=await db.prepare(`SELECT ${selection} FROM target_daily_metrics WHERE campaign_type=? AND business_date BETWEEN ? AND ? ORDER BY business_date`).bind(type,dates[0],dates.at(-1)).all<Daily>()
    const rows=result.results||[]
-   return json({ok:true,month,type,rows,summary:summarize(rows)})
+   // Business totals are intentionally visible only to admin. They are not
+   // attributed to either advertising direction.
+   let business=null
+   if(user.role==='admin'){
+    const start=dates[0],end=dates.at(-1)
+    const lead=await db.prepare('SELECT COUNT(*) AS records,COALESCE(SUM(accepted_count),0) AS accepted,COALESCE(SUM(bad_count),0) AS bad FROM lead_records WHERE lead_date BETWEEN ? AND ?').bind(start,end).first<{records:number;accepted:number;bad:number}>()
+    const sales=await db.prepare(`WITH history AS (
+      SELECT customer_id,order_date FROM orders WHERE order_status<>'deleted' AND total_amount>0
+      UNION ALL SELECT customer_id,order_date FROM retained_order_summaries s WHERE total_amount>0
+      AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)
+    ), firsts AS (SELECT customer_id,MIN(order_date) AS first_date FROM history WHERE customer_id IS NOT NULL GROUP BY customer_id)
+    SELECT (SELECT COUNT(*) FROM history WHERE order_date BETWEEN ? AND ?) AS orders,
+     (SELECT COUNT(*) FROM firsts WHERE first_date BETWEEN ? AND ?) AS newCustomers`).bind(start,end,start,end).first<{orders:number;newCustomers:number}>()
+    const budgets=await db.prepare('SELECT campaign_type AS type,COUNT(budget_kzt_minor) AS n,SUM(budget_kzt_minor) AS amount FROM target_daily_metrics WHERE business_date BETWEEN ? AND ? GROUP BY campaign_type').bind(start,end).all<{type:string;n:number;amount:number|null}>()
+    business={lead,sales,budgets:budgets.results||[]}
+   }
+   return json({ok:true,month,type,rows,summary:summarize(rows),business})
   }
   if(url.pathname==='/api/target/day'&&request.method==='PUT'){
    const input=await request.json() as Record<string,unknown>,type=campaign(input.type),date=String(input.date||''),rev=input.revision

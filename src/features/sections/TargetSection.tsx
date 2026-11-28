@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {blankMetrics,indicators,metricKeys,monthDates,summarize,type Campaign,type Daily,type MetricKey,type Metrics} from '../../../shared/targetMetrics'
 import '../../styles/target-rnp.css'
 type Props={apiFetch:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>}
+type Business={lead:{records:number;accepted:number;bad:number}|null;sales:{orders:number;newCustomers:number}|null;budgets:{type:string;n:number;amount:number|null}[]}
 const labels:Record<MetricKey,string>={budgetKzt:'Бюджет, ₸',budgetUsd:'Бюджет, $',impressions:'Показы',allClicks:'Все клики',linkClicks:'Клики по ссылке',whatsapp:'Обращения в WhatsApp'}
 const money=(k:MetricKey)=>k==='budgetKzt'||k==='budgetUsd'
 const fmt=(n:number|null,digits=0)=>n===null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:digits})
@@ -10,13 +11,14 @@ const empty=()=>Object.fromEntries(metricKeys.map(k=>[k,''])) as Record<MetricKe
 const strings=(m:Metrics)=>Object.fromEntries(metricKeys.map(k=>[k,m[k]===null?'':String(m[k]!/(money(k)?100:1))])) as Record<MetricKey,string>
 export function TargetSection({apiFetch}:Props){
  const [month,setMonth]=useState(today().slice(0,7)),[type,setType]=useState<Campaign>('messages')
+ const [business,setBusiness]=useState<Business|null>(null)
  const [rows,setRows]=useState<Daily[]>([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false)
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[date,setDate]=useState(today()),[draft,setDraft]=useState(empty),[revision,setRevision]=useState(0),[dirty,setDirty]=useState(false),[reload,setReload]=useState(0)
- useEffect(()=>{let alive=true;setLoading(true);setError('');setNotice('');setRows([]);setDraft(empty());setDirty(false);setRevision(0)
+ useEffect(()=>{let alive=true;setLoading(true);setError('');setNotice('');setRows([]);setBusiness(null);setDraft(empty());setDirty(false);setRevision(0)
   const chosen=month===today().slice(0,7)?today():month+'-01';setDate(chosen)
   void (async()=>{try{const res=await apiFetch('/api/target/month?month='+encodeURIComponent(month)+'&type='+type,{cache:'no-store'}),data=await res.json()
    if(!res.ok||!data.ok)throw Error(data.message||'Не удалось загрузить данные.')
-   if(alive){const loaded=data.rows as Daily[];setRows(loaded);const row=loaded.find(r=>r.date===chosen);if(row){setDraft(strings(row));setRevision(row.revision)}}
+   if(alive){setBusiness(data.business||null);const loaded=data.rows as Daily[];setRows(loaded);const row=loaded.find(r=>r.date===chosen);if(row){setDraft(strings(row));setRevision(row.revision)}}
   }catch(e){if(alive)setError(e instanceof Error?e.message:'Ошибка загрузки.')}finally{if(alive)setLoading(false)}})()
   return()=>{alive=false}
  },[month,type,reload,apiFetch])
@@ -35,7 +37,7 @@ export function TargetSection({apiFetch}:Props){
    }
    const res=await apiFetch('/api/target/day',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({type,date,revision,metrics})})
    const data=await res.json();if(!res.ok||!data.ok)throw Error(data.message||'Не удалось сохранить.')
-   setRows(r=>[...r.filter(x=>x.date!==date),data.row].sort((a,b)=>a.date.localeCompare(b.date)));setRevision(data.row.revision);setDirty(false);setNotice('Данные сохранены.')
+   setRows(r=>[...r.filter(x=>x.date!==date),data.row].sort((a,b)=>a.date.localeCompare(b.date)));setRevision(data.row.revision);setDirty(false);setNotice('Данные сохранены.');if(business){const result=await apiFetch('/api/target/month?month='+encodeURIComponent(month)+'&type='+type,{cache:'no-store'}).catch(()=>null);if(result?.ok){const next=await result.json().catch(()=>null);setBusiness(next?.business||null)}}
   }catch(e){setError(e instanceof Error?e.message:'Ошибка сохранения.')}finally{setSaving(false)}
  }
  const cell=(r:Metrics,k:MetricKey)=>fmt(r[k]===null?null:r[k]!/(money(k)?100:1),money(k)?2:0)
@@ -45,6 +47,7 @@ export function TargetSection({apiFetch}:Props){
   <p className="muted-note">{type==='messages'?'Кампании для получения обращений.':'Кампании для перехода на страницу компании. Клики по ссылке не равны подтверждённым посещениям профиля.'} Данные направлений хранятся отдельно.</p>
   <div className="target-summary">{[['Расход',cell(summary.sums,'budgetKzt')+' ₸'],['Обращения',cell(summary.sums,'whatsapp')],['CTR',fmt(calc.ctr,2)+' %'],['Цена обращения',fmt(calc.cpl,2)+' ₸'],['CPM / 1 000 показов',fmt(calc.cpm,2)+' ₸'],['Заполнено дней',summary.entered+' / '+dates.length]].map(([label,value])=><div className="summary-card" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
   {Object.values(summary.missing).some(Boolean)&&<p className="muted-note">Есть неполные записи. Итоги исходных данных учитывают введённые значения; коэффициенты с пропущенными исходными полями не рассчитываются.</p>}
+  {business&&<div className="mini-panel target-entry"><h3>Продажи и лиды за месяц</h3><div className="target-summary">{[['Принятые лиды',business.lead?.records?fmt(business.lead.accepted):'—'],['Некачественные лиды',business.lead?.records?fmt(business.lead.bad):'—'],['Заказы',fmt(business.sales?.orders??null)],['Новые покупатели',fmt(business.sales?.newCustomers??null)],['Расход: таргет',fmt((business.budgets.find(b=>b.type==='messages')?.amount??null)===null?null:business.budgets.find(b=>b.type==='messages')!.amount!/100,2)+' ₸'],['Расход: переход',fmt((business.budgets.find(b=>b.type==='traffic')?.amount??null)===null?null:business.budgets.find(b=>b.type==='traffic')!.amount!/100,2)+' ₸']].map(([label,value])=><div className="summary-card" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div><p className="muted-note">Общие показатели компании, не результаты конкретной кампании. Заказы с положительной стоимостью по дате заказа; новые покупатели — первый известный заказ с учётом доступного архива. Расходы направлений не складываются без подтверждения отсутствия пересечения.</p></div>}
   <form className="target-entry mini-panel" onSubmit={e=>{e.preventDefault();void save()}}>
    <div className="target-head"><h3>Показатели за день</h3><select aria-label="Дата записи" value={date} disabled={saving||loading} onChange={e=>select(e.target.value)}>{dates.filter(d=>d<=today()).map(d=><option key={d} value={d}>{d.split('-').reverse().join('.')}</option>)}</select></div>
    <div className="target-fields">{metricKeys.map(k=><label key={k}>{labels[k]}<input inputMode={money(k)?'decimal':'numeric'} value={draft[k]} placeholder="Не заполнено" disabled={loading||saving||date>today()} onChange={e=>{setDraft(v=>({...v,[k]:e.target.value}));setDirty(true)}}/></label>)}</div>
