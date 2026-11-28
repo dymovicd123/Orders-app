@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import './inventory-stock-coverage.css'
 
-import { groupModels, totalsFor, fmt, isRisk, isZero, variantGroups, groupColors, sizeTitle, variantState, tone, metricLabels, metricShort, metricOrder, metricText, coverageFilters, selectCoverageRows } from './stockCoverageReportData'
+import { groupModels, totalsFor, fmt, isRisk, isZero, variantGroups, groupColors, sizeTitle, variantState, tone, metricLabels, metricShort, metricOrder, metricText, coverageFilters, selectCoverageRows, forecastHint } from './stockCoverageReportData'
 import type { Row, Coverage, Filter, FocusMetric } from './stockCoverageReportData'
 
 function Metric({label,value,muted=false}:{label:string;value:string;muted?:boolean}){
@@ -46,15 +46,16 @@ function CompactVariants({rows,days}:{rows:Row[];days:number}){
                 return <button key={r.variantId} type="button" className={'coverage-variant coverage-size-tile tile-'+tone(r)+(selected===r.variantId?' is-selected':'')} aria-pressed={selected===r.variantId} aria-label={c.name+' · Размер '+sizeTitle(r)+' · '+g.title+' · '+variantState(r)+(duplicate?' · запись '+(i+1):'')} onClick={()=>setSelected(selected===r.variantId?null:r.variantId)}>
                   <span className="coverage-size-title"><strong>{sizeTitle(r)}</strong><i aria-hidden="true"/></span>
                   {duplicate&&<small className="coverage-size-duplicate">{r.active?'Активный':'Архивный'} · {i+1}</small>}
-                  <span className="coverage-size-main"><small>{metricLabels[focus]}</small><b>{metricText(r,focus)}<small>{r[focus]===null?'':focus==='daysLeft'?' дн.':' шт.'}</small></b></span>
-                  <span className="coverage-size-secondary">{other.map(m=><span key={m}><small title={metricLabels[m]}>{metricShort[m]}</small><b>{metricText(r,m)}</b></span>)}</span>
+                  <span className="coverage-size-main" title={focus==='daysLeft'?forecastHint(r):undefined}><small>{metricLabels[focus]}</small><b>{metricText(r,focus)}<small>{r[focus]===null?'':focus==='daysLeft'?' дн.':' шт.'}</small></b></span>
+                  <span className="coverage-size-secondary">{other.map(m=><span key={m} title={m==='daysLeft'?forecastHint(r):undefined}><small title={metricLabels[m]}>{metricShort[m]}</small><b>{metricText(r,m)}</b></span>)}</span>
                   {full&&<span className="coverage-size-extra"><span>Остаток <b>{fmt(r.physical)}</b></span><span>Резерв <b>{fmt(r.reserved)}</b></span><span>Шт./день <b>{fmt(r.rate,2)}</b></span></span>}
-                  {(r.risk==='not-stocked'||r.risk==='check'||r.risk==='archived'||tone(r)==='negative')&&<small className="coverage-size-status">{variantState(r)}</small>}
+                  {(r.risk==='not-stocked'||r.risk==='check'||r.risk==='archived'||r.forecastState==='insufficient'||tone(r)==='negative')&&<small className="coverage-size-status">{variantState(r)}</small>}
                 </button>
               })}</div>
               {chosen&&<div className="coverage-size-detail" aria-live="polite">
                 <div className="coverage-size-detail-head"><div><strong>{c.name} · {sizeTitle(chosen)}</strong><small>{variantState(chosen)}</small></div><button type="button" className="secondary" onClick={()=>setSelected(null)}>Закрыть</button></div>
                 <div className="coverage-size-detail-metrics"><Metric label="Остаток" value={fmt(chosen.physical)}/><Metric label="Резерв" value={fmt(chosen.reserved)}/><Metric label="Свободно" value={fmt(chosen.free)}/><Metric label="Выдано" value={fmt(chosen.issued)}/><Metric label="Шт./день" value={fmt(chosen.rate,2)}/><Metric label="Дней запаса" value={fmt(chosen.daysLeft,1)}/></div>
+                {chosen.forecastState==='insufficient'&&<small>{forecastHint(chosen)}</small>}
                 {chosen.risk==='check'&&<small>Резерв по журналу: {chosen.activeReserved} шт. Остаток или резерв требуют сверки.</small>}
                 {chosen.risk==='not-stocked'&&<small>На выбранной точке нет записи остатка. Это не подтверждённый ноль.</small>}
               </div>}
@@ -139,7 +140,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
       {!data.reserveModel&&<p className="demand-notice" role="alert">Учёт резервов не подтверждён. Дни запаса не рассчитываются.</p>}
       <div className="coverage-method">
         <span>{hasGaps?'История выдач неполная. Прогноз ориентировочный.':'Прогноз ориентировочный, по зарегистрированным выдачам.'}</span>
-        <details><summary>Как считается</summary><div><p>Остатки на текущий момент. Период включает только завершённые дни. Выдачи берутся из журнала отправок за вычетом отменённых выдач; это не чистые продажи.</p><p>Свободно = остаток − резерв. Дни запаса = свободно / (выдачи / дни). Порог риска: не более 3 свободных единиц или 7 дней запаса при наличии зарегистрированных выдач. В списке моделей показывается минимальный рассчитанный запас среди активных вариантов, а не общий прогноз модели.</p><p>Ноль выдач означает отсутствие записей в журнале за период, а не доказанное отсутствие спроса. Если вариант не числится на точке, остаток неизвестен; он не подменяется нулём. При расхождениях учёта прогноз не выводится.</p>{gaps&&<p>Не включены: старые позиции без журнала — {gaps.unjournaledLines}, выдачи без идентификатора товара — {gaps.unidentifiedDispatches}, остатки без идентификатора — {gaps.unidentifiedStock}.</p>}</div></details>
+        <details><summary>Как считается</summary><div><p>Остатки на текущий момент. Период включает только завершённые дни. Выдачи берутся из журнала отправок за вычетом отменённых выдач; это не чистые продажи.</p><p>Свободно = остаток − резерв. Дни запаса = свободно / (выдачи / дни). Прогноз положительного остатка выводится только при выдаче не менее 5 единиц в 3 разных дня; иначе данных недостаточно. При нулевом свободном остатке и наличии выдач запас равен 0. Дни фактического наличия пока не учитываются. Порог риска: не более 3 свободных единиц или 7 дней запаса при наличии зарегистрированных выдач. В списке моделей показывается минимальный рассчитанный запас среди активных вариантов, а не общий прогноз модели.</p><p>Ноль выдач означает отсутствие записей в журнале за период, а не доказанное отсутствие спроса. Если вариант не числится на точке, остаток неизвестен; он не подменяется нулём. При расхождениях учёта прогноз не выводится.</p>{gaps&&<p>Не включены: старые позиции без журнала — {gaps.unjournaledLines}, выдачи без идентификатора товара — {gaps.unidentifiedDispatches}, остатки без идентификатора — {gaps.unidentifiedStock}.</p>}</div></details>
       </div>
       <div className="coverage-list-head">
         <label className="coverage-search"><span>Поиск товара</span><input value={query} onChange={e=>{setQuery(e.target.value);setLimit(20);setExpanded(null)}} placeholder="Название, цвет или размер"/></label>
