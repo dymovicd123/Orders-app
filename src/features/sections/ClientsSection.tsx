@@ -1,4 +1,7 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import { clientOrderMoney } from '../clients/clientOrderMoney'
+import '../../styles/client-returns-dashboard-pace.css'
+
 type SectionContext = Record<string, any>
 
 export function ClientsSection({ ctx }: { ctx: SectionContext }) {
@@ -35,7 +38,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                 <div>
                   <div className="card-label">Клиенты</div>
                   <h2>История клиентов</h2>
-                  <p>Найдите клиента, посмотрите его заказы и долг. Клиенты создаются из заказов — отдельной CRM здесь нет.</p>
+                  <p>Найдите клиента, посмотрите его заказы, возвраты и задолженность. Клиенты создаются из заказов — отдельной CRM здесь нет.</p>
                 </div>
                 <button className="secondary compact" type="button" onClick={() => void loadClients(false, 0)} disabled={clientBusy}>
                   {clientBusy ? 'Обновляю...' : 'Обновить'}
@@ -47,6 +50,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                 <div className="summary-card"><span>Повторные</span><strong>{clientSummary.repeatClients}</strong></div>
                 <div className="summary-card danger-card"><span>С долгом</span><strong>{clientSummary.debtClients}</strong></div>
                 <div className="summary-card danger-card"><span>Общий долг</span><strong>{formatMoney(clientSummary.totalDebt)}</strong></div>
+                <div className="summary-card"><span>Возвращено клиентам</span><strong>{formatMoney(clientSummary.totalReturns)}</strong></div>
               </div>
     
               <div className="clients-toolbar clients-toolbar-clean">
@@ -85,6 +89,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                         <th>Город</th>
                         <th className="num">Заказов</th>
                         <th className="num">Сумма</th>
+                        <th className="num">Возвраты</th>
                         <th className="num">Долг</th>
                         <th>Последний заказ</th>
                         <th>Менеджеры</th>
@@ -109,7 +114,8 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                             <td>{client.city || client.cities?.[0] || '—'}</td>
                             <td className="num">{client.orderCount}</td>
                             <td className="num">{formatMoney(client.totalAmount)}</td>
-                            <td className={`num ${client.debtAmount > 0 ? 'debt-cell' : ''}`}>{formatMoney(client.debtAmount)}</td>
+                            <td className="num">{client.returnAmount > 0 ? formatMoney(client.returnAmount) : '—'}</td>
+                            <td className={`num ${client.debtAmount > 0 ? 'debt-cell' : ''}`}>{client.debtAmount > 0 ? formatMoney(client.debtAmount) : '—'}</td>
                             <td>{formatDateShort(client.lastOrderAt)}</td>
                             <td>
                               <div className="client-manager-badges">
@@ -125,7 +131,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                           </tr>
                         )
                       }) : (
-                        <tr><td colSpan={7} className="empty-state">Клиенты не найдены. Измените поиск или фильтр.</td></tr>
+                        <tr><td colSpan={8} className="empty-state">Клиенты не найдены. Измените поиск или фильтр.</td></tr>
                       )}
                     </tbody>
                   </table>
@@ -158,6 +164,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                         <div className="client-drawer-stats">
                           <div><span>Заказов</span><strong>{selectedClientSummary.orderCount}</strong></div>
                           <div><span>Сумма</span><strong>{formatMoney(selectedClientSummary.totalAmount)}</strong></div>
+                          <div><span>Возвращено</span><strong>{formatMoney(selectedClientSummary.returnAmount)}</strong></div>
                           <div><span>Долг</span><strong className={selectedClientSummary.debtAmount > 0 ? 'text-danger' : ''}>{formatMoney(selectedClientSummary.debtAmount)}</strong></div>
                           <div><span>Последний</span><strong>{formatDateShort(selectedClientSummary.lastOrderAt)}</strong></div>
                         </div>
@@ -180,7 +187,9 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                           <span>{clientDetails ? `${clientDetails.orders.length} из ${clientDetails.totalOrderCount ?? selectedClientSummary.orderCount}` : '0'}</span>
                         </div>
                         <div className="client-orders-list client-orders-list-drawer">
-                          {(clientDetails?.orders || []).map((order) => (
+                          {(clientDetails?.orders || []).map((order) => {
+                            const money = clientOrderMoney(order)
+                            return (
                             <button key={`client-order-${order.id}`} className={`client-order-card ${isArchivedOrderRecord(order) ? 'is-archived' : ''}`} type="button" onClick={() => void openClientOrder(order)}>
                               <span className="client-order-card-top">
                                 <strong>{order.external_id}</strong>
@@ -190,10 +199,16 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                               <span className="client-order-card-main">{order.itemsText || order.items?.map((item) => item.productName).filter(Boolean).join('; ') || 'Товары не указаны'}</span>
                               <span className="client-order-card-bottom">
                                 <small>{order.manager_name || '—'} · {order.city || '—'} · {orderLifecycleLabel(order)}</small>
-                                <b>{formatMoney(order.total_amount)} / долг {formatMoney(order.debt_amount)}</b>
+                                <span className="client-order-money">
+                                  <b>{formatMoney(money.total)}</b>
+                                  {money.hasReturn ? <span className="client-order-refund">{money.refund > 0 ? 'Возврат: ' + formatMoney(money.refund) : 'Возврат / отмена без выплаты'}</span> : null}
+                                  {money.debt > 0 ? <span className="text-danger">Долг: {formatMoney(money.debt)}</span> : null}
+                                  {!money.hasReturn && money.retainedReturnCount > 0 ? <small>История возвратов: {money.retainedReturnCount}</small> : null}
+                                </span>
                               </span>
                             </button>
-                          ))}
+                            )
+                          })}
                           {clientDetails && !(clientDetails.orders || []).length ? <div className="empty-state">История заказов пуста.</div> : null}
                         </div>
                         {clientDetails?.hasMore ? (

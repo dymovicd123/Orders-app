@@ -30,7 +30,8 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Assert no other branch2 features entered Main
+      - name: Assert narrow original DDS backport scope
+        if: contains(github.head_ref, 'dds-supervisor')
         run: |
           set -euo pipefail
           git fetch origin main

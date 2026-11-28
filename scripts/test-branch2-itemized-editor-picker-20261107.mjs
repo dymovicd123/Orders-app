@@ -9,7 +9,7 @@ const section=fs.readFileSync('src/features/sections/OrderEditorSection.tsx','ut
 const utils=fs.readFileSync('src/app/utils.ts','utf8')
 const app=fs.readFileSync('src/App.tsx','utf8')
 const editSession=fs.readFileSync('src/features/orders/orderEditSessionActions.ts','utf8')
-assert(section.includes('itemizedMode&&<ItemizedOrderEditorWorkspace'),'Modern picker not mounted in order editor')
+assert(section.includes('itemizedMode&&!compositionLockedAfterShipping&&<ItemizedOrderEditorWorkspace'),'Modern picker not mounted in order editor')
 assert(section.includes('!itemizedMode&&<section className="mini-panel">'),'Old product fields not confined to legacy orders')
 assert(section.includes('disabled={savingOrder||Boolean(itemizedMode&&itemPickerBlocking)}'),'Half-finished selection must block order save')
 assert(utils.includes('catalogVariantId: Number(item.variantId || 0) || undefined'),'Existing SKU identity must survive hydration')

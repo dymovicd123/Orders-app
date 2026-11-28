@@ -1,6 +1,7 @@
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
 import { setAppSetting } from '../core/settings.ts'
+import { dashboardPaceDates, calculateDashboardPace, dashboardPaceCashSql } from './dashboard-pace.ts'
 import { readTableColumnSet } from '../core/sql.ts'
 import { canonicalStockPositionValue, cleanText, normalizeExchangeReturnSource, normalizeReturnRestockSource, normalizeSourceType, toInt, upperText, workshopOnlyComment } from '../core/text.ts'
 import { isHumanInventoryModelEnabled } from './catalog.ts'
@@ -706,10 +707,11 @@ export async function getDashboardInsights(db: D1Database) {
   yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
   const yesterday = yesterdayDate.toISOString().slice(0, 10);
   const monthStart = `${today.slice(0, 7)}-01`;
+  const paceDates = dashboardPaceDates(today);
   const lowStockLimit = 5;
   const workshopAgeLimit = 7;
 
-  const [monthRow, monthClientRow, monthPlanRow, monthCashRow] = await Promise.all([
+  const [monthRow, monthClientRow, monthPlanRow, monthCashRow, previousPaceCash, currentComparableCash] = await Promise.all([
     db.prepare(
       `SELECT
          COUNT(*) AS order_count,
@@ -750,7 +752,20 @@ export async function getDashboardInsights(db: D1Database) {
          COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.payment_date BETWEEN ? AND ? AND o.order_status <> 'deleted'), 0) AS total_received,
          COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id = r.order_id WHERE r.return_date BETWEEN ? AND ? AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted'), 0) AS total_returns`
     ).bind(monthStart, today, monthStart, today).first<any>(),
+    db.prepare(dashboardPaceCashSql).bind(
+      paceDates.previousStart, paceDates.previousEnd, paceDates.previousStart, paceDates.previousEnd
+    ).first<{ net_cash: number }>(),
+    paceDates.currentComparisonEnd === today ? Promise.resolve(null) :
+      db.prepare(dashboardPaceCashSql).bind(
+        monthStart, paceDates.currentComparisonEnd, monthStart, paceDates.currentComparisonEnd
+      ).first<{ net_cash: number }>(),
   ]);
+  const monthNetCash = toInt(monthCashRow?.total_received, 0) - toInt(monthCashRow?.total_returns, 0);
+  const pace = calculateDashboardPace(
+    paceDates, monthNetCash, toInt(monthPlanRow?.plan_amount, 0),
+    currentComparableCash ? toInt(currentComparableCash.net_cash, 0) : monthNetCash,
+    toInt(previousPaceCash?.net_cash, 0),
+  );
 
   const dailyResult = await db.prepare(
     `SELECT d.business_date AS date,
@@ -945,6 +960,7 @@ export async function getDashboardInsights(db: D1Database) {
       warehouseWarnings: 0,
       boutiqueWarnings: 0,
     },
+    pace,
     daily: {
       today: mapDaily(today),
       yesterday: mapDaily(yesterday),
