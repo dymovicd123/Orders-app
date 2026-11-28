@@ -385,7 +385,8 @@ export async function resolveCatalogProductAndVariantV2(
   const length = knownFacts.resolve('length', aliasedLength);
   const noGender = explicitNoGender(item.gender);
   const enteredGender = normalizeCatalogCombinationGender(item.gender);
-  let gender = noGender ? '' : enteredGender;
+  let gender = enteredGender;
+  if (noGender) gender = '';
   const productGenderScope = await getCatalogProductGenderScope(db, product.id);
   const fixedProductGender = catalogGenderForProductScope(productGenderScope);
   // Explicitly identified male/female SKU may differ from product default.
