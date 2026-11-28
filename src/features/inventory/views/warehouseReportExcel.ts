@@ -1,3 +1,5 @@
+import { coverageReportData, totalsFor, variantGroups, groupColors, categoryLabel, sizeTitle, colorTitle, variantState, tone } from './stockCoverageReportData.ts'
+import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {integerRu,moneyRu,labelCategory,labelCharacteristic,labelScope,labelSource,labelSourceFilter} from './warehouseReportLocale.ts'
 import { strToU8, zipSync } from 'fflate'
 import type { WarehouseCapitalSnapshot, WarehouseCapitalRow } from '../../../../shared/warehouse-capital-types.ts'
@@ -34,6 +36,7 @@ function reportSheet(name:string,title:string,subtitle:string,headers:string[],r
     if(c.style===0)return {...c,style:14}
     if(c.style===4)return {...c,style:15}
     if(c.style===5)return {...c,style:16}
+    if(c.style===18)return {...c,style:23}
     return c
   }))
   const metricColumn=headers.findIndex(h=>h.includes('Без возвратов')||
@@ -122,6 +125,9 @@ function stylesXml(){
     '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Aptos"/></font>',
     '<font><b/><sz val="11"/><color rgb="FF1C775E"/><name val="Aptos"/></font>',
     '<font><b/><sz val="11"/><color rgb="FF1B334A"/><name val="Aptos"/></font>',
+    '<font><b/><sz val="11"/><color rgb="FFAC382B"/><name val="Aptos"/></font>',
+    '<font><b/><sz val="11"/><color rgb="FF90601A"/><name val="Aptos"/></font>',
+    '<font><b/><sz val="11"/><color rgb="FF705092"/><name val="Aptos"/></font>',
   ].join('')
   const fills=[
     '<fill><patternFill patternType="none"/></fill>',
@@ -132,6 +138,9 @@ function stylesXml(){
     '<fill><patternFill patternType="solid"><fgColor rgb="FFF4F7FA"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FF27578A"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF0EC"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF5E2"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF5EFFB"/></patternFill></fill>',
   ].join('')
   // Keep old style indices stable for existing full-detail sheets.
   // Cells use actual numbers (never strings) with a custom currency/count display format.
@@ -140,14 +149,16 @@ function stylesXml(){
     [0,0,164], [4,3,164], [7,6,0], [5,3,0],
     [6,3,166], [6,4,164], [2,0,0], [8,0,166],
     [9,0,0], [0,5,0], [0,5,3], [0,5,164], [8,0,165],
+    [0,0,167], [10,8,0], [11,9,0], [12,10,0], [4,3,0], [0,5,167],
   ]
   const formats=[
     '<numFmt numFmtId="164" formatCode="'+xml('#,##0 "₸";[Red](#,##0 "₸");0 "₸"')+'"/>',
     '<numFmt numFmtId="165" formatCode="'+xml('0.0" %"')+'"/>',
     '<numFmt numFmtId="166" formatCode="'+xml('#,##0" шт."')+'"/>',
+    '<numFmt numFmtId="167" formatCode="'+xml('0.00')+'"/>',
   ].join('')
-  return head+'<styleSheet xmlns="'+ns+'"><numFmts count="3">'+formats+'</numFmts>'+
-    '<fonts count="10">'+fonts+'</fonts><fills count="8">'+fills+'</fills>'+
+  return head+'<styleSheet xmlns="'+ns+'"><numFmts count="4">'+formats+'</numFmts>'+
+    '<fonts count="13">'+fonts+'</fonts><fills count="11">'+fills+'</fills>'+
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'+
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'+
     '<cellXfs count="'+xfs.length+'">'+xfs.map(([font,fill,format])=>
@@ -463,4 +474,71 @@ export function buildWarehouseCapitalXlsx(args:{
       [T('Методика'),T('Оценочная'),T('Не бухгалтерская стоимость закупок и не гарантированная выручка')],
     ],[58,26,96]))
   return packageSheets(sheets)
+}
+
+const coverageNumber=(n:number|null,decimal=false):Cell=>n===null?T('—'):N(n,decimal?18:4)
+const coverageStateCell=(r:Row)=>T(variantState(r),['empty','negative'].includes(tone(r))?19:r.risk==='low'?20:r.risk==='check'?21:r.risk==='ok'?22:0)
+function coverageSummaryCells(rows:Row[]):Cell[]{
+ const t=totalsFor(rows)
+ return [N(rows.length),coverageNumber(t.free),N(rows.filter(r=>r.free!==null).length),N(t.issued),coverageNumber(t.coverage,true),N(t.risk),N(t.zero),N(t.checks)]
+}
+const coverageHeaders=['Вариантов','Свободно учтено, шт.','С известным остатком','Выдано, шт.','Мин. запас, дней','С риском','Без свободных','На сверку']
+const coverageWidths=[13,18,19,15,17,13,15,13]
+export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
+ const d=coverageReportData(args),sub=d.subtitle+' · '+d.selection
+ const {rows,models,totals}=d
+ const overview:Sheet={name:'Обзор',widths:[22,18,18,22,18,18,22,18],freeze:3,tabColor:'1C775E',overview:true,rows:[],merges:[]}
+ const add=(cells:Cell[])=>{overview.rows.push(cells);return overview.rows.length}
+ const full=(value:string,style:number)=>{const i=add([T(value,style)]);overview.merges!.push('A'+i+':H'+i)}
+ full('ЗАПАСЫ И ДЕФИЦИТ',1);full(sub,2);add([])
+ add([T('Моделей',8),T(''),T('Вариантов',8),T(''),T('С риском',8),T(''),T('Без свободных',8)])
+ overview.merges!.push('A4:B4','C4:D4','E4:F4','G4:H4')
+ add([N(models.length,9),T(''),N(rows.length,9),T(''),N(totals.risk,9),T(''),N(totals.zero,9)])
+ overview.merges!.push('A5:B6','C5:D6','E5:F6','G5:H6');add([])
+ add([T('Свободно учтено',8),T(''),T('Выдано за период',8),T(''),T('Нужно сверить',8),T(''),T('Всего вариантов на точке',8)])
+ overview.merges!.push('A7:B7','C7:D7','E7:F7','G7:H7')
+ add([totals.free===null?T('—',9):N(totals.free,9),T(''),N(totals.issued,9),T(''),N(totals.checks,9),T(''),N(d.allCount,9)])
+ overview.merges!.push('A8:B9','C8:D9','E8:F9','G8:H9');add([])
+ full('СОСТОЯНИЕ ЗАПАСОВ',7)
+ for(const [label,n] of [
+ ['Нет свободных, были выдачи',rows.filter(r=>r.risk==='empty').length],
+ ['Риск дефицита',rows.filter(r=>r.risk==='low').length],
+ ['Есть запас',rows.filter(r=>r.risk==='ok').length],
+ ['Нет выдач в журнале',rows.filter(r=>r.risk==='no-evidence').length],
+ ['Нет свободных, спрос неизвестен',rows.filter(r=>r.risk==='no-stock').length],
+ ['Нет записи остатка',rows.filter(r=>r.risk==='not-stocked').length],
+ ['Нужно сверить',totals.checks],
+ ['Архивные варианты',rows.filter(r=>r.risk==='archived').length],
+ ] as [string,number][]) {
+   const i=add([T(label,13),T(''),T(''),T(''),N(n,4)])
+   overview.merges!.push('A'+i+':D'+i,'E'+i+':H'+i)
+ }
+ full('КАК ЧИТАТЬ ОТЧЁТ',7)
+ full('Сформировано: '+d.when+' · Выборка: '+d.selection,2)
+ for(const note of d.notes){const i=add([T(note,11)]);add([]);overview.merges!.push('A'+i+':H'+(i+1))}
+ full('Листы: Модели → Исполнения → Цвета → Все варианты. Отдельный лист — позиции с риском.',2)
+ const modelRecords:Cell[][]=[],groupRecords:Cell[][]=[],colorRecords:Cell[][]=[],variantRecords:Cell[][]=[],riskRecords:Cell[][]=[]
+ for(const model of models){
+   modelRecords.push([T(model.name,13),...coverageSummaryCells(model.rows)])
+   for(const g of variantGroups(model.rows)){
+     groupRecords.push([T(model.name),T(g.title),...coverageSummaryCells(g.rows)])
+     for(const c of groupColors(g.rows)){
+       colorRecords.push([T(model.name),T(g.title),T(c.name),...coverageSummaryCells(c.rows)])
+       for(const r of c.rows){
+         const record=[T(model.name),T(categoryLabel(r.category)),T(r.gender||'Не указан'),T(r.material||'Не указан'),T(r.length||'Не указана'),T(colorTitle(r)),T(sizeTitle(r)),coverageNumber(r.physical),coverageNumber(r.reserved),coverageNumber(r.free),N(r.issued),coverageNumber(r.rate,true),coverageNumber(r.daysLeft,true),coverageStateCell(r),T(r.active?'Активный':'Архивный')]
+         variantRecords.push(record)
+         if(r.risk==='empty'||r.risk==='low'||r.risk==='check'||(r.free!==null&&r.free<0))riskRecords.push(record)
+       }
+     }
+   }
+ }
+ const detailHeaders=['Модель','Категория','Пол','Материал','Длина','Цвет','Размер','Остаток','Резерв','Свободно','Выдано','Шт./день','Дней запаса','Состояние','Каталог']
+ const detailWidths=[35,17,12,24,20,23,15,13,13,14,13,14,16,34,15]
+ return packageSheets([overview,
+ reportSheet('Модели','ЗАПАСЫ ПО МОДЕЛЯМ',sub,['Модель',...coverageHeaders],modelRecords,[38,...coverageWidths]),
+ reportSheet('Исполнения','МОДЕЛЬ · МАТЕРИАЛ · ДЛИНА',sub,['Модель','Исполнение',...coverageHeaders],groupRecords,[35,52,...coverageWidths]),
+ reportSheet('Цвета','ЦВЕТА ВНУТРИ ИСПОЛНЕНИЙ',sub,['Модель','Исполнение','Цвет',...coverageHeaders],colorRecords,[35,48,24,...coverageWidths]),
+ reportSheet('Требуют внимания','РИСК ДЕФИЦИТА И СВЕРКА',sub,detailHeaders,riskRecords,detailWidths),
+ reportSheet('Все варианты','ВСЕ ВАРИАНТЫ ВЫБОРКИ',sub,detailHeaders,variantRecords,detailWidths)
+ ])
 }
