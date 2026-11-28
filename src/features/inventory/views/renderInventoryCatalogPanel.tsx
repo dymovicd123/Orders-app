@@ -125,7 +125,7 @@ const executionLabel = (material: unknown, length: unknown) => {
   return `${materialText} · ${lengthText}`
 }
 
-const blankVariant = (productId: number, category: string, product?: any) => ({
+const blankVariant = (productId: number, category: string, _product?: any) => ({
   id: 0,
   productId: productId ? String(productId) : '',
   category: category === 'child' ? 'child' : 'adult',
