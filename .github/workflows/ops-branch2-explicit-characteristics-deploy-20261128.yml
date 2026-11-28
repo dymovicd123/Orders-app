@@ -1,0 +1,63 @@
+name: Verify and deploy explicit characteristics to Branch2 only
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - '.github/workflows/ops-branch2-explicit-characteristics-deploy-20261128.yml'
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-explicit-characteristics-deploy-20261128'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7c4d66e622e1babf5f4d3ad2df5d2078840fd2da
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Assert exact Branch2 revision and isolated D1 binding
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "7c4d66e622e1babf5f4d3ad2df5d2078840fd2da"
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "7c4d66e622e1babf5f4d3ad2df5d2078840fd2da"
+          grep -Eq '"name"[[:space:]]*:[[:space:]]*"orders-app-branch2"' wrangler.jsonc
+          grep -q '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          ! grep -q '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+      - run: npm ci
+      - run: node scripts/test-explicit-custom-characteristics-20261128.mjs
+      - run: npm run build
+      - name: Deploy pinned Branch2 Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const src=readFileSync('wrangler.jsonc','utf8');
+          const safe=src.replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,'');
+          writeFileSync('.branch2-explicit-verified.jsonc',safe);
+          NODE
+          npx --no-install wrangler deploy --config .branch2-explicit-verified.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/branch2-deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/branch2-deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Confirm actual live Branch2 version and strict validator
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL" > /tmp/live-worker
+          grep -q 'requireCustomCharacteristics' /tmp/live-worker
+          grep -q 'explicitNoGender' /tmp/live-worker
+          ! grep -q 'Выбранный вариант товара не совпадает с действующей позицией каталога' /tmp/live-worker
+          curl -fsS https://orders-app-branch2.orders-clothes.workers.dev/api/health | jq -e '.ok == true'
+          echo "BRANCH2_EXPLICIT_CHARACTERISTICS_LIVE_VERIFIED revision=7c4d66e622e1babf5f4d3ad2df5d2078840fd2da version=$EXPECTED_VERSION"
