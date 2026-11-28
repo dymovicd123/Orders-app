@@ -48,7 +48,9 @@ jobs:
           JS
           npx --no-install wrangler deploy --config .main-editor-exact-sku.jsonc --name orders-app --keep-vars --strict --dry-run --outdir .main-editor-preview
       - name: Publish verified Main Worker only
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'fix(main): exact SKU order editor 20261128')
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          startsWith(github.event.head_commit.message, 'fix(main): exact SKU order editor 20261128')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
