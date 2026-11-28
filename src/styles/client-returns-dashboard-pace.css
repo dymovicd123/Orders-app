@@ -1,0 +1,11 @@
+.dashboard-pace-panel { margin-top: 14px; margin-bottom: 14px; }
+.dashboard-pace-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dashboard-pace-grid .summary-card { min-width: 0; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.dashboard-pace-grid .summary-card small { font-size: .82rem; line-height: 1.4; }
+.dashboard-pace-panel > .mini-panel-note { margin-top: 10px; }
+.client-order-money { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; text-align: right; }
+.client-order-refund { font-weight: 600; color: #b45309; }
+.clients-home .client-order-card-bottom { flex-wrap: wrap; }
+.clients-home .client-order-money b { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 850px) { .dashboard-pace-grid { grid-template-columns: 1fr; } }
+@media (max-width: 820px) { .client-order-money { align-items: flex-start; text-align: left; } }
