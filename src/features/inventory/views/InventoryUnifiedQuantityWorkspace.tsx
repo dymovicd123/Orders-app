@@ -215,8 +215,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   function addFirstCatalogVariant(group: Group) {
     if ((mode !== 'arrival' && mode !== 'manual_set') || !group.productId) return
     const category: 'adult' | 'child' = group.category === 'child' ? 'child' : 'adult'
-    const gender = group.genderScope === 'female' ? 'ЖЕН'
-      : group.genderScope === 'male' ? 'МУЖ' : firstVariant.gender.trim().toUpperCase()
+    const gender = firstVariant.gender.trim().toUpperCase()
     const quantity = Number(firstVariant.quantity)
     if (!['ЖЕН','МУЖ','БЕЗ ПОЛА'].includes(gender)
       || !firstVariant.material.trim() || !firstVariant.length.trim() || !firstVariant.color.trim()
@@ -635,8 +634,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
                 {(mode === 'arrival' || mode === 'manual_set') && activeGroup.productId ? <>
                   <p>{mode === 'arrival' ? 'Создайте первый вариант прямо в приходе.' : 'Укажите первый вариант и его фактический остаток.'}</p>
                   <div className="inventory-arrival-common-grid">
-                    {!['female','male'].includes(activeGroup.genderScope || '') &&
-                      <label>Пол <select value={firstVariant.gender} onChange={e=>setFirstVariant(old=>({...old,gender:e.target.value}))}>
+                    {<label>Пол <select value={firstVariant.gender} onChange={e=>setFirstVariant(old=>({...old,gender:e.target.value}))}>
                         <option value="">Выберите пол</option><option value="ЖЕН">ЖЕН</option><option value="МУЖ">МУЖ</option><option value="БЕЗ ПОЛА">Без пола</option>
                       </select></label>}
                     <label>Материал <input placeholder="Стандарт или материал" value={firstVariant.material} onChange={e=>setFirstVariant(old=>({...old,material:e.target.value}))} /></label>
