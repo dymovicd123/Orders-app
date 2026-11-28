@@ -96,6 +96,15 @@ jobs:
           const oldError=bundle.includes('Выбранный вариант товара не совпадает с действующей позицией каталога')
           const pickerError=bundle.includes('Характеристики выбранного товара изменились в каталоге')
           console.log('LIVE_EDITOR_CODE_EVIDENCE '+JSON.stringify({bytes:bundle.length,oldError,pickerError}))
+          const needle='Выбранный вариант товара не совпадает с действующей позицией каталога'
+          const hits=[]
+          for(let at=bundle.indexOf(needle);at>=0;at=bundle.indexOf(needle,at+needle.length)){
+            const ctx=bundle.slice(Math.max(0,at-650),at+350)
+            hits.push({offset:at,sourceMap:ctx.includes('\\n'),context:ctx})
+            if(hits.length>=5)break
+          }
+          console.log('LIVE_OLD_ERROR_CONTEXT '+JSON.stringify(hits))
+          console.log('LIVE_NEW_EDITOR_MARKER '+JSON.stringify({oldGuard:bundle.includes('chosen.variantId !== resolved.variantId'),newComment:bundle.includes('Do not re-resolve it through aliases or incomplete legacy facts'),newHydrate:bundle.includes('hydratePickedOrderItems(db, [{ ...item }])'),contentType:live.headers.get('content-type')}))
           const {hydratePickedOrderItems}=await import('./worker/domains/order-source-picker.ts')
           const row=duplicates.find(x=>x.id===2110)
           const picked=normalizeOrderItems([{productName:products.find(p=>p.id===30).name,audienceType:'ДЕТСКИЙ',gender:row.gender,color:row.color,material:row.material,length:row.length,size:row.size_label,catalogVariantId:2110,sourceType:'boutique',quantity:1,unitPrice:10000}],'boutique')
