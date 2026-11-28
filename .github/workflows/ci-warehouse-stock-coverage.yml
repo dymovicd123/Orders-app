@@ -8,6 +8,8 @@ on:
       - 'src/features/inventory/views/InventoryStockCoverage.tsx'
       - 'src/features/inventory/views/InventoryDemandStatistics.tsx'
       - 'scripts/test-warehouse-stock-coverage-20261128.mjs'
+      - 'scripts/test-warehouse-stock-coverage-ui-20261128.mjs'
+      - 'src/features/inventory/views/inventory-stock-coverage.css'
       - '.github/workflows/ci-warehouse-stock-coverage.yml'
 permissions:
   contents: read
@@ -23,4 +25,5 @@ jobs:
       - run: npm ci
       - run: node --experimental-strip-types scripts/test-warehouse-stock-coverage-20261128.mjs
       - run: node scripts/test-stage05-warehouse-demand.mjs
+      - run: node scripts/test-warehouse-stock-coverage-ui-20261128.mjs
       - run: npm run build
