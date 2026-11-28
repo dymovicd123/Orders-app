@@ -1,0 +1,125 @@
+name: Branch2 exact historical cancellation test
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-legacy-return-cancellation-test-20261128.yml']
+permissions:
+  contents: read
+concurrency:
+  group: branch2-legacy-return-cancellation-test
+  cancel-in-progress: false
+jobs:
+  correction:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-legacy-return-cancellation-test-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e79994e4f5c5b3010b3966cf6b5c5c29a7aa3db0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Correct one verified cancelled purchase on TEST D1 using canonical Return V2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_BASE_REF" = branch2
+          test "$(git rev-parse HEAD)" = "e79994e4f5c5b3010b3966cf6b5c5c29a7aa3db0"
+          grep -Fq '"name": "orders-app-branch2"' wrangler.jsonc
+          grep -Fq '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          ! grep -Fq '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {createHash} from 'node:crypto'
+          import {previewUnifiedReturnV2LineEvidence} from './worker/domains/return-v2-unified-line-evidence.ts'
+          import {postUnifiedReturnV2Prototype} from './worker/domains/return-v2-unified-posting-prototype.ts'
+          import {readOldReturnBaseline} from './worker/domains/return-v2-legacy-contract-baseline.ts'
+          import {readVersionedReturnMoney} from './worker/domains/return-v2-financial-projection.ts'
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query'
+          const hash=x=>createHash('sha256').update(String(x)).digest('hex')
+          const requestId='ops-branch2-historical-cancellation-test-20261128-a'
+          async function query(body){
+            const response=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)})
+            const result=await response.json()
+            if(!response.ok||!result.success||!Array.isArray(result.result)||result.result.some(r=>!r.success))
+              throw Error('D1 request failed: '+response.status+' '+(result.errors||[]).map(e=>e.message).join('; ').slice(0,250))
+            return result.result
+          }
+          let permittedBatch=false,batches=0
+          class Statement{
+            constructor(sql,params=[]){this.sql=sql;this.params=params}
+            bind(...params){return new Statement(this.sql,params)}
+            payload(){return {sql:this.sql,params:this.params.map(v=>v===null?null:String(v))}}
+            async all(){assert.match(this.sql.trim(),/^(SELECT|WITH)\b/i);return (await query(this.payload()))[0]}
+            async first(column){const r=(await this.all()).results[0]??null;return column&&r?r[column]:r}
+            async run(){throw Error('Unexpected non-batch write')}
+          }
+          const db={prepare:sql=>new Statement(sql),batch:async statements=>{
+            assert(permittedBatch&&batches++===0,'Only one atomic write batch allowed')
+            assert(statements.length>=10&&statements.length<=80)
+            return query({batch:statements.map(s=>s.payload())})
+          }}
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const one=async(sql,...p)=>{const x=await all(sql,...p);assert.equal(x.length,1);return x[0]}
+          const prior=await all('SELECT id,order_id,return_id,final_total,cash_refund FROM return_v2_unified_postings WHERE request_id=?',requestId)
+          if(prior.length){assert.equal(prior.length,1);assert.equal(prior[0].final_total,0);assert.equal(prior[0].cash_refund,0);console.log('ALREADY_POSTED_NO_REPEAT_WRITE');process.exit(0)}
+          const candidates=await all(`SELECT o.id,oi.id AS item_id,r.id AS return_id,o.updated_at,o.total_amount,o.received_amount,o.return_amount,o.debt_amount,o.pricing_mode,r.comment
+              FROM orders o JOIN order_items oi ON oi.order_id=o.id AND oi.quantity=1
+              JOIN returns r ON r.order_id=o.id AND COALESCE(r.status,'completed')='completed'
+              WHERE o.order_status='active' AND o.shipping_status='not_sent' AND o.pricing_mode='itemized_v1'
+                AND o.debt_amount>0 AND o.received_amount=o.return_amount AND o.return_amount>0
+                AND (SELECT COUNT(*) FROM order_items x WHERE x.order_id=o.id AND x.quantity>0)=1
+                AND (SELECT COUNT(*) FROM returns x WHERE x.order_id=o.id AND COALESCE(x.status,'completed')='completed')=1
+                AND r.amount=o.received_amount
+                AND NOT EXISTS(SELECT 1 FROM return_items ri WHERE ri.return_id=r.id)
+                AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.order_id=o.id AND COALESCE(e.status,'completed')<>'cancelled')
+                AND NOT EXISTS(SELECT 1 FROM order_dispatches d WHERE d.order_id=o.id)
+                AND NOT EXISTS(SELECT 1 FROM workshop_tasks w WHERE w.order_id=o.id)
+                AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.created_at>r.created_at)
+                AND NOT EXISTS(SELECT 1 FROM activity_log a WHERE a.order_id=o.id AND a.created_at>r.created_at)
+                AND NOT EXISTS(SELECT 1 FROM return_v2_unified_postings p WHERE p.order_id=o.id)
+                AND NOT EXISTS(SELECT 1 FROM return_v2_postings p WHERE p.order_id=o.id)`)
+          const matches=candidates.filter(o=>hash([o.id,o.item_id,o.return_id,o.total_amount,o.received_amount,o.return_amount,o.debt_amount].join(':'))==='01e22da7e6aac250ac56afa668376551576777ae11c0c7ec96914e291e21e312')
+          assert.equal(matches.length,1,'Audited order fingerprint no longer matches; no changes')
+          const order=matches[0],id=order.id,itemId=order.item_id
+          assert(/отмен|отказ/i.test(String(order.comment||'')),'No cancellation evidence')
+          const cash=()=>all('SELECT id,amount FROM payments WHERE order_id=? ORDER BY id',id)
+          const returns=()=>all('SELECT id,amount,status FROM returns WHERE order_id=? ORDER BY id',id)
+          const reserve=()=>one('SELECT id,order_item_id,inventory_source,variant_id,quantity,status FROM inventory_reservations WHERE order_id=? AND order_item_id=?',id,itemId)
+          const rb=await reserve()
+          assert.equal(rb.status,'active');assert.equal(rb.quantity,1);assert(rb.variant_id)
+          const stock=()=>one('SELECT id,quantity,reserved_quantity FROM inventory_stock WHERE inventory_source=? AND variant_id=?',rb.inventory_source,rb.variant_id)
+          const otherReserves=()=>all('SELECT id,order_id,order_item_id,quantity,status FROM inventory_reservations WHERE inventory_source=? AND variant_id=? AND order_id<>? ORDER BY id',rb.inventory_source,rb.variant_id,id)
+          const movements=()=>one('SELECT COUNT(*) AS n,COALESCE(SUM(quantity_delta),0) AS net FROM inventory_movements WHERE inventory_source=? AND variant_id=?',rb.inventory_source,rb.variant_id)
+          const financialEvents=()=>all('SELECT id,event_type,amount_delta FROM financial_events WHERE order_id=? ORDER BY id',id)
+          const cb=await cash(),retb=await returns(),sb=await stock(),ob=await otherReserves(),mb=await movements(),fb=await financialEvents()
+          const preview=await previewUnifiedReturnV2LineEvidence(db,id)
+          const baseline=await readOldReturnBaseline(db,id)
+          assert.equal(preview.lines.length,1)
+          const line=preview.lines[0]
+          assert.equal(line.orderItemId,itemId);assert.equal(line.proposedAction,'cancel_unshipped_reservation')
+          assert.equal(line.requiresReview,false);assert.equal(line.availableQuantity,1);assert.equal(line.selectedSaleValue,order.total_amount)
+          assert.equal(line.plannedReserveRelease,1);assert.equal(line.expectedPhysicalStockDelta,0)
+          assert.equal(baseline.returns.length,1);assert.equal(baseline.lines.length,0);assert.equal(baseline.previousRefund,order.received_amount);assert.equal(baseline.reduction,0)
+          console.log('TEST_CANDIDATE_PRECHECK_PASS: exact order fingerprint, single unsent line, confirmed cancellation hint, full historical cash refund, no later activity, canonical reservation')
+          permittedBatch=true
+          const input={requestId,orderId:id,expectedOrderVersion:preview.orderVersion,items:[{orderItemId:itemId,quantity:1,receiptIntent:'pending'}],refundAmount:0}
+          const result=await postUnifiedReturnV2Prototype(db,input)
+          permittedBatch=false
+          assert(result.ok&&result.fullTermination);assert.equal(result.remainingSale,0);assert.equal(result.cashRefund,0);assert.equal(batches,1)
+          const current=await one('SELECT total_amount,received_amount,return_amount,debt_amount,shipping_status FROM orders WHERE id=?',id)
+          assert.equal(current.total_amount,0);assert.equal(current.debt_amount,0);assert.equal(current.received_amount,order.received_amount);assert.equal(current.return_amount,order.return_amount);assert.equal(current.shipping_status,'not_sent')
+          assert.deepEqual(await cash(),cb);assert.deepEqual((await returns()).filter(r=>r.id!==result.returnId),retb)
+          const newReturn=await one('SELECT amount FROM returns WHERE id=? AND order_id=?',result.returnId,id);assert.equal(newReturn.amount,0)
+          const after=await stock();assert.equal(after.quantity,sb.quantity);assert.equal(after.reserved_quantity,sb.reserved_quantity-1)
+          assert.equal((await reserve()).status,'released');assert.deepEqual(await otherReserves(),ob);assert.deepEqual(await movements(),mb);assert.deepEqual(await financialEvents(),fb)
+          const item=await one('SELECT quantity,line_total FROM order_items WHERE id=? AND order_id=?',itemId,id);assert.equal(item.quantity,0);assert.equal(item.line_total,0)
+          const money=await readVersionedReturnMoney(db,id);assert.equal(money.kind,'return_v2');assert.equal(money.currentSale,0);assert.equal(money.netHeld,0);assert.equal(money.debt,0)
+          const replay=await postUnifiedReturnV2Prototype(db,input);assert.equal(replay.replayed,true);assert.equal(batches,1)
+          console.log('BRANCH2_HISTORICAL_CANCELLATION_VERIFIED '+JSON.stringify({fullTermination:true,debtZero:true,cashUnchanged:true,additionalRefund:0,reservationReleased:1,physicalStockDelta:0,otherReservationsUnchanged:true,physicalMovementsUnchanged:true,financialEventsUnchanged:true,replaySafe:true}))
+          JS
