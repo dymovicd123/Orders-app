@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import './inventory-stock-coverage.css'
 
 type Row = {
-  variantId:number; productId:number|null; product:string; gender:string|null; color:string|null; material:string|null; length:string|null; size:string|null;
+  variantId:number; productId:number|null; product:string; category:string|null; gender:string|null; color:string|null; material:string|null; length:string|null; size:string|null;
   active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number;
   free:number|null; rate:number|null; daysLeft:number|null; risk:string
 }
@@ -32,36 +32,82 @@ function groupModels(rows:Row[]) {
   return [...groups.values()].map(g=>({...g,rows:g.rows.sort(compareRows)}))
     .sort((a,b)=>(priority[a.rows[0].risk]??9)-(priority[b.rows[0].risk]??9)||b.rows.filter(isRisk).length-a.rows.filter(isRisk).length||a.name.localeCompare(b.name,'ru'))
 }
-function totalsFor(rows:Row[],days:number){
+function totalsFor(rows:Row[]){
   const recorded=rows.filter(r=>r.free!==null)
   const free=recorded.length?recorded.reduce((n,r)=>n+r.free!,0):null
   const issued=rows.reduce((n,r)=>n+r.issued,0)
-  const incomplete=rows.some(r=>r.risk==='check')
-  const coverage=free!==null&&issued>0&&!incomplete?Math.max(0,free)/issued*days:null
+  const knownDays=rows.flatMap(r=>r.daysLeft===null||!r.active?[]:[r.daysLeft])
+  const coverage=knownDays.length?Math.min(...knownDays):null
   return {free,issued,coverage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
 }
 function Metric({label,value,muted=false}:{label:string;value:string;muted?:boolean}){
   return <span className={'coverage-metric'+(muted?' is-muted':'')}><small>{label}</small><b>{value}</b></span>
 }
-function VariantLine({row:r,days}:{row:Row;days:number}) {
-  return <div className="coverage-variant">
-    <div className="coverage-variant-line">
-      <span className="coverage-variant-name"><strong>{variantTitle(r)}</strong><small>{[r.gender,r.material,r.length].filter(Boolean).join(' · ')}</small><span className={'coverage-state coverage-'+r.risk}>{labels[r.risk]||r.risk}</span></span>
-      <Metric label="Свободно" value={r.free===null?'—':fmt(r.free)+' шт.'}/>
-      <Metric label={'Выдано за '+days+' дн.'} value={r.issued+' шт.'}/>
-      <Metric label="Дней запаса" value={r.daysLeft===null?'—':fmt(r.daysLeft,1)+' дн.'} muted={r.daysLeft===null}/>
+type MatrixMode='free'|'issued'|'daysLeft'
+const modeLabels:Record<MatrixMode,string>={free:'Свободно',issued:'Выдано',daysLeft:'Дни запаса'}
+const sizeOrder=(a:string,b:string)=>a.localeCompare(b,'ru',{numeric:true,sensitivity:'base'})
+const displayColor=(r:Row)=>r.color||'Цвет не указан'
+const displaySize=(r:Row)=>r.size||'Без размера'
+const categoryLabel=(v:string|null)=>v==='adult'?'Взрослые':v==='child'?'Детские':v||'Категория не указана'
+function matrixGroups(rows:Row[]){
+  const groups=new Map<string,{key:string;title:string;rows:Row[]}>()
+  for(const r of rows){
+    const key=JSON.stringify([r.category,r.gender,r.material,r.length])
+    let g=groups.get(key)
+    if(!g){g={key,title:[categoryLabel(r.category),r.gender||'Пол не указан',r.material||'Материал не указан',r.length||'Длина не указана'].join(' · '),rows:[]};groups.set(key,g)}
+    g.rows.push(r)
+  }
+  return [...groups.values()].sort((a,b)=>compareRows(a.rows[0],b.rows[0])||a.title.localeCompare(b.title,'ru'))
+}
+function matrixValue(r:Row,mode:MatrixMode){
+  const value=r[mode]
+  return value===null?'—':fmt(value,mode==='daysLeft'?1:0)
+}
+function StockMatrix({rows,days}:{rows:Row[];days:number}){
+  const [mode,setMode]=useState<MatrixMode>('free')
+  const [selected,setSelected]=useState<number|null>(null)
+  const groups=useMemo(()=>matrixGroups(rows),[rows])
+  const chosen=rows.find(r=>r.variantId===selected)
+  const modes:MatrixMode[]=['free','issued','daysLeft']
+  return <div className="coverage-matrix">
+    <div className="coverage-matrix-tools">
+      <div className="coverage-switch" aria-label="Главный показатель">{modes.map(m=><button key={m} type="button" aria-pressed={mode===m} className={mode===m?'is-active':''} onClick={()=>setMode(m)}>{modeLabels[m]}</button>)}</div>
+      <small>Выдачи за {days} дней · нажмите на ячейку для подробностей</small>
     </div>
-    {r.risk!=='not-stocked'&&<details className="coverage-variant-detail">
-      <summary>Остаток и резерв</summary>
-      <div className="coverage-detail-values"><span>Остаток <b>{fmt(r.physical)}</b></span><span>Резерв <b>{fmt(r.reserved)}</b></span><span>Выдач в день <b>{fmt(r.rate,2)}</b></span></div>
-      {r.risk==='check'&&<p>{r.stockRows===0?'Нет записи остатка при наличии выдач или резерва.':r.stockRows!==1?'Несколько записей остатка.':r.reserved!==r.activeReserved?'Резерв по журналу: '+r.activeReserved+' шт. Не совпадает с остатками.':'Учёт не подтверждён.'}</p>}
-    </details>}
+    <div className="coverage-legend" aria-label="Обозначения">{[['empty','Нет свободных, были выдачи'],['low','Риск дефицита'],['ok','Есть запас'],['no-stock','Нет свободных, спрос неизвестен'],['not-stocked','Нет записи остатка'],['check','Нужно сверить']].map(([key,label])=><span key={key}><i className={'matrix-tone-'+key}/>{label}</span>)}</div>
+    {groups.map(g=>{
+      const colors=[...new Set(g.rows.map(displayColor))].sort((a,b)=>a.localeCompare(b,'ru'))
+      const sizes=[...new Set(g.rows.map(displaySize))].sort(sizeOrder)
+      const cells=new Map<string,Row[]>()
+      for(const r of g.rows){const k=JSON.stringify([displayColor(r),displaySize(r)]);const cell=cells.get(k)||[];cell.push(r);cells.set(k,cell)}
+      return <section key={g.key} className="coverage-matrix-group">
+        <header><h4>{g.title}</h4><span>{g.rows.length} вариантов{g.rows.some(isRisk)?' · '+g.rows.filter(isRisk).length+' с риском':''}</span></header>
+        <div className="coverage-matrix-scroll" tabIndex={0} aria-label={'Матрица: '+g.title}>
+          <table className="coverage-matrix-table"><thead><tr><th scope="col">Цвет / размер</th>{sizes.map(size=><th scope="col" key={size}>{size}</th>)}</tr></thead><tbody>
+            {colors.map(color=><tr key={color}><th scope="row">{color}</th>{sizes.map(size=>{
+              const items=cells.get(JSON.stringify([color,size]))||[]
+              return <td key={size} className={items.length?'':'matrix-absent'}>{items.length?items.map((r,i)=><button key={r.variantId} type="button" className={'coverage-variant matrix-tone-'+r.risk+(selected===r.variantId?' is-selected':'')} aria-pressed={selected===r.variantId} aria-label={variantTitle(r)+' · '+g.title+' · '+(labels[r.risk]||r.risk)+(items.length>1?' · запись '+(i+1):'')} onClick={()=>setSelected(selected===r.variantId?null:r.variantId)}>
+                <strong>{matrixValue(r,mode)}<small>{r[mode]===null?'':mode==='daysLeft'?' дн.':' шт.'}</small></strong>
+                <span>{modes.filter(m=>m!==mode).map(m=><small key={m}>{m==='free'?'Св.':m==='issued'?'Выд.':'Дн.'} {matrixValue(r,m)}</small>)}</span>
+                {items.length>1&&<small>Запись {i+1}</small>}
+              </button>):<span aria-label="Такого сочетания нет">·</span>}</td>
+            })}</tr>)}
+          </tbody></table>
+        </div>
+        {chosen&&g.rows.some(r=>r.variantId===chosen.variantId)&&<div className="coverage-cell-detail" aria-live="polite">
+          <div className="coverage-cell-detail-title"><div><strong>{variantTitle(chosen)}</strong><small>{labels[chosen.risk]||chosen.risk}</small></div><button type="button" className="secondary" onClick={()=>setSelected(null)}>Закрыть</button></div>
+          <div className="coverage-cell-metrics"><Metric label="Остаток" value={fmt(chosen.physical)}/><Metric label="Резерв" value={fmt(chosen.reserved)}/><Metric label="Свободно" value={fmt(chosen.free)}/><Metric label="Выдано" value={fmt(chosen.issued)}/><Metric label="Выдач в день" value={fmt(chosen.rate,2)}/><Metric label="Дней запаса" value={fmt(chosen.daysLeft,1)}/></div>
+          {chosen.risk==='check'&&<p>Остаток или резерв требуют сверки. Резерв в журнале: {chosen.activeReserved} шт.</p>}
+          {chosen.risk==='not-stocked'&&<p>На этой точке нет записи остатка. Это не подтверждённый ноль.</p>}
+        </div>}
+      </section>
+    })}
   </div>
 }
 export function InventoryStockCoverage({active}:{active:boolean}) {
   const [source,setSource]=useState('warehouse'),[days,setDays]=useState(30),[query,setQuery]=useState('')
   const [filter,setFilter]=useState<Filter>('all'),[refresh,setRefresh]=useState(0),[limit,setLimit]=useState(20)
-  const [expanded,setExpanded]=useState<string|null>(null),[variantLimit,setVariantLimit]=useState(15)
+  const [expanded,setExpanded]=useState<string|null>(null)
   const [data,setData]=useState<Coverage|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('')
   useEffect(()=>{
     if(!active)return
@@ -111,7 +157,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
       {!data.reserveModel&&<p className="demand-notice" role="alert">Учёт резервов не подтверждён. Дни запаса не рассчитываются.</p>}
       <div className="coverage-method">
         <span>{hasGaps?'История выдач неполная. Прогноз ориентировочный.':'Прогноз ориентировочный, по зарегистрированным выдачам.'}</span>
-        <details><summary>Как считается</summary><div><p>Остатки на текущий момент. Период включает только завершённые дни. Выдачи берутся из журнала отправок за вычетом отменённых выдач; это не чистые продажи.</p><p>Свободно = остаток − резерв. Дни запаса = свободно / (выдачи / дни). Порог риска: не более 3 свободных единиц или 7 дней запаса при наличии зарегистрированных выдач. Прогноз модели — ориентир по учтённым остаткам, а не взаимозаменяемость размеров и цветов.</p><p>Ноль выдач означает отсутствие записей в журнале за период, а не доказанное отсутствие спроса. Если вариант не числится на точке, остаток неизвестен; он не подменяется нулём. При расхождениях учёта прогноз не выводится.</p>{gaps&&<p>Не включены: старые позиции без журнала — {gaps.unjournaledLines}, выдачи без идентификатора товара — {gaps.unidentifiedDispatches}, остатки без идентификатора — {gaps.unidentifiedStock}.</p>}</div></details>
+        <details><summary>Как считается</summary><div><p>Остатки на текущий момент. Период включает только завершённые дни. Выдачи берутся из журнала отправок за вычетом отменённых выдач; это не чистые продажи.</p><p>Свободно = остаток − резерв. Дни запаса = свободно / (выдачи / дни). Порог риска: не более 3 свободных единиц или 7 дней запаса при наличии зарегистрированных выдач. В списке моделей показывается минимальный рассчитанный запас среди активных вариантов, а не общий прогноз модели.</p><p>Ноль выдач означает отсутствие записей в журнале за период, а не доказанное отсутствие спроса. Если вариант не числится на точке, остаток неизвестен; он не подменяется нулём. При расхождениях учёта прогноз не выводится.</p>{gaps&&<p>Не включены: старые позиции без журнала — {gaps.unjournaledLines}, выдачи без идентификатора товара — {gaps.unidentifiedDispatches}, остатки без идентификатора — {gaps.unidentifiedStock}.</p>}</div></details>
       </div>
       <div className="coverage-list-head">
         <label className="coverage-search"><span>Поиск товара</span><input value={query} onChange={e=>{setQuery(e.target.value);setLimit(20);setExpanded(null)}} placeholder="Название, цвет или размер"/></label>
@@ -121,16 +167,16 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
       <div className="coverage-models">
         {shown.slice(0,limit).map(g=>{
           const open=expanded===g.key
-          const m=totalsFor(g.rows,days)
+          const m=totalsFor(g.rows)
           return <article className={'coverage-model'+(open?' is-open':'')} key={g.key}>
-            <button type="button" className="coverage-model-head" aria-expanded={open} onClick={()=>{setExpanded(open?null:g.key);setVariantLimit(15)}}>
+            <button type="button" className="coverage-model-head" aria-expanded={open} onClick={()=>setExpanded(open?null:g.key)}>
               <span className="coverage-model-name"><strong>{g.name}</strong><small>{g.rows.length===modelTotals.get(g.key)?g.rows.length+' вариантов':g.rows.length+' из '+modelTotals.get(g.key)+' вариантов'}{m.risk?' · '+m.risk+' с риском':''}{m.checks?' · '+m.checks+' на сверку':''}</small>{m.risk>0&&<span className="coverage-model-alert">{g.rows.filter(r=>r.risk==='empty').length>0?'Есть закончившиеся варианты':'Риск дефицита'}</span>}</span>
               <Metric label={m.partial?'Свободно учтено':'Свободно'} value={m.free===null?'—':fmt(m.free)+' шт.'}/>
               <Metric label={'Выдано за '+days+' дн.'} value={m.issued+' шт.'}/>
-              <Metric label="Запас модели" value={m.coverage===null?'—':fmt(m.coverage,1)+' дн.'} muted={m.coverage===null}/>
+              <Metric label="Мин. запас варианта" value={m.coverage===null?'—':fmt(m.coverage,1)+' дн.'} muted={m.coverage===null}/>
               <span className="coverage-open-label">{open?'Свернуть ↑':'Варианты ↓'}</span>
             </button>
-            {open&&<div className="coverage-variants">{g.rows.slice(0,variantLimit).map(r=><VariantLine key={r.variantId} row={r} days={days}/>)}{variantLimit<g.rows.length&&<button type="button" className="coverage-more-variants" onClick={()=>setVariantLimit(n=>n+15)}>Показать ещё варианты ({g.rows.length-variantLimit})</button>}</div>}
+            {open&&<StockMatrix rows={g.rows} days={days}/>}
           </article>
         })}
         {!shown.length&&<div className="coverage-empty-message"><strong>{query?'Ничего не найдено':'Нет подходящих товаров'}</strong><p>{query?'Попробуйте изменить запрос.':'Можно посмотреть другие группы или все товары.'}</p>{filter!=='all'&&<button type="button" className="secondary" onClick={()=>chooseFilter('all')}>Все товары</button>}</div>}

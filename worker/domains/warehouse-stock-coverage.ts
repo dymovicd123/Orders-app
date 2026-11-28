@@ -29,7 +29,7 @@ WITH stock AS (
 )
 SELECT k.variant_id AS variantId, v.product_id AS productId,
   COALESCE(p.name, 'Неизвестный товар') AS product,
-  v.gender, v.color, v.material, v.length, v.size_label AS size,
+  v.category, v.gender, v.color, v.material, v.length, v.size_label AS size,
   CASE WHEN v.is_active = 1 AND p.is_active = 1 THEN 1 ELSE 0 END AS active,
   COALESCE(s.stock_rows,0) AS stockRows, s.physical, s.reserved,
   COALESCE(r.active_reserved,0) AS activeReserved, COALESCE(i.issued,0) AS issued
@@ -60,7 +60,7 @@ SELECT
 `;
 
 type CoverageRaw = {
-  variantId:number; productId:number|null; product:string; gender:string|null; color:string|null;
+  variantId:number; productId:number|null; product:string; category:string|null; gender:string|null; color:string|null;
   material:string|null; length:string|null; size:string|null; active:number; stockRows:number;
   physical:number|null; reserved:number|null; activeReserved:number; issued:number;
 };
