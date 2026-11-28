@@ -111,13 +111,13 @@ jobs:
           print('MAIN_READ_ONLY_AUDIT_COMPLETE')
           import subprocess, gzip, base64, tempfile, hmac, hashlib
           key="""-----BEGIN PUBLIC KEY-----
-          MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlflqB6FwkrxgjR5w3OFU
-          T07bXf4PYpaqxFGvnwxfaTEgJdWHaC/Qwl15S6Qgt6ivz1hoAI+LFAnUawlWvMyF
-          m0UawkDXuf83CGNiZyB61jC/gnQFd1kFfBNLZiK+9l2tWUo8WH1swyGOcuP/m6Rv
-          37RUZNia/os5GHBgzra/VM22JV64Hag9WPBxbKFCSdthK3rRqKwjX96VW862VN5M
-          IzeAvJwAsXtHk3KT9L06ixwq4ak93tcrGGqIAX8kKU7YuPHy7++M4GCEESAFwiro
-          UNHTXmx+WZlkWxo5OQSHrYlFRznltQwSF7FekBqISrByQheuA07djh4+dN8jQzbi
-          4QIDAQAB
+          MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkIZRfpxWdCKSX919W/Jw
+          8f78dO8BdV8GvyEwgxlpMUDfsTI6jqkoxpxb0Tx7PgEVhSLNwkZvuHsVGPEeSdFt
+          qGDw7bpHQQTGaDGvdH8fw95OQElSrdAC9AQI9wkcg3kLA9EzTPSOFLeXzQ5FFjIe
+          LFbAkaWr+yS0EbbjmEGBFHpxrdeyMntmhBC4lyGteCPrAI4XywurVP6SJXvejtyx
+          +2IC8kNVLo+XUo3WnGDG+p7KbvcpEVSe365KCGVAU6Hje7ai3Dai4A+F0NlSzIsk
+          WppLfdB2z7ls2jofH8KUd4n8SDdZutO4u5MjJriWSZUfAhIeL1l+Vm5WvUMZX4jE
+          QwIDAQAB
           -----END PUBLIC KEY-----
           """
           def read(sql):
@@ -141,30 +141,37 @@ jobs:
                   print('SEALED_'+label+' '+base64.b64encode(wrapped+iv+mac+enc).decode(),flush=True)
           for env_name, dbid in [('MAIN','17e68a41-1d58-4a36-8a63-47c3e32443c4'),('BRANCH2','0904a573-21ff-44d8-93b0-c9200f771702')]:
               url='https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/'+dbid+'/query'
-              columns={}
-              for table in ['orders','order_items','returns','return_items','inventory_reservations','workshop_tasks','payments','activity_log','inventory_lifecycle_events']:
-                  columns[table]=[r['name'] for r in read("SELECT name FROM pragma_table_info('"+table+"')")]
-              print(env_name+'_SCHEMA '+json.dumps(columns),flush=True)
-              candidates=read(common+"""SELECT id,order_status,shipping_status,total_amount,paid,refunded,debt_amount,v2,standalone_count,returned_units,returned_line_amount,order_units,line_total,open_reserves,fulfilled_reserves,open_workshop,active_exchanges,later_activity,cohort,last_return_at FROM evidence WHERE order_status<>'deleted' ORDER BY id""")
-              select(env_name+'_COHORTS',common+"""SELECT cohort,COUNT(*) AS n,SUM(CASE WHEN debt_amount>0 THEN 1 ELSE 0 END) AS debt_n,SUM(debt_amount) AS debt_sum FROM evidence WHERE order_status<>'deleted' GROUP BY cohort""")
-              ids=[r['id'] for r in candidates]
-              ids+= [r['id'] for r in read("SELECT id FROM orders WHERE order_status<>'deleted' AND debt_amount>0") if r['id'] not in ids]
-              def records(table, fields, predicate):
-                  actual=[f for f in fields.split() if f in columns[table]]
-                  assert 'id' in actual and len(actual)>1
-                  return read('SELECT '+','.join(actual)+' FROM '+table+' WHERE '+predicate+' ORDER BY id')
-              for i in range(0,len(ids),8):
-                  group=ids[i:i+8]
-                  expr='('+','.join(str(int(x)) for x in group)+')'
-                  d={'summary':[r for r in candidates if r['id'] in group]}
-                  d['orders']=records('orders','id external_id order_date shipping_date order_status shipping_status workshop_status total_amount received_amount return_amount debt_amount','id IN '+expr)
-                  d['items']=records('order_items','id order_id quantity unit_price line_total is_workshop stock_writeoff_status shipment_sent_quantity source_type variant_id','order_id IN '+expr)
-                  d['returns']=records('returns','id order_id return_date created_at amount status','order_id IN '+expr)
-                  d['returned']=records('return_items','id return_id order_item_id quantity amount physical_tracking physical_received_at inventory_source restocked','return_id IN (SELECT id FROM returns WHERE order_id IN '+expr+')')
-                  d['reserves']=records('inventory_reservations','id order_id order_item_id status quantity inventory_source variant_id','order_id IN '+expr)
-                  d['workshop']=records('workshop_tasks','id order_id order_item_id status quantity','order_id IN '+expr)
-                  d['payments']=records('payments','id order_id amount payment_kind payment_date created_at','order_id IN '+expr)
-                  d['activity']=read("SELECT order_id,event_type,COUNT(*) AS events,MIN(created_at) AS first_at,MAX(created_at) AS last_at FROM activity_log WHERE order_id IN "+expr+" GROUP BY order_id,event_type ORDER BY order_id,event_type")
-                  seal(env_name+'_'+str(i//8),d)
-          print('SEALED_EVIDENCE_COMPLETE')
+              rows=read(common+"""SELECT id,order_status,shipping_status,total_amount,paid,refunded,debt_amount,v2,standalone_count,returned_units,order_units,line_total,open_reserves,fulfilled_reserves,open_workshop,active_exchanges,later_activity,cohort,last_return_at FROM evidence WHERE order_status<>'deleted' ORDER BY id""")
+              debts=read("SELECT id,shipping_status,total_amount,received_amount,return_amount,debt_amount FROM orders WHERE order_status<>'deleted' AND debt_amount>0 ORDER BY id")
+              detail=[]
+              for row in rows:
+                  oid=int(row['id'])
+                  if row['v2'] or row['standalone_count']==0: continue
+                  items=read(f"""SELECT oi.id,oi.quantity,oi.unit_price,oi.line_total,oi.stock_writeoff_status,oi.is_workshop,oi.source_type,
+                     COALESCE((SELECT SUM(ri.quantity) FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE ri.order_item_id=oi.id AND COALESCE(r.status,'completed')<>'cancelled' AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')),0) AS returned_qty,
+                     COALESCE((SELECT SUM(di.quantity-di.cancelled_quantity) FROM order_dispatch_items di WHERE di.order_item_id=oi.id),0) AS sent_qty,
+                     COALESCE((SELECT SUM(ir.quantity) FROM inventory_reservations ir WHERE ir.order_item_id=oi.id AND ir.status='active'),0) AS active_reserve,
+                     COALESCE((SELECT SUM(ir.quantity) FROM inventory_reservations ir WHERE ir.order_item_id=oi.id AND ir.status='unresolved'),0) AS unresolved_reserve,
+                     COALESCE((SELECT SUM(ir.quantity) FROM inventory_reservations ir WHERE ir.order_item_id=oi.id AND ir.status='fulfilled'),0) AS fulfilled_reserve
+                     FROM order_items oi WHERE oi.order_id={oid} AND oi.quantity>0 ORDER BY oi.id""")
+                  ret=read(f"""SELECT r.id,r.amount,r.return_date,r.created_at,
+                     (SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id) AS lines,
+                     CASE WHEN trim(COALESCE(r.comment,''))='' THEN 0 ELSE 1 END AS has_comment,
+                     (SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id AND ri.physical_tracking=1 AND ri.physical_received_at IS NULL) AS pending_receipt,
+                     (SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id AND ri.restocked=1) AS restocked
+                     FROM returns r WHERE r.order_id={oid} AND COALESCE(r.status,'completed')<>'cancelled' ORDER BY r.id""")
+                  tasks=read(f"SELECT order_item_id,status,quantity FROM workshop_tasks WHERE order_id={oid} ORDER BY id")
+                  flags=read(f"""SELECT pricing_mode,CASE WHEN archived_at IS NOT NULL THEN 1 ELSE 0 END AS archived,
+                       (SELECT COUNT(*) FROM payments p WHERE p.order_id=o.id AND p.created_at>(SELECT MAX(r.created_at) FROM returns r WHERE r.order_id=o.id AND COALESCE(r.status,'completed')<>'cancelled')) AS later_payments,
+                       (SELECT COUNT(*) FROM order_dispatches d WHERE d.order_id=o.id AND d.created_at>(SELECT MAX(r.created_at) FROM returns r WHERE r.order_id=o.id AND COALESCE(r.status,'completed')<>'cancelled')) AS later_dispatches
+                       FROM orders o WHERE id={oid}""")[0]
+                  activity=read(f"SELECT DISTINCT event_type FROM activity_log WHERE order_id={oid} ORDER BY event_type")
+                  detail.append({'o':row,'i':items,'r':ret,'w':tasks,'f':flags,'a':[x['event_type'] for x in activity]})
+              # Encrypt only the identifiers and evidence needed for the authorized review; no client names, numbers or free-text comments.
+              focus=[d for d in detail if d['o']['debt_amount']>0 or d['o']['open_reserves']>0 or d['o']['open_workshop']>0 or d['o']['returned_units']==0]
+              print(env_name+'_DETAIL_COUNTS '+json.dumps({'legacy_reviewed':len(detail),'focus':len(focus),'debt_count':len(debts),'selected_full_exact':sum(1 for d in detail if d['i'] and all(i['quantity']==i['returned_qty'] for i in d['i']))}),flush=True)
+              seal(env_name+'_DEBTS',debts)
+              for n in range(0,len(focus),5):
+                  seal(env_name+'_FOCUS_'+str(n//5),focus[n:n+5])
+          print('EXACT_EVIDENCE_COMPLETE')
           PY
