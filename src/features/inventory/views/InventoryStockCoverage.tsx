@@ -10,14 +10,16 @@ type Coverage = {
   ok:boolean; message?:string; source:string; days:number; start:string; end:string; reserveModel:boolean;
   gaps:{unjournaledLines:number;unidentifiedDispatches:number;unidentifiedStock:number}|null; rows:Row[]
 }
-type Filter='attention'|'check'|'ok'|'no-evidence'|'archived'|'all'
-const labels:Record<string,string>={empty:'Нет свободных',low:'Мало в запасе',ok:'Есть запас',check:'Нужно сверить',archived:'Архивный вариант','no-evidence':'Нет данных о выдачах'}
-const priority:Record<string,number>={empty:0,low:1,check:2,ok:3,'no-evidence':4,archived:5}
+type Filter='all'|'attention'|'zero'|'check'|'ok'|'unknown'|'archived'
+const labels:Record<string,string>={empty:'Нет свободных',low:'Риск дефицита',ok:'Есть запас',check:'Нужно сверить',archived:'Архивный вариант','no-evidence':'Нет выдач в журнале','no-stock':'Нет свободных, спрос неизвестен','not-stocked':'Не числится на точке'}
+const priority:Record<string,number>={empty:0,low:1,check:2,ok:3,'no-evidence':4,'no-stock':5,'not-stocked':6,archived:7}
 const fmt=(n:number|null,digits=0)=>n===null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:digits})
 const isRisk=(r:Row)=>r.risk==='empty'||r.risk==='low'
+const isZero=(r:Row)=>r.free!==null&&r.free<=0
+const isUnknown=(r:Row)=>['no-evidence','no-stock','not-stocked'].includes(r.risk)
 const modelKey=(r:Row)=>r.productId===null?'unknown:'+r.variantId:'product:'+r.productId
 const variantTitle=(r:Row)=>[r.color||'Цвет не указан',r.size?'Размер '+r.size:'Размер не указан'].join(' · ')
-const matchesFilter=(r:Row,f:Filter)=>f==='all'||(f==='attention'?isRisk(r):r.risk===f)
+const matchesFilter=(r:Row,f:Filter)=>f==='all'||(f==='attention'?isRisk(r):f==='zero'?isZero(r):f==='unknown'?isUnknown(r):r.risk===f)
 const compareRows=(a:Row,b:Row)=>(priority[a.risk]??9)-(priority[b.risk]??9)||(a.daysLeft??Infinity)-(b.daysLeft??Infinity)||b.issued-a.issued||a.variantId-b.variantId
 function groupModels(rows:Row[]) {
   const groups=new Map<string,{key:string;name:string;rows:Row[]}>()
@@ -28,34 +30,42 @@ function groupModels(rows:Row[]) {
     group.rows.push(row)
   }
   return [...groups.values()].map(g=>({...g,rows:g.rows.sort(compareRows)}))
-    .sort((a,b)=>compareRows(a.rows[0],b.rows[0])||a.name.localeCompare(b.name,'ru'))
+    .sort((a,b)=>(priority[a.rows[0].risk]??9)-(priority[b.rows[0].risk]??9)||b.rows.filter(isRisk).length-a.rows.filter(isRisk).length||a.name.localeCompare(b.name,'ru'))
 }
-function VariantCard({row:r,days}:{row:Row;days:number}) {
+function totalsFor(rows:Row[],days:number){
+  const recorded=rows.filter(r=>r.free!==null)
+  const free=recorded.length?recorded.reduce((n,r)=>n+r.free!,0):null
+  const issued=rows.reduce((n,r)=>n+r.issued,0)
+  const incomplete=rows.some(r=>r.risk==='check')
+  const coverage=free!==null&&issued>0&&!incomplete?Math.max(0,free)/issued*days:null
+  return {free,issued,coverage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
+}
+function Metric({label,value,muted=false}:{label:string;value:string;muted?:boolean}){
+  return <span className={'coverage-metric'+(muted?' is-muted':'')}><small>{label}</small><b>{value}</b></span>
+}
+function VariantLine({row:r,days}:{row:Row;days:number}) {
   return <div className="coverage-variant">
-    <div className="coverage-variant-main">
-      <div className="coverage-variant-title"><strong>{variantTitle(r)}</strong><span className={'coverage-state coverage-'+r.risk}>{labels[r.risk]||r.risk}</span></div>
-      <small className="coverage-characteristics">{[r.gender,r.material,r.length].filter(Boolean).join(' · ')}</small>
-      <div className="coverage-variant-values">
-        <span>Свободно<strong>{fmt(r.free)}{r.free!==null?' шт.':''}</strong></span>
-        <span>Выдано за {days} дн.<strong>{r.issued>0?r.issued+' шт.':'—'}</strong></span>
-        <span>Хватит примерно на<strong>{r.daysLeft===null?'—':fmt(r.daysLeft,1)+' дн.'}</strong></span>
-      </div>
+    <div className="coverage-variant-line">
+      <span className="coverage-variant-name"><strong>{variantTitle(r)}</strong><small>{[r.gender,r.material,r.length].filter(Boolean).join(' · ')}</small><span className={'coverage-state coverage-'+r.risk}>{labels[r.risk]||r.risk}</span></span>
+      <Metric label="Свободно" value={r.free===null?'—':fmt(r.free)+' шт.'}/>
+      <Metric label={'Выдано за '+days+' дн.'} value={r.issued+' шт.'}/>
+      <Metric label="Дней запаса" value={r.daysLeft===null?'—':fmt(r.daysLeft,1)+' дн.'} muted={r.daysLeft===null}/>
     </div>
-    <details className="coverage-variant-detail">
-      <summary>Остаток и расчёт</summary>
+    {r.risk!=='not-stocked'&&<details className="coverage-variant-detail">
+      <summary>Остаток и резерв</summary>
       <div className="coverage-detail-values"><span>Остаток <b>{fmt(r.physical)}</b></span><span>Резерв <b>{fmt(r.reserved)}</b></span><span>Выдач в день <b>{fmt(r.rate,2)}</b></span></div>
-      {r.risk==='check'&&<p>{r.stockRows===0?'Нет записи остатка.':r.stockRows!==1?'Несколько записей остатка.':r.reserved!==r.activeReserved?'Резерв по журналу: '+r.activeReserved+' шт. Не совпадает с остатками.':'Учёт не подтверждён.'}</p>}
-    </details>
+      {r.risk==='check'&&<p>{r.stockRows===0?'Нет записи остатка при наличии выдач или резерва.':r.stockRows!==1?'Несколько записей остатка.':r.reserved!==r.activeReserved?'Резерв по журналу: '+r.activeReserved+' шт. Не совпадает с остатками.':'Учёт не подтверждён.'}</p>}
+    </details>}
   </div>
 }
 export function InventoryStockCoverage({active}:{active:boolean}) {
   const [source,setSource]=useState('warehouse'),[days,setDays]=useState(30),[query,setQuery]=useState('')
-  const [filter,setFilter]=useState<Filter>('attention'),[refresh,setRefresh]=useState(0),[limit,setLimit]=useState(12)
-  const [expanded,setExpanded]=useState<string|null>(null)
+  const [filter,setFilter]=useState<Filter>('all'),[refresh,setRefresh]=useState(0),[limit,setLimit]=useState(20)
+  const [expanded,setExpanded]=useState<string|null>(null),[variantLimit,setVariantLimit]=useState(15)
   const [data,setData]=useState<Coverage|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('')
   useEffect(()=>{
     if(!active)return
-    const ctrl=new AbortController();setData(null);setLoading(true);setError('');setLimit(12);setExpanded(null)
+    const ctrl=new AbortController();setData(null);setLoading(true);setError('');setLimit(20);setExpanded(null)
     const params=new URLSearchParams({mode:'coverage',source,days:String(days)})
     void fetch('/api/reports/warehouse-demand?'+params,{credentials:'same-origin',cache:'no-store',signal:ctrl.signal})
       .then(async r=>{const j=await r.json() as Coverage;if(!r.ok||!j.ok)throw Error(j.message||'Не удалось загрузить запасы.');return j})
@@ -65,14 +75,9 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
     return ()=>ctrl.abort()
   },[active,source,days,refresh])
   const rows=useMemo(()=>data?.rows||[],[data])
-  const totals=useMemo(()=>({
-    attention:rows.filter(isRisk).length,
-    check:rows.filter(r=>r.risk==='check').length,
-    ok:rows.filter(r=>r.risk==='ok').length,
-    'no-evidence':rows.filter(r=>r.risk==='no-evidence').length,
-    archived:rows.filter(r=>r.risk==='archived').length,
-    all:rows.length,
-  }),[rows])
+  const allModels=useMemo(()=>groupModels(rows),[rows])
+  const modelTotals=useMemo(()=>new Map(allModels.map(g=>[g.key,g.rows.length])),[allModels])
+  const totals=useMemo(()=>({attention:rows.filter(isRisk).length,zero:rows.filter(isZero).length,check:rows.filter(r=>r.risk==='check').length}),[rows])
   const shown=useMemo(()=>{
     const tokens=query.trim().toLocaleLowerCase('ru').split(/\s+/).filter(Boolean)
     return groupModels(rows.filter(r=>{
@@ -80,18 +85,15 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
       return matchesFilter(r,filter)&&tokens.every(t=>hay.includes(t))
     }))
   },[rows,query,filter])
-  const modelTotals=useMemo(()=>new Map(groupModels(rows).map(g=>[g.key,g.rows.length])),[rows])
   const gaps=data?.gaps
   const hasGaps=!!gaps&&(gaps.unjournaledLines>0||gaps.unidentifiedDispatches>0||gaps.unidentifiedStock>0)
-  const filters:{key:Filter;title:string;note:string}[]=[
-    {key:'attention',title:'Требуют внимания',note:'Закончились или скоро закончатся'},
-    {key:'check',title:'Нужно сверить',note:'Есть вопросы к учёту'},
-    {key:'ok',title:'Есть запас',note:'Дефицит не прогнозируется'},
-    {key:'no-evidence',title:'Без данных о выдачах',note:'Спрос пока неизвестен'},
+  const filters:{key:Filter;title:string}[]=[
+    {key:'all',title:'Все товары'}, {key:'attention',title:'Риск дефицита'}, {key:'zero',title:'Без свободного остатка'},
+    {key:'check',title:'Нужно сверить'}, {key:'ok',title:'Есть запас'}, {key:'unknown',title:'Нет данных о спросе'}, {key:'archived',title:'Архив'},
   ]
-  function chooseFilter(next:Filter){setFilter(next);setLimit(12);setExpanded(null)}
+  function chooseFilter(next:Filter){setFilter(next);setLimit(20);setExpanded(null)}
   return <section className="demand-page stock-coverage" aria-label="Запасы и дефицит">
-    <header className="demand-top"><div><h2>Запасы и дефицит</h2><p>Какие товары заканчиваются и на сколько хватит запаса.</p></div><button type="button" className="demand-refresh" disabled={loading} onClick={()=>setRefresh(x=>x+1)}>Обновить</button></header>
+    <header className="demand-top"><div><h2>Запасы и дефицит</h2><p>Остатки, выдачи и запас по каждой модели.</p></div><button type="button" className="demand-refresh" disabled={loading} onClick={()=>setRefresh(x=>x+1)}>Обновить</button></header>
     <div className="coverage-toolbar">
       <div className="coverage-switch" aria-label="Точка">{[['warehouse','Склад'],['boutique','Бутик']].map(([key,label])=><button type="button" key={key} aria-pressed={source===key} className={source===key?'is-active':''} onClick={()=>setSource(key)}>{label}</button>)}</div>
       <div className="coverage-switch" aria-label="Период выдач">{[30,60,90].map(n=><button type="button" key={n} aria-pressed={days===n} className={days===n?'is-active':''} onClick={()=>setDays(n)}>{n} дней</button>)}</div>
@@ -100,39 +102,40 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
     {loading&&<p className="demand-notice" role="status">Загрузка запасов…</p>}
     {error&&<p className="demand-notice" role="alert">{error}</p>}
     {data&&<>
-      <div className="coverage-summary" aria-label="Фильтр по состоянию">{filters.map(f=><button type="button" key={f.key} className={'coverage-summary-card coverage-summary-'+f.key+(filter===f.key?' is-active':'')} aria-pressed={filter===f.key} onClick={()=>chooseFilter(f.key)}><span>{f.title}</span><strong>{totals[f.key]}</strong><small>{f.note}</small></button>)}</div>
+      <div className="coverage-overview">
+        <button type="button" className="coverage-overview-total" onClick={()=>chooseFilter('all')}><strong>{allModels.length}</strong><span>моделей · {rows.length} вариантов</span></button>
+        <button type="button" className="coverage-overview-risk" onClick={()=>chooseFilter('attention')}><strong>{totals.attention}</strong><span>вариантов с риском</span></button>
+        <button type="button" onClick={()=>chooseFilter('zero')}><strong>{totals.zero}</strong><span>без свободного остатка</span></button>
+        {totals.check>0&&<button type="button" onClick={()=>chooseFilter('check')}><strong>{totals.check}</strong><span>нужно сверить</span></button>}
+      </div>
       {!data.reserveModel&&<p className="demand-notice" role="alert">Учёт резервов не подтверждён. Дни запаса не рассчитываются.</p>}
       <div className="coverage-method">
         <span>{hasGaps?'История выдач неполная. Прогноз ориентировочный.':'Прогноз ориентировочный, по зарегистрированным выдачам.'}</span>
-        <details><summary>Как считается</summary><div><p>Остатки на текущий момент. Период включает только завершённые дни. Выдачи берутся из журнала отправок за вычетом отменённых выдач; это не чистые продажи. Старые отправки, возвраты и обмены могут быть представлены неполностью.</p><p>Свободно = остаток − резерв. Скорость = выдачи / дни периода. Дни запаса = свободно / скорость. Предварительный порог: не более 3 свободных единиц или 7 дней запаса при наличии зарегистрированных выдач. Без надёжного остатка прогноз не выводится.</p>{gaps&&<p>Не включены: старые позиции без журнала — {gaps.unjournaledLines}, выдачи без идентификатора товара — {gaps.unidentifiedDispatches}, остатки без идентификатора — {gaps.unidentifiedStock}.</p>}<p>Отсутствие выдач в журнале не означает отсутствие спроса.</p></div></details>
+        <details><summary>Как считается</summary><div><p>Остатки на текущий момент. Период включает только завершённые дни. Выдачи берутся из журнала отправок за вычетом отменённых выдач; это не чистые продажи.</p><p>Свободно = остаток − резерв. Дни запаса = свободно / (выдачи / дни). Порог риска: не более 3 свободных единиц или 7 дней запаса при наличии зарегистрированных выдач. Прогноз модели — ориентир по учтённым остаткам, а не взаимозаменяемость размеров и цветов.</p><p>Ноль выдач означает отсутствие записей в журнале за период, а не доказанное отсутствие спроса. Если вариант не числится на точке, остаток неизвестен; он не подменяется нулём. При расхождениях учёта прогноз не выводится.</p>{gaps&&<p>Не включены: старые позиции без журнала — {gaps.unjournaledLines}, выдачи без идентификатора товара — {gaps.unidentifiedDispatches}, остатки без идентификатора — {gaps.unidentifiedStock}.</p>}</div></details>
       </div>
       <div className="coverage-list-head">
-        <div><h3>{filter==='all'?'Все товары':filter==='archived'?'Архивные товары':filters.find(f=>f.key===filter)?.title}</h3><small>{shown.length} моделей · {shown.reduce((n,g)=>n+g.rows.length,0)} вариантов</small></div>
-        <div className="coverage-list-tools"><button type="button" className={'secondary'+(filter==='all'?' coverage-tool-active':'')} aria-pressed={filter==='all'} onClick={()=>chooseFilter('all')}>Все товары</button>{totals.archived>0&&<button type="button" className="secondary" aria-pressed={filter==='archived'} onClick={()=>chooseFilter('archived')}>Архив</button>}</div>
+        <label className="coverage-search"><span>Поиск товара</span><input value={query} onChange={e=>{setQuery(e.target.value);setLimit(20);setExpanded(null)}} placeholder="Название, цвет или размер"/></label>
+        <label className="coverage-filter"><span>Показать</span><select value={filter} onChange={e=>chooseFilter(e.target.value as Filter)}>{filters.map(f=><option key={f.key} value={f.key}>{f.title}</option>)}</select></label>
       </div>
-      <label className="coverage-search"><span>Поиск по выбранной группе</span><input value={query} onChange={e=>{setQuery(e.target.value);setLimit(12);setExpanded(null)}} placeholder="Название, цвет или размер"/></label>
+      <div className="coverage-list-caption"><strong>{filters.find(f=>f.key===filter)?.title}</strong><span>{shown.length} моделей · {shown.reduce((n,g)=>n+g.rows.length,0)} вариантов{filter==='all'?' · дефицитные вверху':''}</span></div>
       <div className="coverage-models">
         {shown.slice(0,limit).map(g=>{
           const open=expanded===g.key
-          const risk=g.rows.filter(isRisk).length
-          const empty=g.rows.filter(r=>r.risk==='empty').length
-          const checks=g.rows.filter(r=>r.risk==='check').length
-          const freeKnown=g.rows.every(r=>r.free!==null)
-          const free=freeKnown?g.rows.reduce((n,r)=>n+(r.free??0),0):null
-          const quantity=g.rows.reduce((n,r)=>n+r.issued,0)
+          const m=totalsFor(g.rows,days)
           return <article className={'coverage-model'+(open?' is-open':'')} key={g.key}>
-            <button type="button" className="coverage-model-head" aria-expanded={open} onClick={()=>setExpanded(open?null:g.key)}>
-              <span className="coverage-model-name"><strong>{g.name}</strong><small>{g.rows.length} из {modelTotals.get(g.key)} вариантов{risk?' · '+risk+' с риском':''}{empty?' · '+empty+' без свободных':''}{checks?' · '+checks+' на сверку':''}</small></span>
-              <span className="coverage-model-stat"><small>Свободно в выборке</small><b>{fmt(free)}{free!==null?' шт.':''}</b></span>
-              <span className="coverage-model-stat"><small>Выдано в выборке</small><b>{quantity>0?quantity+' шт.':'—'}</b></span>
+            <button type="button" className="coverage-model-head" aria-expanded={open} onClick={()=>{setExpanded(open?null:g.key);setVariantLimit(15)}}>
+              <span className="coverage-model-name"><strong>{g.name}</strong><small>{g.rows.length===modelTotals.get(g.key)?g.rows.length+' вариантов':g.rows.length+' из '+modelTotals.get(g.key)+' вариантов'}{m.risk?' · '+m.risk+' с риском':''}{m.checks?' · '+m.checks+' на сверку':''}</small>{m.risk>0&&<span className="coverage-model-alert">{g.rows.filter(r=>r.risk==='empty').length>0?'Есть закончившиеся варианты':'Риск дефицита'}</span>}</span>
+              <Metric label={m.partial?'Свободно учтено':'Свободно'} value={m.free===null?'—':fmt(m.free)+' шт.'}/>
+              <Metric label={'Выдано за '+days+' дн.'} value={m.issued+' шт.'}/>
+              <Metric label="Запас модели" value={m.coverage===null?'—':fmt(m.coverage,1)+' дн.'} muted={m.coverage===null}/>
               <span className="coverage-open-label">{open?'Свернуть ↑':'Варианты ↓'}</span>
             </button>
-            {open&&<div className="coverage-variants">{g.rows.map(r=><VariantCard key={r.variantId} row={r} days={days}/>)}</div>}
+            {open&&<div className="coverage-variants">{g.rows.slice(0,variantLimit).map(r=><VariantLine key={r.variantId} row={r} days={days}/>)}{variantLimit<g.rows.length&&<button type="button" className="coverage-more-variants" onClick={()=>setVariantLimit(n=>n+15)}>Показать ещё варианты ({g.rows.length-variantLimit})</button>}</div>}
           </article>
         })}
-        {!shown.length&&<div className="coverage-empty-message"><strong>{query?'Ничего не найдено':filter==='attention'?'Нет вариантов с выявленным риском':'Нет подходящих товаров'}</strong><p>{query?'Попробуйте изменить запрос.':'Можно посмотреть другие группы или все товары.'}</p>{filter!=='all'&&<button type="button" className="secondary" onClick={()=>chooseFilter('all')}>Все товары</button>}</div>}
+        {!shown.length&&<div className="coverage-empty-message"><strong>{query?'Ничего не найдено':'Нет подходящих товаров'}</strong><p>{query?'Попробуйте изменить запрос.':'Можно посмотреть другие группы или все товары.'}</p>{filter!=='all'&&<button type="button" className="secondary" onClick={()=>chooseFilter('all')}>Все товары</button>}</div>}
       </div>
-      {limit<shown.length&&<button type="button" className="demand-show-more" onClick={()=>setLimit(n=>n+12)}>Показать ещё ({shown.length-limit}) ↓</button>}
+      {limit<shown.length&&<button type="button" className="demand-show-more" onClick={()=>setLimit(n=>n+20)}>Показать ещё модели ({shown.length-limit}) ↓</button>}
     </>}
   </section>
 }
