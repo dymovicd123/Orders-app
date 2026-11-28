@@ -1,0 +1,114 @@
+name: Branch2 reviewed client returns and dashboard pace release 20261128
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-client-returns-dashboard-pace-release-20261128.yml']
+  push:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-client-returns-dashboard-pace-release-20261128.yml']
+permissions:
+  contents: read
+concurrency:
+  group: branch2-client-returns-dashboard-pace-reviewed
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: node scripts/branch2-manual-release.mjs --ci-preview
+  release:
+    name: Read-only return balance audit and isolated Branch2 release
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/branch2' &&
+      startsWith(github.event.head_commit.message, 'release(branch2): client returns dashboard pace 20261128')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: branch2
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Confirm exact reviewed source and isolated Worker and D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'dymovicd123/Orders-app'
+          test "$GITHUB_REF" = 'refs/heads/branch2'
+          test "$(git branch --show-current)" = 'branch2'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 'ffac0c5a51571949d9546f7c1b3a46a3f5734277'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/branch2-client-returns-dashboard-pace-release-20261128.yml'
+          test "$(git hash-object src/App.tsx)" = '71d9e8de44a2acee3abea8ed8189dea95d801bad'
+          test "$(git hash-object src/features/sections/ClientsSection.tsx)" = '8b91bdcb56bb9fce9b9741035815a9bc14d09194'
+          test "$(git hash-object src/features/sections/DashboardSection.tsx)" = '822372d85e22c351281f9439a5194b73a1999292'
+          test "$(git hash-object src/features/clients/clientOrderMoney.ts)" = 'ace56a3674a0764336b7ece8b575de92163ee668'
+          test "$(git hash-object src/styles/client-returns-dashboard-pace.css)" = '02e89a3a63bcbfbb92f405fdcd0854a2c6e1b3c0'
+          test "$(git hash-object src/app/types.ts)" = '5af2b1e44eb5874ffc41de5e1e1e69caed069a10'
+          test "$(git hash-object worker/domains/dashboard-pace.ts)" = '09b21b82128b694200471a28ddc9c77bc4288db7'
+          test "$(git hash-object worker/domains/inventory-read.ts)" = '692839afa295058b0ddaaf30ea68c2033fc9505d'
+          test "$(git hash-object scripts/test-clients-returns-dashboard-pace-20261128.mjs)" = '9c06c4935eb49c67a5d237d3fc20a8360634bd78'
+          test "$(git hash-object scripts/branch2-manual-release.mjs)" = '1e7f67dd0fb2e339ad1b7a85e803158b6e4e4ace'
+          test "$(git hash-object wrangler.jsonc)" = '437f6fd1aa8ce59ea403e845380df2aef2786070'
+          node scripts/branch2-manual-release.mjs --check
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+      - run: npm ci --no-audit --no-fund
+      - name: Verify targeted client and forecast calculations
+        run: node scripts/test-clients-returns-dashboard-pace-20261128.mjs
+      - name: Aggregate SELECT-only audit of live Branch2 return money (no identifiers)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --command "SELECT COUNT(*) AS schema_count FROM sqlite_master WHERE type='table' AND name IN ('orders','returns','payments','return_v2_postings','return_v2_unified_postings','retained_order_summaries')" --json >/tmp/client-return-schema.json
+          jq -e '.[0].results[0].schema_count==6' /tmp/client-return-schema.json >/dev/null
+          SQL=$(cat <<'SQL'
+          WITH target AS MATERIALIZED (
+            SELECT o.id,o.total_amount,o.received_amount,o.return_amount,o.debt_amount,
+              CASE WHEN EXISTS(SELECT 1 FROM return_v2_postings p WHERE p.order_id=o.id)
+                 OR EXISTS(SELECT 1 FROM return_v2_unified_postings p WHERE p.order_id=o.id)
+                THEN 1 ELSE 0 END AS v2
+            FROM orders o
+            WHERE o.order_status <> 'deleted'
+              AND (o.return_amount <> 0 OR EXISTS(SELECT 1 FROM returns r WHERE r.order_id=o.id))
+          ), cash AS (
+            SELECT t.*,
+              COALESCE((SELECT SUM(CASE WHEN p.amount>0 THEN p.amount ELSE 0 END) FROM payments p WHERE p.order_id=t.id),0) AS actual_paid,
+              COALESCE((SELECT SUM(CASE WHEN r.amount>0 THEN r.amount ELSE 0 END) FROM returns r WHERE r.order_id=t.id AND COALESCE(r.status,'completed')<>'cancelled'),0) AS actual_refund,
+              (SELECT COUNT(*) FROM returns r WHERE r.order_id=t.id AND COALESCE(r.status,'completed')<>'cancelled') AS active_returns
+            FROM target t
+          ), compared AS (
+            SELECT *, MAX(0,total_amount-actual_paid+CASE WHEN v2=1 THEN actual_refund ELSE 0 END) AS expected_debt
+            FROM cash
+          )
+          SELECT COUNT(*) AS orders_with_return_history,
+            COALESCE(SUM(v2),0) AS v2_orders,
+            COALESCE(SUM(CASE WHEN v2=0 THEN 1 ELSE 0 END),0) AS legacy_orders,
+            COALESCE(SUM(CASE WHEN active_returns>0 AND actual_refund=0 THEN 1 ELSE 0 END),0) AS active_zero_cash_returns,
+            COALESCE(SUM(CASE WHEN active_returns>0 AND debt_amount>0 THEN 1 ELSE 0 END),0) AS active_returns_with_debt,
+            COALESCE(SUM(CASE WHEN actual_paid<>received_amount OR actual_refund<>return_amount THEN 1 ELSE 0 END),0) AS money_cache_mismatches,
+            COALESCE(SUM(CASE WHEN v2=1 AND debt_amount<>expected_debt THEN 1 ELSE 0 END),0) AS v2_debt_mismatches,
+            COALESCE(SUM(CASE WHEN v2=0 AND debt_amount<>expected_debt THEN 1 ELSE 0 END),0) AS legacy_debt_mismatches
+          FROM compared
+          SQL
+          )
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --command "$SQL" --json >/tmp/client-return-audit.json
+          jq -ce '.[0].results[0]' /tmp/client-return-audit.json
+          echo CLIENT_RETURN_BRANCH2_READONLY_AUDIT_COMPLETE
+      - name: Full regression, dry run, D1 fingerprint, Branch2 Worker publish and smoke
+        run: node scripts/branch2-manual-release.mjs --publish --sha "$GITHUB_SHA" --confirm BRANCH2-ONLY
