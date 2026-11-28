@@ -363,7 +363,7 @@ export function OrderCatalogResolutionModal({ order, apiFetch, isAdmin, askActio
   const chooseVariant = (variant: CatalogVariantRecord) => {
     if (!draft) return
     setNotice('Характеристики выбранного товара показаны ниже ✓')
-    void preview({ ...draft, createProduct: false, productId: variant.productId, category: variant.productCategory === 'child' ? 'child' : 'adult', gender: clean(variant.gender), color: clean(variant.color) || 'БЕЗ ЦВЕТА', material: clean(variant.material) || 'СТАНДАРТ', length: clean(variant.length) || 'СТАНДАРТ', size: clean(variant.sizeLabel) || 'БЕЗ РАЗМЕРА', createFields: [] })
+    void preview({ ...draft, createProduct: false, productId: variant.productId, category: variant.productCategory === 'child' ? 'child' : 'adult', gender: clean(variant.gender) || 'БЕЗ ПОЛА', color: clean(variant.color) || 'БЕЗ ЦВЕТА', material: clean(variant.material) || 'СТАНДАРТ', length: clean(variant.length) || 'СТАНДАРТ', size: clean(variant.sizeLabel) || 'БЕЗ РАЗМЕРА', createFields: [] })
   }
   if (!order) return null
   const exactDraftVariant = context?.exactVariant
@@ -586,7 +586,7 @@ export function OrderCatalogResolutionModal({ order, apiFetch, isAdmin, askActio
     if (question.kind === 'field') {
       const field = question.field
       const label = fieldLabel(field, draft.category)
-      const small = field === 'gender' ? [['ЖЕН', 'Жен'], ['МУЖ', 'Муж']] : field === 'category' ? [['adult', 'Взрослый'], ['child', 'Детский']] : []
+      const small = field === 'gender' ? [['ЖЕН', 'Жен'], ['МУЖ', 'Муж'], ['БЕЗ ПОЛА', 'Без пола']] : field === 'category' ? [['adult', 'Взрослый'], ['child', 'Детский']] : []
       const needsCorrection = (context.unknownFields || []).includes(field) && Boolean(clean(draft[field]))
       const heading = needsCorrection
         ? `Проверьте ${label.toLowerCase()}`
@@ -681,7 +681,7 @@ export function OrderCatalogResolutionModal({ order, apiFetch, isAdmin, askActio
           <button type="button" className="resolution-link" onClick={() => { setAdvancedOpen(false); void openAdvanced(true) }}>Это действительно новый товар</button>
           <label>Найти существующий товар с нужными характеристиками<input value={variantQuery} onChange={e => setVariantQuery(e.target.value)} /></label>
           <div className="resolution-choices">{(catalog?.variants || []).filter(v => v.isActive && v.productId === draft.productId && normalize([v.gender, v.material, v.length, v.color, v.sizeLabel].join(' ')).includes(normalize(variantQuery))).slice(0, 12).map(v => <button type="button" key={v.id} onClick={() => chooseVariant(v)}>{[v.gender, v.material, v.length, v.color || 'БЕЗ ЦВЕТА', v.sizeLabel || 'БЕЗ РАЗМЕРА'].join(' · ')}</button>)}</div>
-          {!context.isWorkshop ? <div className="resolution-fields">{fields.map(field => <label key={field}>{fieldLabel(field, draft.category)}{field === 'category' || field === 'gender' ? <select value={draft[field]} onChange={e => editDraft(field, e.target.value)}>{field === 'gender' ? <><option value="">Не указан</option><option value="ЖЕН">Женский</option><option value="МУЖ">Мужской</option></> : <><option value="adult">Взрослый</option><option value="child">Детский</option></>}</select> : <><input list={`advanced-${field}`} value={draft[field]} onChange={e => editDraft(field, e.target.value)} /><datalist id={`advanced-${field}`}>{referenceValues(context, draft, field).map(v => <option key={v} value={v} />)}</datalist></>}{needsReference(context, draft, field) && !draft.createFields?.includes(field) ? <button type="button" onClick={() => approveReference(field)}>Добавить «{draft[field]}» для следующих заказов</button> : null}</label>)}</div> : null}
+          {!context.isWorkshop ? <div className="resolution-fields">{fields.map(field => <label key={field}>{fieldLabel(field, draft.category)}{field === 'category' || field === 'gender' ? <select value={draft[field]} onChange={e => editDraft(field, e.target.value)}>{field === 'gender' ? <><option value="">Не указан</option><option value="ЖЕН">Женский</option><option value="МУЖ">Мужской</option><option value="БЕЗ ПОЛА">Без пола</option></> : <><option value="adult">Взрослый</option><option value="child">Детский</option></>}</select> : <><input list={`advanced-${field}`} value={draft[field]} onChange={e => editDraft(field, e.target.value)} /><datalist id={`advanced-${field}`}>{referenceValues(context, draft, field).map(v => <option key={v} value={v} />)}</datalist></>}{needsReference(context, draft, field) && !draft.createFields?.includes(field) ? <button type="button" onClick={() => approveReference(field)}>Добавить «{draft[field]}» для следующих заказов</button> : null}</label>)}</div> : null}
           <button type="button" className="primary-button" onClick={() => { setAdvancedOpen(false); setClassified(true); setEditing(null); void preview(draft) }}>Продолжить</button>
         </>}
       </fieldset>
