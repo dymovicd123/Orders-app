@@ -11,7 +11,7 @@ import { advanceCriticalOperation, beginCriticalOperation, completeCriticalOpera
 import type { InventoryLifecycleEventRow } from './lifecycle.ts'
 import { applyCanonicalInventoryLifecycleEvent, canAutoApplyFreshWorkshopInbound, cancelInventoryLifecycleEvent, getOrderItemForReturnOrExchange, insertInventoryLifecycleEvent, inventoryLifecyclePendingReason, resolveInventoryLifecycleCandidate } from './lifecycle.ts'
 import { buildPaymentAndMoneyEventStatements, readOrderFinancialLedger, refundMoneyEventStatement, refundReversalMoneyEventStatement, removeSinglePaymentWithMoneyEvent, syncOrderFinancialLedger } from './money.ts'
-import { normalizeOrderItems } from './order-core.ts'
+import { assertOrderItemInputs, normalizeOrderItems } from './order-core.ts'
 import { buildItemizedOrderWritePlan } from './order-pricing.ts'
 import { fulfillOrderReservationsV2, releaseOrderReservationV2, resolveCatalogProductAndVariantV2 } from './order-reservations.ts'
 import { getOrder, insertOrderContent } from './orders-write.ts'
@@ -284,6 +284,7 @@ export async function createExchangeSetV2(db: D1Database, input: ExchangeSetInpu
       if (!orderId) throw new Error('orderId is required.')
       const rawOldItems = Array.isArray(input.oldItems) ? input.oldItems : []
       const rawNewItems = Array.isArray(input.newItems) ? input.newItems : []
+      assertOrderItemInputs(rawNewItems)
       if (!rawOldItems.length) throw new CriticalOperationConflictError('Выберите хотя бы один товар, который клиент меняет.')
       if (!rawNewItems.length) throw new CriticalOperationConflictError('Добавьте хотя бы один товар, который клиент получит.')
       if (rawOldItems.length > 20 || rawNewItems.length > 20) {
