@@ -30,7 +30,8 @@ jobs:
       - run: node --experimental-strip-types scripts/test-target-rnp-20261128.mjs
       - run: npm run build
       - name: Check navigation order
-        run: node --input-type=module -e "import fs from 'node:fs'; import assert from 'node:assert/strict'; const s=fs.readFileSync('src/app/constants.ts','utf8'); assert.match(s,/id: 'leads'[^\\n]*\\n  \\{ id: 'target'/)"
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; import assert from 'node:assert/strict'; const s=fs.readFileSync('src/app/constants.ts','utf8'); assert.match(s,/id: 'leads'[^\\n]*\\n  \\{ id: 'target'/)"
       - name: Deploy pinned Branch2 Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
