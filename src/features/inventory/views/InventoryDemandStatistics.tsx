@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import './inventory-demand-statistics.css'
+import { InventoryStockCoverage } from './InventoryStockCoverage'
 
 type DemandRow = {
   product: string; color: string; size: string; material: string; length: string
@@ -69,6 +70,7 @@ function priceSummary(row: Summary) {
 }
 
 export function InventoryDemandStatistics({active}:{active:boolean}) {
+  const [statisticsView,setStatisticsView]=useState<'demand'|'coverage'>('demand')
   const [month,setMonth]=useState(thisMonth)
   const [period,setPeriod]=useState(()=>monthDates(thisMonth()))
   const [custom,setCustom]=useState(false)
@@ -108,7 +110,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
   }
 
   useEffect(()=>{
-    if(!active) return
+    if(!active||statisticsView!=='demand') return
     const ctrl=new AbortController()
     setLoading(true);setError('');setResponse(null)
     const params=new URLSearchParams({start:period.start,end:period.end,scope})
@@ -117,7 +119,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
       .then(setResponse).catch(e=>{if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'Ошибка получения данных.')})
       .finally(()=>{if(!ctrl.signal.aborted)setLoading(false)})
     return ()=>ctrl.abort()
-  },[active,period.start,period.end,scope,refresh])
+  },[active,statisticsView,period.start,period.end,scope,refresh])
 
   const filtered=useMemo(()=>(response?.rows||[]).filter(row=>
     (source==='all'||row.source===source) && (category==='all'||row.category===category)),
@@ -138,7 +140,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
   const variantId=pickedVariant?variantKey(pickedVariant):''
 
   useEffect(()=>{
-    if(!active||!pickedVariant)return
+    if(!active||statisticsView!=='demand'||!pickedVariant)return
     const ctrl=new AbortController()
     const params=new URLSearchParams({start:period.start,end:period.end,scope,mode:'orders',offset:String(orderPage*50)})
     for(const key of fieldsForOrders)params.set(key,pickedVariant[key])
@@ -150,7 +152,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
       .catch(e=>{if(!ctrl.signal.aborted)setOrderError(e instanceof Error?e.message:'Ошибка получения позиций.')})
       .finally(()=>{if(!ctrl.signal.aborted)setOrderLoading(false)})
     return ()=>ctrl.abort()
-  },[active,variantId,period.start,period.end,scope,orderPage])
+  },[active,statisticsView,variantId,period.start,period.end,scope,orderPage])
 
 
   async function exportStatistics(){
@@ -214,7 +216,13 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
       </button>}
     </section>
   }
+  const viewTabs=<div className="coverage-view-tabs" aria-label="Раздел статистики">
+    <button type="button" className={statisticsView==='demand'?'primary':'secondary'} aria-pressed={statisticsView==='demand'} onClick={()=>setStatisticsView('demand')}>Спрос и продажи</button>
+    <button type="button" className={statisticsView==='coverage'?'primary':'secondary'} aria-pressed={statisticsView==='coverage'} onClick={()=>setStatisticsView('coverage')}>Запасы и дефицит</button>
+  </div>
+  if(statisticsView==='coverage')return <>{viewTabs}<InventoryStockCoverage active={active}/></>
   return <section className="demand-page" aria-label="Статистика спроса">
+    {viewTabs}
     <header className="demand-top"><div><span className="demand-eyebrow">СТАТИСТИКА ТОВАРОВ</span><h2>Какие товары пользуются спросом</h2>
       <p>Посмотрите, какие модели, цвета и размеры выбирают покупатели.</p></div>
       <div className="demand-top-actions">

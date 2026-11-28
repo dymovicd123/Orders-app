@@ -1,3 +1,4 @@
+import { readStockCoverage } from './warehouse-stock-coverage.ts'
 // Stage05 v2: read-only demand by shipped order cohort; never reads inventory_stock.
 // The current order-item snapshot may include later exchanges, so this is not an immutable
 // sale-event ledger. We explicitly disclose that limitation in the response and UI.
@@ -87,6 +88,7 @@ const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day)
   && new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) === day;
 
 export async function listWarehouseDemand(db: D1Database, url: URL) {
+  if (url.searchParams.get('mode') === 'coverage') return readStockCoverage(db, url);
   const start = txt(url.searchParams.get('start'));
   const end = txt(url.searchParams.get('end'));
   if (!validDay(start) || !validDay(end) || start > end)
