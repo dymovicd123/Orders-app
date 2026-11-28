@@ -1,3 +1,4 @@
+import {handleTargetRoute,targetAccessDenied} from './domains/target.ts'
 // Step 190.6A: Worker composition root. Domain logic lives under worker/core and worker/domains.
 import { json, measuredJsonRead, measuredResponseRead, publicApiError, readJson } from './core/http.ts'
 import { cleanText, normalizeDate, normalizeOrderStatus, normalizeShippingStatus, normalizeSourceType, toInt, upperText } from './core/text.ts'
@@ -153,6 +154,8 @@ export default {
         if (authUser.mustChangePassword && !passwordChangeOnlyPath(url.pathname)) {
           return json({ ok: false, message: 'Перед работой смените временный пароль.', code: 'PASSWORD_CHANGE_REQUIRED' }, { status: 403 });
         }
+        const targetDenied = targetAccessDenied(authUser,url.pathname,request.method);
+        if(targetDenied)return targetDenied;
         request = withAuthenticatedHeaders(request, authUser) as any;
         // The job title is read from the authenticated account's active employee record,
         // never from a caller-provided role header.
@@ -163,6 +166,9 @@ export default {
         }
       }
 
+      if(url.pathname.startsWith('/api/target/')){
+        const result=await handleTargetRoute(env.DB,request,authUser);if(result)return result;
+      }
       if (url.pathname === '/api/auth/me' && request.method === 'GET') {
         return json({ ok: true, user: authUser ? authUserPayload(authUser) : null });
       }

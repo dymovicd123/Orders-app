@@ -86,12 +86,13 @@ type AuthInvalidReason = 'unauthorized' | 'password_change_required'
 
 type ApiClientArgs = {
   accessRole: AccessRole
+  targetOnly?: boolean
   setError: Dispatch<SetStateAction<string | null>>
   setMessage: Dispatch<SetStateAction<string | null>>
   onAuthInvalid?: (reason: AuthInvalidReason) => void
 }
 
-export function useApiClient({ accessRole, setError, setMessage, onAuthInvalid }: ApiClientArgs) {
+export function useApiClient({ accessRole, targetOnly=false, setError, setMessage, onAuthInvalid }: ApiClientArgs) {
   const coalescedReadRef = useRef(createReadCoalescer())
   const getResponseCacheRef = useRef(new Map<string, CachedApiResponse>())
   const lastConnectionNoticeAtRef = useRef(0)
@@ -148,6 +149,7 @@ export function useApiClient({ accessRole, setError, setMessage, onAuthInvalid }
     const method = String(init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const safeRead = method === 'GET' || method === 'HEAD'
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    if(targetOnly){const path=new URL(url,window.location.origin).pathname;if(!['/api/target/month','/api/target/day','/api/auth/me','/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/change-password'].includes(path))return new Response(JSON.stringify({ok:false,message:'Доступен только Таргет.'}),{status:403,headers:{'Content-Type':'application/json'}})}
     const managedInventory = prepareManagedInventoryWrite(method, url, init.body, headers, prepareCriticalRequest)
     // A stock shortage is not a reason to reject creating/editing an order. If the operator supplied
     // a physical count, preserve it. Otherwise the write explicitly records the existing
@@ -158,7 +160,7 @@ export function useApiClient({ accessRole, setError, setMessage, onAuthInvalid }
     const managedInventoryRequestId = managedInventory.requestId
     const idempotentWrite = !safeRead && Boolean(headers.get('X-Idempotency-Key'))
     const retryableRequest = safeRead || idempotentWrite
-    const cacheKey = `${accessRole}:${method}:${url}`
+    const cacheKey = `${accessRole}:${targetOnly?'target':'full'}:${method}:${url}`
     const retryDelays = retryableRequest ? [0, 300, 850] : [0]
     let lastError: unknown = null
 
@@ -247,7 +249,7 @@ export function useApiClient({ accessRole, setError, setMessage, onAuthInvalid }
       transient: true,
       status: lastError instanceof ApiResponseError ? lastError.status : 0,
     })
-  }, [accessRole, onAuthInvalid])
+  }, [targetOnly, accessRole, onAuthInvalid])
 
   const apiFetch = useCallback((input: RequestInfo | URL, init: RequestInit = {}) => {
     const method = String(init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase()
@@ -255,9 +257,9 @@ export function useApiClient({ accessRole, setError, setMessage, onAuthInvalid }
     // Custom headers, signals, cache policies and Request objects keep independent semantics.
     const plainGet = method === 'GET' && !(input instanceof Request)
       && Object.keys(init).every(key => key === 'method')
-    const key = plainGet ? `${accessRole}:${String(input)}` : null
+    const key = plainGet ? `${accessRole}:${targetOnly?'target':'full'}:${String(input)}` : null
     return coalescedReadRef.current(key, mutation, () => fetchWithRetry(input, init))
-  }, [accessRole, fetchWithRetry])
+  }, [accessRole, targetOnly, fetchWithRetry])
 
   return { apiFetch, prepareCriticalRequest, completeCriticalRequest }
 }

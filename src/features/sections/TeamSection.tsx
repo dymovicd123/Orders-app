@@ -364,6 +364,7 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
                             <option value="Менеджер">Менеджер</option>
                             <option value="Упаковщик">Упаковщик</option>
                             <option value="Завсклад">Завсклад</option>
+                            <option value="Таргетолог">Таргетолог</option>
                             <option value="Админ">Админ</option>
                           </select>
                         </label>
