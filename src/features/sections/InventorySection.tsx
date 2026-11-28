@@ -504,8 +504,8 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   const reviewFieldOptions = (field: ResolutionEditableField) => {
     if (field === 'material') return catalogReviewReferences.materials || []
     if (field === 'length') return catalogReviewReferences.lengths || []
-    if (field === 'color') return catalogReviewReferences.colors || []
-    if (field === 'size') return catalogReviewFacts.category === 'child' ? (catalogReviewReferences.childAges || []) : (catalogReviewReferences.sizes || [])
+    if (field === 'color') return [...new Set<string>(['БЕЗ ЦВЕТА',...(catalogReviewReferences.colors || [])])]
+    if (field === 'size') return [...new Set<string>(['БЕЗ РАЗМЕРА',...(catalogReviewFacts.category === 'child' ? (catalogReviewReferences.childAges || []) : (catalogReviewReferences.sizes || []))])]
     return []
   }
   const reviewOptionsWithCurrent = (field: ResolutionEditableField) => {
@@ -526,15 +526,16 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   const catalogReviewIssue = (catalogReviewContext?.issueType ? catalogReviewIssueCopy[catalogReviewContext.issueType] : undefined) || { title: 'Нужно уточнить позицию', text: 'Укажите только факты, в которых уверены.' }
   const catalogReviewUnconfirmedFields = resolutionEditableFields.filter((field) => reviewValueNeedsCreation(field, String(catalogReviewFacts[field] || '')) && !catalogReviewCreateFields[field])
   const catalogReviewGenderNeedsChoice = catalogReviewFacts.genderScope === 'unisex'
-    ? !['ЖЕН', 'МУЖ'].includes(normalizeSuggestion(catalogReviewFacts.gender))
-    : reviewFieldUnknown('gender') && !['', 'ЖЕН', 'МУЖ'].includes(normalizeSuggestion(catalogReviewFacts.gender))
+    ? !['ЖЕН', 'МУЖ', 'БЕЗ ПОЛА'].includes(normalizeSuggestion(catalogReviewFacts.gender))
+    : reviewFieldUnknown('gender') && !['ЖЕН', 'МУЖ', 'БЕЗ ПОЛА'].includes(normalizeSuggestion(catalogReviewFacts.gender))
   const catalogReviewScopeNeedsChoice = catalogReviewCreateProduct && !catalogReviewFacts.genderScope
-  const catalogReviewBlockingFields = [...catalogReviewUnconfirmedFields, ...(catalogReviewGenderNeedsChoice ? ['gender'] : []), ...(catalogReviewScopeNeedsChoice ? ['genderScope'] : [])]
+  const catalogReviewMissing = catalogReviewContext?.isWorkshop ? [] : resolutionEditableFields.filter(field => !String(catalogReviewFacts[field] || '').trim())
+  const catalogReviewBlockingFields = [...new Set([...catalogReviewUnconfirmedFields,...catalogReviewMissing]), ...(catalogReviewGenderNeedsChoice ? ['gender'] : []), ...(catalogReviewScopeNeedsChoice ? ['genderScope'] : [])]
 
   async function submitCatalogReviewFacts() {
     if (!catalogReviewActiveItem?.orderItemId || catalogReviewBusy || catalogReviewContextBusy) return
     const productId = Number(catalogReviewFacts.productId || 0)
-    if (!productId && !catalogReviewCreateProduct) return
+    if ((!productId && !catalogReviewCreateProduct) || (!catalogReviewContext?.isWorkshop && catalogReviewBlockingFields.length)) return
     const createFields = Object.entries(catalogReviewCreateFields).filter(([, enabled]) => enabled).map(([field]) => field)
     const result = await resolveCatalogReviewFacts(Number(catalogReviewActiveItem.orderItemId), {
       ...catalogReviewFacts,
@@ -610,8 +611,8 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   const lifecycleReferenceOptions = (field: ResolutionEditableField) => {
     if (field === 'material') return inventoryLifecycleReferences.materials || []
     if (field === 'length') return inventoryLifecycleReferences.lengths || []
-    if (field === 'color') return inventoryLifecycleReferences.colors || []
-    if (field === 'size') return inventoryLifecycleFacts.category === 'child' ? (inventoryLifecycleReferences.childAges || []) : (inventoryLifecycleReferences.sizes || [])
+    if (field === 'color') return [...new Set<string>(['БЕЗ ЦВЕТА',...(inventoryLifecycleReferences.colors || [])])]
+    if (field === 'size') return [...new Set<string>(['БЕЗ РАЗМЕРА',...(inventoryLifecycleFacts.category === 'child' ? (inventoryLifecycleReferences.childAges || []) : (inventoryLifecycleReferences.sizes || []))])]
     return []
   }
   const lifecycleOptionsWithCurrent = (field: ResolutionEditableField) => {
@@ -637,15 +638,16 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   }
   const inventoryLifecycleUnconfirmedFields = resolutionEditableFields.filter((field) => lifecycleValueNeedsCreation(field, String(inventoryLifecycleFacts[field] || '')) && !inventoryLifecycleCreateFields[field])
   const inventoryLifecycleGenderNeedsChoice = inventoryLifecycleFacts.genderScope === 'unisex'
-    ? !['ЖЕН', 'МУЖ'].includes(normalizeSuggestion(inventoryLifecycleFacts.gender))
-    : !['', 'ЖЕН', 'МУЖ'].includes(normalizeSuggestion(inventoryLifecycleFacts.gender))
+    ? !['ЖЕН', 'МУЖ', 'БЕЗ ПОЛА'].includes(normalizeSuggestion(inventoryLifecycleFacts.gender))
+    : !['ЖЕН', 'МУЖ', 'БЕЗ ПОЛА'].includes(normalizeSuggestion(inventoryLifecycleFacts.gender))
   const inventoryLifecycleScopeNeedsChoice = inventoryLifecycleCreateProduct && !inventoryLifecycleFacts.genderScope
-  const inventoryLifecycleBlockingFields = [...inventoryLifecycleUnconfirmedFields, ...(inventoryLifecycleGenderNeedsChoice ? ['gender'] : []), ...(inventoryLifecycleScopeNeedsChoice ? ['genderScope'] : [])]
+  const inventoryLifecycleMissing = resolutionEditableFields.filter(field => !String(inventoryLifecycleFacts[field] || '').trim())
+  const inventoryLifecycleBlockingFields = [...new Set([...inventoryLifecycleUnconfirmedFields,...inventoryLifecycleMissing]), ...(inventoryLifecycleGenderNeedsChoice ? ['gender'] : []), ...(inventoryLifecycleScopeNeedsChoice ? ['genderScope'] : [])]
 
   async function submitInventoryLifecycleFacts() {
     if (!inventoryLifecycleActiveItem?.id || inventoryLifecycleBusy || inventoryLifecycleContextBusy) return
     const productId = Number(inventoryLifecycleFacts.productId || 0)
-    if (!productId && !inventoryLifecycleCreateProduct) return
+    if ((!productId && !inventoryLifecycleCreateProduct) || inventoryLifecycleBlockingFields.length) return
     const createFields = Object.entries(inventoryLifecycleCreateFields).filter(([, enabled]) => enabled).map(([field]) => field)
     const result = await resolveInventoryLifecycleFacts(Number(inventoryLifecycleActiveItem.id), {
       ...inventoryLifecycleFacts,
