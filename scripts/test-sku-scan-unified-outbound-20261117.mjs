@@ -78,7 +78,8 @@ assert(ui.includes('stocktake-selective-picker') &&
   'Full manual product chooser and original quantity input must remain usable without labels')
 assert(ui.includes('role="group" aria-label="Количество найденного варианта"') &&
   ui.includes('По системе в {sourceName(source)') &&
-  ui.includes('Общий код SKU найдёт вариант') &&
+  ui.includes('Каждый скан общего SKU добавит +1 только в черновик') &&
+  ui.includes('Общий SKU и индивидуальная метка только находят вариант') &&
   ui.includes('Найти по коду'),
   'Scanning must show clear choice, stock and requested quantity in the normal workflow')
 assert(css.includes('.operation-sku-match') && css.includes('@media(max-width:650px)'),
