@@ -202,14 +202,14 @@ export async function handleOrderReturnV2Route(
    const input=await readJson<{
     requestId?:unknown;expectedOrderVersion?:unknown;
     items?:Array<{orderItemId:number;quantity:number;receiptIntent?:'pending'|'warehouse'|'boutique'|'no_stock'}>;
-    refundAmount?:unknown;refundMethod?:unknown;historicalBaselineOnly?:unknown
+    refundAmount?:unknown;refundMethod?:unknown;historicalBaselineOnly?:unknown;historicalAggregateOnly?:unknown
    }>(request)
    if(input.historicalBaselineOnly===true){
      if(actorRole!=='admin')return disabled('Сверка исторической покупки доступна только администратору.','return_v2_access_denied',403)
      if(!Array.isArray(input.items)||input.items.length!==0||input.refundAmount!==0||String(input.refundMethod||'').trim())
        return disabled('Историческая сверка не принимает товары и не выплачивает деньги.','return_v2_bad_history_input',400)
      const saved=await postUnifiedReturnV2Prototype(db,{requestId:String(input.requestId||''),orderId,
-       expectedOrderVersion:String(input.expectedOrderVersion||''),items:[],refundAmount:0,historicalBaselineOnly:true})
+       expectedOrderVersion:String(input.expectedOrderVersion||''),items:[],refundAmount:0,historicalBaselineOnly:true,historicalAggregateOnly:input.historicalAggregateOnly===true})
      return response({...saved,contractPosted:true,historicalReconciliation:true},saved.replayed?200:201)
    }
    // A completed request must be replayable even after the sale is fully

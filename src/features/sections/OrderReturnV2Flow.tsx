@@ -11,7 +11,7 @@ type Line={
 }
 type Preview={
  enabled:boolean;eligible:boolean;exclusive?:boolean;reason?:string|null;
- historicalReconciliation?:{saleReduction:number;quantity:number;alreadyRefunded:number}|null;
+ historicalReconciliation?:{saleReduction:number;quantity:number;alreadyRefunded:number;aggregatePricing?:boolean}|null;
  evidence:{orderVersion:string;lines:Line[]};
  finance:{currentSale:number;paidIn:number;paidOut:number;netHeld:number;
    maxRefund:number;customerDebt:number;customerOverpay:number};
@@ -176,7 +176,7 @@ export function OrderReturnV2Flow({
            receiptIntent:line.proposedAction==='physical_return_pending'
              ?intents[line.orderItemId]||'pending':'pending'
          })),
-         refundAmount,refundMethod,...(historicalOnly?{historicalBaselineOnly:true}:{})
+         refundAmount,refundMethod,...(historicalOnly?{historicalBaselineOnly:true,...(preview.historicalReconciliation?.aggregatePricing?{historicalAggregateOnly:true}:{})}:{})
        })
      })
      if(res.status===409){

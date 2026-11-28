@@ -79,8 +79,16 @@ export const RETURN_V2_UNIFIED_INTEGRITY_QUERIES:readonly string[]=[
               AND EXISTS(SELECT 1 FROM return_v2_legacy_baseline_items li WHERE li.posting_id=up.id)))
          OR EXISTS(SELECT 1 FROM return_v2_legacy_baselines lb WHERE lb.posting_id=up.id
             AND (lb.order_id<>up.order_id OR lb.normalized_sale<>up.initial_total
-              OR lb.reduction<>(SELECT COALESCE(SUM(li.reduction),0)
+              OR (lb.reduction<>(SELECT COALESCE(SUM(li.reduction),0)
                 FROM return_v2_legacy_baseline_items li WHERE li.posting_id=up.id)
+                AND NOT (COALESCE(json_extract(up.intent_fingerprint,'$.historicalAggregateOnly'),0)=1
+                  AND COALESCE(json_extract(up.intent_fingerprint,'$.originalPricingMode'),'')='legacy_manual_total'
+                  AND COALESCE(json_extract(up.intent_fingerprint,'$.historicalBaselineOnly'),0)=1
+                  AND up.initial_total=0 AND up.final_total=0 AND up.full_termination=1 AND up.cash_refund=0
+                  AND ret.status='completed' AND lb.original_sale=lb.reduction AND lb.normalized_sale=0
+                  AND o.pricing_mode='itemized_v1' AND o.total_amount=0
+                  AND NOT EXISTS(SELECT 1 FROM return_v2_legacy_baseline_items li WHERE li.posting_id=up.id AND (li.sold_unit_price<>0 OR li.reduction<>0))
+                  AND NOT EXISTS(SELECT 1 FROM return_v2_unified_lines ul WHERE ul.posting_id=up.id)))
               OR EXISTS(SELECT 1 FROM return_v2_legacy_baseline_returns lr
                 LEFT JOIN returns old_ret ON old_ret.id=lr.return_id
                 WHERE lr.posting_id=up.id AND (
