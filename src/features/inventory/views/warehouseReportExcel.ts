@@ -505,6 +505,7 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  ['Риск дефицита',rows.filter(r=>r.risk==='low').length],
  ['Есть запас',rows.filter(r=>r.risk==='ok').length],
  ['Нет выдач в журнале',rows.filter(r=>r.risk==='no-evidence').length],
+ ['Мало данных для прогноза',rows.filter(r=>r.risk==='insufficient').length],
  ['Нет свободных, спрос неизвестен',rows.filter(r=>r.risk==='no-stock').length],
  ['Нет записи остатка',rows.filter(r=>r.risk==='not-stocked').length],
  ['Нужно сверить',totals.checks],
