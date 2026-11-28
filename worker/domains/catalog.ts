@@ -379,6 +379,8 @@ export async function ensureCatalogExecutionV3(
 }
 
 
+type CatalogCombinationMatch = { id: number; product_id: number; stock_position_id: number; category: string; gender: string; color: string; size_label: string; is_active: number };
+
 export async function findCatalogCombinationV3(
   db: D1Database,
   executionId: number,
@@ -387,7 +389,7 @@ export async function findCatalogCombinationV3(
   color: unknown,
   sizeLabel: unknown,
   excludeId = 0,
-) {
+): Promise<CatalogCombinationMatch | null> {
   const normalizedCategory = normalizeAudienceCategory(category, sizeLabel);
   const normalizedGender = normalizeCatalogCombinationGender(gender);
   const normalizedColor = normalizeCatalogCombinationColor(color);
@@ -460,7 +462,7 @@ export async function findRetiredCatalogCombinationV3(
   color: unknown,
   sizeLabel: unknown,
   excludeId = 0,
-) {
+): Promise<CatalogCombinationMatch | null> {
   const normalizedCategory = normalizeAudienceCategory(category, sizeLabel);
   const normalizedGender = normalizeCatalogCombinationGender(gender);
   const normalizedColor = normalizeCatalogCombinationColor(color);
