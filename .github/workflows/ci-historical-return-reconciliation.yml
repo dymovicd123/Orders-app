@@ -1,0 +1,32 @@
+name: Historical Return reconciliation local acceptance
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'worker/domains/return-v2-historical-reconciliation.ts'
+      - 'worker/domains/return-v2-unified-posting-prototype.ts'
+      - 'worker/domains/return-v2-unified-integrity-sql.ts'
+      - 'worker/routes/order-return-v2.ts'
+      - 'src/features/sections/OrderReturnV2Flow.tsx'
+      - 'scripts/test-historical-return-reconciliation-20261128.mjs'
+      - '.github/workflows/ci-historical-return-reconciliation.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Local historical data repair and rollback
+        run: node scripts/test-historical-return-reconciliation-20261128.mjs
+      - name: Existing Return V2 financial and physical regressions
+        run: |
+          node scripts/test-return-v2-unified-finance-20261114.mjs
+          node scripts/test-return-v2-unified-posting-prototype-20261114.mjs
+      - run: npm run build

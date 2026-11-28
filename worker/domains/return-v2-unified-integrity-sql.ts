@@ -71,7 +71,7 @@ export const RETURN_V2_UNIFIED_INTEGRITY_QUERIES:readonly string[]=[
               FROM return_v2_unified_lines ul
               WHERE ul.posting_id=up.id)<>up.initial_total-up.final_total
          OR (NOT EXISTS(SELECT 1 FROM return_v2_unified_lines ul WHERE ul.posting_id=up.id)
-            AND NOT (json_extract(up.intent_fingerprint,'$.historicalBaselineOnly')=1
+            AND NOT (COALESCE(json_extract(up.intent_fingerprint,'$.historicalBaselineOnly'),0)=1
               AND up.initial_total=0 AND up.final_total=0 AND up.cash_refund=0 AND up.full_termination=1
               AND ret.status='completed' AND EXISTS(SELECT 1 FROM return_v2_legacy_baselines lb
                  WHERE lb.posting_id=up.id AND lb.order_id=o.id AND lb.original_sale=lb.reduction
