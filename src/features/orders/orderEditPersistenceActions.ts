@@ -227,6 +227,7 @@ export function createOrderEditPersistenceActions({
           items: nextDraft.items.map((item) => ({
             orderItemId: Number(item.orderItemId || 0) || undefined,
             catalogVariantId: Number(item.catalogVariantId || 0) || undefined,
+            manualCatalogEntry: Boolean(item.manualCatalogEntry),
             productName: item.productName,
             audienceType: item.audienceType || 'ВЗРОСЛЫЙ',
             gender: item.gender || null,
