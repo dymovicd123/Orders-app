@@ -884,6 +884,8 @@ export function deriveOrderSourceType(items: EditorItem[]): 'warehouse' | 'bouti
 // Final release: no local demo orders. If API loading fails, the UI shows an error instead of fake rows.
 export function sectorFromHash(hash: string): AppSector {
   switch (hash.replace('#', '')) {
+    case 'target':
+      return 'target'
     case 'references':
       return 'references'
     case 'finance':

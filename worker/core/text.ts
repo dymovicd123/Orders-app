@@ -57,6 +57,7 @@ export function normalizeEmployeeRole(value: unknown) {
   const text = upperText(value);
   if (text.includes('АДМИН') || text.includes('ADMIN')) return 'Админ';
   if (text === 'ЗАВСКЛАД' || text === 'ЗАВЕДУЮЩИЙ СКЛАДОМ') return 'Завсклад';
+  if (text === 'ТАРГЕТОЛОГ') return 'Таргетолог';
   if (text === 'УПАКОВЩИК') return 'Упаковщик';
   return 'Менеджер';
 }

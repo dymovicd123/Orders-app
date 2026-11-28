@@ -1138,7 +1138,7 @@ export type OrderPanel = 'create' | 'zammler' | 'list' | 'edit' | 'debt' | 'retu
 export type FinanceReportType = 'payments' | 'managers' | 'products' | 'cities' | 'returns' | 'debts' | 'leads' | 'callCentre'
 
 
-export type AppSector = 'overview' | 'orders' | 'kaspi' | 'clients' | 'workshop' | 'inventory' | 'finance' | 'references' | 'reports' | 'leads' | 'plan' | 'team'
+export type AppSector = 'overview' | 'orders' | 'kaspi' | 'clients' | 'workshop' | 'inventory' | 'finance' | 'references' | 'reports' | 'leads' | 'plan' | 'team' | 'target'
 
 
 export type InventoryPanel = 'reports' | 'statistics' | 'overview' | 'receiving' | 'attention' | 'stocktake' | 'movement' | 'settings' | 'exact' | 'warehouse' | 'boutique' | 'catalog' | 'barcodes' | 'history' | 'audit'
