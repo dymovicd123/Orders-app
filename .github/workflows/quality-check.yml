@@ -126,6 +126,9 @@ jobs:
       - name: Validate active payment method references
         run: node scripts/test-payment-method-validation-20261116.mjs
 
+      - name: Verify client returns and calendar-aware dashboard pace
+        run: node scripts/test-clients-returns-dashboard-pace-20261128.mjs
+
       - name: Run cumulative regression gate
         run: npm run release:check
 
