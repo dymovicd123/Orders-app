@@ -1,0 +1,69 @@
+name: Main red vest arrival and SKU evidence 20261128
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-red-vest-arrival-audit-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'audit/main-red-vest-arrival-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Read only the relevant Main arrival and exact catalogue identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {resolveCatalogProductAndVariantV2} from './worker/domains/order-reservations.ts'
+          import {normalizeOrderItems} from './worker/domains/order-core.ts'
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query'
+          async function query(sql,params=[]){
+            assert.match(sql.trim(),/^SELECT\b/i)
+            const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params:params.map(x=>x==null?null:String(x))}),signal:AbortSignal.timeout(20000)})
+            const j=await r.json()
+            if(!r.ok||!j.success)throw Error('Read-only query failed '+r.status+' '+(j.errors||[]).map(x=>x.message).join('; '))
+            return j.result[0].results
+          }
+          function stmt(sql,args=[]){return {bind(...a){return stmt(sql,a)},async all(){return {results:await query(sql,args)}},async first(){return (await query(sql,args))[0]??null},async run(){throw Error('Read-only audit')}}}
+          const db={prepare:sql=>stmt(sql)}
+          const norm=s=>String(s||'').toUpperCase().replace(/Ә/g,'А').replace(/Ұ/g,'У').replace(/Ү/g,'У')
+          const products=(await query('SELECT id,name,is_active FROM catalog_products')).filter(p=>norm(p.name).includes('САУЛЕТ')&&norm(p.name).includes('ЖИЛЕТ'))
+          assert(products.length>0,'Vest product not found')
+          const variants=[]
+          const movements=[]
+          for(const p of products){
+            const v=await query("SELECT v.id,v.product_id,v.stock_position_id,v.category,v.gender,v.color,v.material,v.length,v.size_label,v.is_active,s.quantity,s.reserved_quantity FROM catalog_variants v LEFT JOIN inventory_stock s ON s.variant_id=v.id AND s.inventory_source='boutique' WHERE v.product_id=? ORDER BY v.id",[p.id])
+            variants.push(...v.filter(x=>norm(x.color).includes('КРАСН')))
+            const m=await query("SELECT id,variant_id,movement_type,quantity_delta,quantity_after,created_at,reference_type FROM inventory_movements WHERE product_id=? AND inventory_source='boutique' AND created_at>='2026-11-27' ORDER BY id DESC LIMIT 60",[p.id])
+            movements.push(...m)
+          }
+          const recent=movements.filter(m=>variants.some(v=>v.id===m.variant_id))
+          const linked=variants.filter(v=>recent.some(m=>m.variant_id===v.id&&m.quantity_delta>0))
+          console.log('VEST_PRODUCTS '+JSON.stringify(products))
+          console.log('RED_VEST_RECENT_MOVEMENTS '+JSON.stringify(recent))
+          console.log('RED_VEST_RECENT_SKUS '+JSON.stringify(linked))
+          for(const v of linked.filter(x=>x.is_active===1)){
+            const p=products.find(p=>p.id===v.product_id)
+            const item=normalizeOrderItems([{productName:p.name,catalogVariantId:v.id,audienceType:v.category==='child'?'ДЕТСКИЙ':'ВЗРОСЛЫЙ',gender:v.gender,color:v.color,material:v.material,length:v.length,size:v.size_label,quantity:1,unitPrice:0,sourceType:'boutique'}],'boutique')[0]
+            try{
+              const resolved=await resolveCatalogProductAndVariantV2(db,item,{createMissing:false})
+              console.log('RED_VEST_RESOLUTION '+JSON.stringify({picked:v.id,textResolved:resolved.variantId,matchStatus:resolved.matchStatus}))
+            }catch(e){console.log('RED_VEST_RESOLUTION_ERROR '+JSON.stringify({picked:v.id,error:String(e.message)}))}
+          }
+          console.log('READ_ONLY_ARRIVAL_AUDIT_COMPLETE')
+          JS
