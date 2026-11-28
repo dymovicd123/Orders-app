@@ -77,5 +77,9 @@ jobs:
           console.log('CHILD_VEST_GENDER_PROFILE '+JSON.stringify(profile))
           const impact=await query("SELECT COUNT(*) AS active_child_neutral_variants FROM catalog_variants v JOIN catalog_products p ON p.id=v.product_id WHERE v.is_active=1 AND p.is_active=1 AND v.category='child' AND TRIM(COALESCE(v.gender,''))=''")
           console.log('NEUTRAL_CHILD_CATALOG_IMPACT '+JSON.stringify(impact))
+          const duplicates=await query("SELECT v.id,v.category,v.gender,v.color,v.material,v.length,v.size_label,v.is_active,COALESCE(s.quantity,0) AS physical,COALESCE(s.reserved_quantity,0) AS reserved FROM catalog_variants v LEFT JOIN inventory_stock s ON s.variant_id=v.id AND s.inventory_source='boutique' WHERE v.product_id=30 AND v.category='child' AND v.color='КРАСНЫЙ' AND v.size_label='2' ORDER BY v.id")
+          console.log('RED_SIZE_TWO_ALL_VARIANTS '+JSON.stringify(duplicates))
+          const allRed=variants.filter(v=>Number(v.quantity)>0)
+          console.log('RED_VEST_BOUTIQUE_PHYSICAL '+JSON.stringify(allRed))
           console.log('READ_ONLY_ARRIVAL_AUDIT_COMPLETE')
           JS
