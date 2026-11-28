@@ -1,5 +1,6 @@
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
+import { requireCustomCharacteristics } from '../core/custom-characteristics.ts'
 import { setAppSetting } from '../core/settings.ts'
 import { chunksOf } from '../core/sql.ts'
 import { canonicalStockPositionValue, cleanText, normalizeAudienceCategory, normalizeCatalogCategory, normalizeSourceType, toInt, upperText } from '../core/text.ts'
@@ -39,6 +40,16 @@ export async function applyInventoryMovement(
   }
   const comment = cleanText(input.comment);
   const requestId = cleanText(input.requestId) || `manual-${crypto.randomUUID()}`;
+  // Validate human-supplied facts before normalizers can supply a default.
+  for (const [index,raw] of (input.items || []).entries()) {
+    if (!raw || toInt(raw.variantId,0)>0) continue;
+    const creates = (movementType === 'arrival' && toInt(raw.quantity,0)>0)
+      || (movementType === 'manual_set' && (raw as InventoryItemInput & {createMissingVariant?:boolean}).createMissingVariant === true);
+    if (creates) {
+      if (!cleanText(raw.productName)) throw new Error('Укажите название товара.');
+      requireCustomCharacteristics({category:raw.category,gender:raw.gender,color:raw.color,material:raw.material,length:raw.length,size:raw.size}, 'Позиция '+(index+1));
+    }
+  }
   const normalizedItems = Array.isArray(input.items) ? input.items.map(raw => ({
     ...normalizeInventoryItem(raw),
     createMissingVariant: (raw as InventoryItemInput & {createMissingVariant?:boolean}).createMissingVariant === true,
