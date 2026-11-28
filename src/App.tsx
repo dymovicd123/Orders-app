@@ -3887,7 +3887,11 @@ function removeDebtPayment(index: number) {
           </div>
         </header>
 
-        <DeferredSection active={activeSector === 'target'} label="Таргет"><TargetSection apiFetch={apiFetch}/></DeferredSection>
+        <DeferredSection active={activeSector === 'target'} label="Таргет">
+          <div style={sectorStyle('target')}>
+            <TargetSection apiFetch={apiFetch}/>
+          </div>
+        </DeferredSection>
         <DeferredSection active={activeSector === 'overview'} label="Инфопанель">
         <DashboardSection ctx={{ busy, dashboardInsights, dashboardLowStock, dashboardSummary, dashboardWorkshopWarnings, formatMoney, formatPercent, isAdmin, loadOverviewDashboard, openDashboardStockItem, openDashboardWorkshopItem, openInventoryPanel, sectorStyle, setInventoryDraft, setOrderPanel, summary, workshopData }} />
         </DeferredSection>
