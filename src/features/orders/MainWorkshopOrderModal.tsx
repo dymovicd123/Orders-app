@@ -131,7 +131,7 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
        </label>
        <MainManualChoiceInput label={item.audienceType==='ДЕТСКИЙ'?'Возраст':'Размер'} required
         value={item.size} onChange={value=>set('size',value)}
-        options={item.audienceType==='ДЕТСКИЙ'?suggestions?.childAges:['БЕЗ РАЗМЕРА',...(suggestions?.sizes||[])]}
+        options={['БЕЗ РАЗМЕРА',...(item.audienceType==='ДЕТСКИЙ'?(suggestions?.childAges||[]):(suggestions?.sizes||[]))]}
         placeholder={item.audienceType==='ДЕТСКИЙ'?'Например, 5 лет':'Например, 46'}/>
        <label className="main-workshop-field">Пол *
         <select value={item.gender} onChange={e=>set('gender',e.target.value)}>
