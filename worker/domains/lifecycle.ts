@@ -1,3 +1,4 @@
+import { explicitNoGender, requireCustomCharacteristics } from '../core/custom-characteristics.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
 import type { CatalogReferenceOptions, CatalogResolutionContext, CatalogResolutionResponse } from '../../shared/api-contracts.ts'
@@ -1088,9 +1089,9 @@ export async function getInventoryLifecycleContext(db: D1Database, eventId: numb
     material: canonicalStockPositionValue(currentCanonical.material),
     length: canonicalStockPositionValue(currentCanonical.length),
     category,
-    gender: normalizeCatalogCombinationGender(currentCanonical.gender),
+    gender: normalizeCatalogCombinationGender(currentCanonical.gender) || 'БЕЗ ПОЛА',
     color: normalizeCatalogCombinationColor(currentCanonical.color),
-    size: normalizeCatalogCombinationSize(currentCanonical.size),
+    size: normalizeCatalogCombinationSize(currentCanonical.size) || 'БЕЗ РАЗМЕРА',
   } : {
     productName: cleanText(event.product_name_snapshot),
     material: canonicalStockPositionValue(event.material_snapshot),
@@ -1131,12 +1132,12 @@ export async function getInventoryLifecycleContext(db: D1Database, eventId: numb
   const unknownFields: string[] = [];
   if (product?.id) {
     execution = await findCatalogExecutionV3(db, product.id, facts.material, facts.length);
-    if (!existingVariant?.id && execution?.id) existingVariant = await findCatalogCombinationV3(db, execution.id, facts.category, facts.gender, facts.color, facts.size);
+    if (!existingVariant?.id && execution?.id) existingVariant = await findCatalogCombinationV3(db, execution.id, facts.category, explicitNoGender(facts.gender) ? '' : facts.gender, facts.color, facts.size);
   }
   if (!existingVariant?.id) {
     if (!await catalogReferenceDbValueExists(db, 'material', facts.material)) unknownFields.push('material');
     if (!await catalogReferenceDbValueExists(db, 'length', facts.length)) unknownFields.push('length');
-    if ((productGenderScope === 'unisex' && !facts.gender) || (facts.gender && facts.gender !== 'ЖЕН' && facts.gender !== 'МУЖ')) unknownFields.push('gender');
+    if ((productGenderScope === 'unisex' && !facts.gender) || (facts.gender && !['ЖЕН','МУЖ','БЕЗ ПОЛА'].includes(facts.gender))) unknownFields.push('gender');
     if (!await catalogReferenceDbValueExists(db, 'color', facts.color)) unknownFields.push('color');
     if (!await catalogReferenceDbValueExists(db, facts.category === 'child' ? 'child_age' : 'size', facts.size)) unknownFields.push('size');
   }
@@ -1213,10 +1214,11 @@ export async function resolveInventoryLifecycleFacts(db: D1Database, eventId: nu
   const length = await resolveCatalogValueAlias(db, 'length', canonicalStockPositionValue(input.length ?? event.length_snapshot));
   const requestedGenderScope = product?.id ? await getCatalogProductGenderScope(db, product.id) : (cleanText(input.genderScope) ? normalizeCatalogProductGenderScope(input.genderScope) : null);
   if (!product?.id && !requestedGenderScope) throw new Error('Для нового товара выберите назначение по полу: Женский, Мужской или Унисекс.');
-  const gender = normalizeCatalogCombinationGender(input.gender ?? event.gender_snapshot) || catalogGenderForProductScope(requestedGenderScope || 'unisex');
+  const noGender = explicitNoGender(input.gender ?? event.gender_snapshot);
+  const gender = noGender ? '' : normalizeCatalogCombinationGender(input.gender ?? event.gender_snapshot) || catalogGenderForProductScope(requestedGenderScope || 'unisex');
   const color = await resolveCatalogValueAlias(db, 'color', normalizeCatalogCombinationColor(input.color ?? event.color_snapshot));
   const size = await resolveCatalogValueAlias(db, category === 'child' ? 'child_age' : 'size', normalizeCatalogCombinationSize(input.size ?? event.size_snapshot));
-  if (gender !== 'ЖЕН' && gender !== 'МУЖ') throw new Error('Для товара «Унисекс» выберите пол конкретной вещи: ЖЕН или МУЖ.');
+  if (!noGender && gender !== 'ЖЕН' && gender !== 'МУЖ') throw new Error('Выберите пол конкретной вещи: ЖЕН, МУЖ или «Без пола».');
 
   // Step 188G keeps the Step 188E invariant: an already-existing exact canonical variant is
   // truth even if an old reference dictionary is incomplete. Reference validation is needed
@@ -1236,8 +1238,11 @@ export async function resolveInventoryLifecycleFacts(db: D1Database, eventId: nu
   ];
   const missingReferences: typeof referencePlan = [];
   if (!exactVariant?.id) {
+    requireCustomCharacteristics({category:input.category ?? event.audience_type,gender:noGender?'БЕЗ ПОЛА':gender,
+      material:input.material ?? event.material_snapshot,length:input.length ?? event.length_snapshot,
+      color:input.color ?? event.color_snapshot,size:input.size ?? event.size_snapshot}, 'Складское уточнение');
     for (const entry of referencePlan) {
-      if (!entry.value || ((entry.dbKind === 'material' || entry.dbKind === 'length') && entry.value === 'СТАНДАРТ')) continue;
+      if (!entry.value || (entry.dbKind === 'color' && entry.value === 'БЕЗ ЦВЕТА') || ((entry.dbKind === 'material' || entry.dbKind === 'length') && entry.value === 'СТАНДАРТ')) continue;
       if (!await catalogReferenceDbValueExists(db, entry.dbKind, entry.value)) missingReferences.push(entry);
     }
     const unconfirmed = missingReferences.find((entry) => !createFields.has(entry.field));
@@ -1262,7 +1267,7 @@ export async function resolveInventoryLifecycleFacts(db: D1Database, eventId: nu
       productId: product.id,
       executionId: execution.id,
       category,
-      gender,
+      gender: noGender ? 'БЕЗ ПОЛА' : gender,
       color,
       material: execution.material,
       length: execution.length,
