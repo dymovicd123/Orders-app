@@ -59,7 +59,7 @@ export function renderInventoryMovementPanel(ctx: PanelContext) {
       childAgeSuggestions={ctx.suggestionValues.childAges || []}
       onInlineArrivalVariant={ctx.onInlineArrivalVariant}
       onInlineCorrectionVariant={ctx.onInlineCorrectionVariant}
-      extraArrival={{ rows: ctx.inventoryArrivalSummary.rows, totalQuantity: ctx.inventoryArrivalSummary.totalQuantity }}
+      extraArrival={{ rows: ctx.inventoryArrivalSummary.rows, totalQuantity: ctx.inventoryArrivalSummary.totalQuantity, validationError: ctx.inventoryArrivalSummary.validationError }}
       arrivalPrintAvailable={Boolean(ctx.arrivalPrintReceipt?.items.length)}
       arrivalCompletion={ctx.arrivalCompletion}
       arrivalLabelPrinter={ctx.renderArrivalLabels}

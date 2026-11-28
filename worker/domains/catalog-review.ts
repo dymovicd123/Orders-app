@@ -37,7 +37,7 @@ export function catalogReviewInputCanLearnExact(row: Record<string, unknown>) {
   const gender = normalizeCatalogCombinationGender(row.gender_snapshot);
   return Boolean(
     cleanText(row.product_name_snapshot)
-    && (gender === 'ЖЕН' || gender === 'МУЖ')
+    && (gender === 'ЖЕН' || gender === 'МУЖ' || explicitNoGender(gender))
     && cleanText(row.color_snapshot)
     && cleanText(row.material_snapshot)
     && cleanText(row.length_snapshot)
@@ -443,7 +443,7 @@ export async function getCatalogReviewContext(db: D1Database, orderItemId: numbe
     if (product?.id) {
       execution = await findCatalogExecutionV3(db, product.id, facts.material, facts.length);
       if (execution?.id) {
-        existingVariant = await findCatalogCombinationV3(db, execution.id, facts.category, explicitNoGender(facts.gender) ? '' : facts.gender, facts.color, facts.size);
+        existingVariant = await findCatalogCombinationV3(db, execution.id, facts.category, facts.gender, facts.color, facts.size);
       }
     }
 
@@ -556,7 +556,7 @@ export async function resolveCatalogReviewFacts(
   const color = await resolveCatalogValueAlias(db, 'color', normalizeCatalogCombinationColor(input.color ?? anchor.color_snapshot));
   const size = await resolveCatalogValueAlias(db, category === 'child' ? 'child_age' : 'size', normalizeCatalogCombinationSize(input.size ?? anchor.size_snapshot));
   const noGender = explicitNoGender(input.gender ?? anchor.gender_snapshot);
-  let gender = noGender ? '' : normalizeCatalogCombinationGender(input.gender ?? anchor.gender_snapshot);
+  let gender = normalizeCatalogCombinationGender(input.gender ?? anchor.gender_snapshot);
   if (!noGender && !gender && product?.id && normalRows.length
       && cleanText(input.color ?? anchor.color_snapshot)
       && cleanText(input.size ?? anchor.size_snapshot)) {

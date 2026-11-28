@@ -1132,7 +1132,7 @@ export async function getInventoryLifecycleContext(db: D1Database, eventId: numb
   const unknownFields: string[] = [];
   if (product?.id) {
     execution = await findCatalogExecutionV3(db, product.id, facts.material, facts.length);
-    if (!existingVariant?.id && execution?.id) existingVariant = await findCatalogCombinationV3(db, execution.id, facts.category, explicitNoGender(facts.gender) ? '' : facts.gender, facts.color, facts.size);
+    if (!existingVariant?.id && execution?.id) existingVariant = await findCatalogCombinationV3(db, execution.id, facts.category, facts.gender, facts.color, facts.size);
   }
   if (!existingVariant?.id) {
     if (!await catalogReferenceDbValueExists(db, 'material', facts.material)) unknownFields.push('material');
@@ -1215,7 +1215,7 @@ export async function resolveInventoryLifecycleFacts(db: D1Database, eventId: nu
   const requestedGenderScope = product?.id ? await getCatalogProductGenderScope(db, product.id) : (cleanText(input.genderScope) ? normalizeCatalogProductGenderScope(input.genderScope) : null);
   if (!product?.id && !requestedGenderScope) throw new Error('Для нового товара выберите назначение по полу: Женский, Мужской или Унисекс.');
   const noGender = explicitNoGender(input.gender ?? event.gender_snapshot);
-  const gender = noGender ? '' : normalizeCatalogCombinationGender(input.gender ?? event.gender_snapshot) || catalogGenderForProductScope(requestedGenderScope || 'unisex');
+  const gender = noGender ? 'БЕЗ ПОЛА' : normalizeCatalogCombinationGender(input.gender ?? event.gender_snapshot) || catalogGenderForProductScope(requestedGenderScope || 'unisex');
   const color = await resolveCatalogValueAlias(db, 'color', normalizeCatalogCombinationColor(input.color ?? event.color_snapshot));
   const size = await resolveCatalogValueAlias(db, category === 'child' ? 'child_age' : 'size', normalizeCatalogCombinationSize(input.size ?? event.size_snapshot));
   if (!noGender && gender !== 'ЖЕН' && gender !== 'МУЖ') throw new Error('Выберите пол конкретной вещи: ЖЕН, МУЖ или «Без пола».');
