@@ -36,7 +36,7 @@ run("INSERT INTO inventory_stock(id,inventory_source,product_id,variant_id,produ
 function fixture(id,{selected=false,received=true,qty=1,reserve=false,late=false,cash=5000,refund=cash,price=20000,returnQty=qty,legacy=false}={}){
  const item=id+1000,ret=id*10+200000
  run("INSERT INTO orders(id,external_id,order_date,manager_id,order_status,source_type,workshop_status,shipping_status,pricing_mode,total_amount,received_amount,return_amount,debt_amount,created_at,updated_at) VALUES(?,?,'2026-11-01',98001,'active','warehouse','ready',?,?,?,?,?,?,?,?)",
-   id,'QA-OLD-'+id,selected?'sent':'not_sent',legacy?'legacy_total':'itemized_v1',price*qty,cash,refund,Math.max(0,price*qty-cash),stamp,returnedAt)
+   id,'QA-OLD-'+id,selected?'sent':'not_sent',legacy?'legacy_manual_total':'itemized_v1',price*qty,cash,refund,Math.max(0,price*qty-cash),stamp,returnedAt)
  run("INSERT INTO order_items(id,order_id,product_id,variant_id,product_name_snapshot,quantity,unit_price,line_total,is_workshop,source_type,stock_writeoff_status,created_at,inventory_obligation_key,inventory_obligation_origin_at) VALUES(?,?,98002,98003,'QA HISTORICAL RETURN',?,?,?,0,'warehouse',?,?,?,?)",
    item,id,qty,price,qty*price,reserve?'reserved':'fulfilled',stamp,'qa-old:'+id,stamp)
  if(reserve){
@@ -156,4 +156,30 @@ const stale=state(98109)
 assert.equal((await api(98109,'POST',payload(98109,{expectedOrderVersion:stamp}))).status,409)
 assert.deepEqual(state(98109),stale)
 console.log('HISTORICAL_AMBIGUITY_ACCESS_STALE_REPLAY_PASS')
+// Legacy manual total: the amount belongs to the whole purchase, not invented
+// individual prices. Original 0-priced rows and both receipts remain intact.
+const legacyFull=fixture(98110,{selected:true,qty:2,legacy:true,price:22500})
+run('UPDATE order_items SET unit_price=0,line_total=0 WHERE order_id=?',98110)
+const aggregateBefore=state(98110)
+const aggregatePreview=await api(98110)
+assert.deepEqual(aggregatePreview.body.historicalReconciliation,{saleReduction:45000,quantity:2,alreadyRefunded:5000,aggregatePricing:true})
+assert.equal((await api(98110,'POST',payload(98110))).status,409)
+assert.deepEqual(state(98110),aggregateBefore)
+const aggregatePayload=payload(98110,{historicalAggregateOnly:true})
+const aggregatePosted=await api(98110,'POST',aggregatePayload)
+assert.equal(aggregatePosted.status,201,JSON.stringify(aggregatePosted.body))
+const aggregateAfter=state(98110)
+assert.equal(aggregateAfter.order.total_amount,0);assert.equal(aggregateAfter.order.debt_amount,0)
+assert.equal(get('SELECT pricing_mode FROM orders WHERE id=98110').pricing_mode,'itemized_v1')
+assert.equal(get('SELECT original_sale FROM return_v2_legacy_baselines WHERE order_id=98110').original_sale,45000)
+assert.equal(get('SELECT COALESCE(SUM(reduction),0) AS n FROM return_v2_legacy_baseline_items WHERE order_item_id=?',legacyFull.item).n,0)
+for(const key of ['stock','reservations','payments','receipts','money','movements','workshops'])assert.deepEqual(aggregateAfter[key],aggregateBefore[key])
+assert.equal((await readVersionedReturnMoney(db,98110)).customerDebt,0)
+assert.equal((await api(98110,'POST',aggregatePayload)).body.replayed,true)
+assert.deepEqual(state(98110),aggregateAfter)
+fixture(98111,{selected:true,qty:2,returnQty:1,legacy:true})
+run('UPDATE order_items SET unit_price=0,line_total=0 WHERE order_id=98111')
+assert.equal((await api(98111)).body.historicalReconciliation,null)
+assert.equal((await api(98111,'POST',payload(98111,{historicalAggregateOnly:true}))).status,409)
+console.log('HISTORICAL_LEGACY_AGGREGATE_NO_INVENTED_PRICES_PASS')
 sql.close()
