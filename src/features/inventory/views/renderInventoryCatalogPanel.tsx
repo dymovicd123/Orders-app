@@ -131,8 +131,8 @@ const blankVariant = (productId: number, category: string, product?: any) => ({
   category: category === 'child' ? 'child' : 'adult',
   gender: fixedGenderForProduct(product),
   color: '',
-  material: 'СТАНДАРТ',
-  length: 'СТАНДАРТ',
+  material: '',
+  length: '',
   sizeLabel: '',
   sortOrder: '0',
 })
@@ -630,13 +630,15 @@ export function renderInventoryCatalogPanel(ctx: PanelContext) {
                         {!fixedGenderForProduct(selectedProduct) ? <option value="">Выберите для унисекс</option> : null}
                         <option value="МУЖ">МУЖ</option>
                         <option value="ЖЕН">ЖЕН</option>
+                        <option value="БЕЗ ПОЛА">Без пола</option>
                       </select>
                       <small>{fixedGenderForProduct(selectedProduct) ? 'Подставлено по товару. При необходимости пол этой позиции можно исправить.' : 'Для унисекс выберите пол этой позиции.'}</small>
                     </label>
                     <label>
                       <span>Цвет</span>
                       <select value={catalogVariantDraft.productId === String(selectedProduct.id) ? catalogVariantDraft.color : ''} onChange={(event) => setCatalogVariantDraft((current: any) => ({ ...current, productId: String(selectedProduct.id), color: event.target.value }))}>
-                        <option value="">Не указан</option>
+                        <option value="">Выберите цвет</option>
+                        {!suggestionValues.colors.includes('БЕЗ ЦВЕТА') && <option value="БЕЗ ЦВЕТА">Без цвета</option>}
                         {catalogVariantDraft.color && !suggestionValues.colors.includes(catalogVariantDraft.color) ? <option value={catalogVariantDraft.color}>{catalogVariantDraft.color}</option> : null}
                         {suggestionValues.colors.map((value: string) => <option key={`w6-color-${value}`} value={value}>{value}</option>)}
                       </select>
@@ -644,7 +646,7 @@ export function renderInventoryCatalogPanel(ctx: PanelContext) {
                     <label>
                       <span>Материал</span>
                       <select value={catalogVariantDraft.productId === String(selectedProduct.id) ? catalogVariantDraft.material : 'СТАНДАРТ'} onChange={(event) => setCatalogVariantDraft((current: any) => ({ ...current, productId: String(selectedProduct.id), material: event.target.value }))}>
-                        <option value="СТАНДАРТ">Основной</option>
+                        <option value="">Выберите характеристику</option><option value="СТАНДАРТ">Стандарт</option>
                         {catalogVariantDraft.material && catalogVariantDraft.material !== 'СТАНДАРТ' && !suggestionValues.materials.includes(catalogVariantDraft.material) ? <option value={catalogVariantDraft.material}>{catalogVariantDraft.material}</option> : null}
                         {suggestionValues.materials.filter((value: string) => value !== 'СТАНДАРТ').map((value: string) => <option key={`w6-material-${value}`} value={value}>{value}</option>)}
                       </select>
@@ -652,7 +654,7 @@ export function renderInventoryCatalogPanel(ctx: PanelContext) {
                     <label>
                       <span>Длина</span>
                       <select value={catalogVariantDraft.productId === String(selectedProduct.id) ? catalogVariantDraft.length : 'СТАНДАРТ'} onChange={(event) => setCatalogVariantDraft((current: any) => ({ ...current, productId: String(selectedProduct.id), length: event.target.value }))}>
-                        <option value="СТАНДАРТ">Основной</option>
+                        <option value="">Выберите характеристику</option><option value="СТАНДАРТ">Стандарт</option>
                         {catalogVariantDraft.length && catalogVariantDraft.length !== 'СТАНДАРТ' && !suggestionValues.lengths.includes(catalogVariantDraft.length) ? <option value={catalogVariantDraft.length}>{catalogVariantDraft.length}</option> : null}
                         {suggestionValues.lengths.filter((value: string) => value !== 'СТАНДАРТ').map((value: string) => <option key={`w6-length-${value}`} value={value}>{value}</option>)}
                       </select>
@@ -660,7 +662,8 @@ export function renderInventoryCatalogPanel(ctx: PanelContext) {
                     <label>
                       <span>{(catalogVariantDraft.productId === String(selectedProduct.id) ? catalogVariantDraft.category : getCatalogProductEffectiveCategory(selectedProduct)) === 'child' ? 'Возраст' : 'Размер'}</span>
                       <select value={catalogVariantDraft.productId === String(selectedProduct.id) ? catalogVariantDraft.sizeLabel : ''} onChange={(event) => setCatalogVariantDraft((current: any) => ({ ...current, productId: String(selectedProduct.id), sizeLabel: event.target.value }))}>
-                        <option value="">Не указан</option>
+                        <option value="">Выберите размер / возраст</option>
+                        <option value="БЕЗ РАЗМЕРА">Без размера</option>
                         {catalogVariantDraft.sizeLabel && !(((catalogVariantDraft.productId === String(selectedProduct.id) ? catalogVariantDraft.category : getCatalogProductEffectiveCategory(selectedProduct)) === 'child' ? suggestionValues.childAges : suggestionValues.sizes).includes(catalogVariantDraft.sizeLabel)) ? <option value={catalogVariantDraft.sizeLabel}>{catalogVariantDraft.sizeLabel}</option> : null}
                         {((catalogVariantDraft.productId === String(selectedProduct.id) ? catalogVariantDraft.category : getCatalogProductEffectiveCategory(selectedProduct)) === 'child' ? suggestionValues.childAges : suggestionValues.sizes).map((value: string) => <option key={`w6-size-${value}`} value={value}>{value}</option>)}
                       </select>
