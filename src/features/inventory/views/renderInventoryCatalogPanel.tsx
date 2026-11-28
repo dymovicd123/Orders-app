@@ -276,7 +276,7 @@ export function renderInventoryCatalogPanel(ctx: PanelContext) {
       id: variant.id,
       productId: String(variant.productId),
       category: getCatalogVariantCategory(variant),
-      gender: variant.gender || 'БЕЗ ПОЛА',
+      gender: variant.gender || '',
       color: variant.color || 'БЕЗ ЦВЕТА',
       material: variant.material || 'СТАНДАРТ',
       length: variant.length || 'СТАНДАРТ',

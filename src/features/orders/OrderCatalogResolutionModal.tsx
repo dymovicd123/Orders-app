@@ -363,7 +363,7 @@ export function OrderCatalogResolutionModal({ order, apiFetch, isAdmin, askActio
   const chooseVariant = (variant: CatalogVariantRecord) => {
     if (!draft) return
     setNotice('Характеристики выбранного товара показаны ниже ✓')
-    void preview({ ...draft, createProduct: false, productId: variant.productId, category: variant.productCategory === 'child' ? 'child' : 'adult', gender: clean(variant.gender) || 'БЕЗ ПОЛА', color: clean(variant.color) || 'БЕЗ ЦВЕТА', material: clean(variant.material) || 'СТАНДАРТ', length: clean(variant.length) || 'СТАНДАРТ', size: clean(variant.sizeLabel) || 'БЕЗ РАЗМЕРА', createFields: [] })
+    void preview({ ...draft, createProduct: false, productId: variant.productId, category: variant.productCategory === 'child' ? 'child' : 'adult', gender: clean(variant.gender), color: clean(variant.color) || 'БЕЗ ЦВЕТА', material: clean(variant.material) || 'СТАНДАРТ', length: clean(variant.length) || 'СТАНДАРТ', size: clean(variant.sizeLabel) || 'БЕЗ РАЗМЕРА', createFields: [] })
   }
   if (!order) return null
   const exactDraftVariant = context?.exactVariant

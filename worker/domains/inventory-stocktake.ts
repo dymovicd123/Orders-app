@@ -487,10 +487,10 @@ export async function addInventoryStocktakeCombination(
     .filter(value => cleanText(value))
     .map(value => normalizeCatalogCombinationSize(value)))).slice(0, 40);
   const category = normalizeAudienceCategory(input.category, normalizedSizes[0] || input.size);
-  const gender = explicitNoGender(input.gender) ? '' : normalizeCatalogCombinationGender(input.gender);
+  const gender = normalizeCatalogCombinationGender(input.gender);
   const color = normalizeCatalogCombinationColor(input.color);
   if (!normalizedSizes.length) throw new Error(category === 'child' ? 'Выберите хотя бы один возраст.' : 'Выберите хотя бы один размер.');
-  if (gender && gender !== 'ЖЕН' && gender !== 'МУЖ') throw new Error('Выберите пол из списка.');
+  if (gender && gender !== 'ЖЕН' && gender !== 'МУЖ' && !explicitNoGender(gender)) throw new Error('Выберите пол из списка.');
 
   // Step 190.2: reference validation is set-based. Forty selected sizes must not become
   // forty separate existence queries before the actual stocktake write even starts.
@@ -611,7 +611,7 @@ export async function addInventoryStocktakeCombination(
      FROM catalog_variants
      WHERE stock_position_id = ? AND is_active = 1
        AND COALESCE(category, 'adult') = ?
-       AND COALESCE(gender, '') = ?
+       AND CASE WHEN COALESCE(gender, '') = '' THEN 'БЕЗ ПОЛА' ELSE gender END = ?
        AND COALESCE(color, '') = ?
        AND COALESCE(size_label, '') IN (SELECT CAST(value AS TEXT) FROM json_each(?))`
   ).bind(execution.id, category, gender, color, sizesJson).all<{ id: number; size_label: string }>();
@@ -630,6 +630,7 @@ export async function addInventoryStocktakeCombination(
          AND CASE
            WHEN UPPER(TRIM(COALESCE(gender, ''))) LIKE '%ЖЕН%' THEN 'ЖЕН'
            WHEN UPPER(TRIM(COALESCE(gender, ''))) LIKE '%МУЖ%' THEN 'МУЖ'
+           WHEN TRIM(COALESCE(gender, '')) = '' THEN 'БЕЗ ПОЛА'
            ELSE UPPER(TRIM(COALESCE(gender, '')))
          END = ?
          AND UPPER(TRIM(COALESCE(NULLIF(material, ''), 'СТАНДАРТ'))) = UPPER(TRIM(?))

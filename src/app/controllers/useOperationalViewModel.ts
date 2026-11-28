@@ -1088,7 +1088,22 @@ const summary = useMemo(() => {
     const rows = inventoryArrivalPositions.flatMap((position) => position.sizes
       .filter((line) => Number(line.quantity || 0) > 0 && position.productName.trim())
       .map((line) => ({ position, line })))
+    let validationError = ''
+    for (const position of inventoryArrivalPositions) {
+      const receiving = position.sizes.filter(line => Number(line.quantity || 0) > 0)
+      if (!receiving.length) continue
+      const started = Boolean(position.productName.trim() || position.gender.trim() || position.material.trim() || position.length.trim() || receiving.some(line => line.color.trim() || line.size.trim()))
+      if (!started) continue
+      const missing = [
+        !position.productName.trim() && 'название',
+        !['ЖЕН','МУЖ','БЕЗ ПОЛА'].includes(position.gender.trim().toUpperCase()) && 'пол',
+        !position.material.trim() && 'материал', !position.length.trim() && 'длину',
+        receiving.some(line => !line.color.trim()) && 'цвет', receiving.some(line => !line.size.trim()) && 'размер / возраст',
+      ].filter(Boolean)
+      if (missing.length) { validationError = 'Приход «' + (position.productName.trim() || 'новый товар') + '»: укажите ' + missing.join(', ') + '. Для отсутствующей характеристики выберите явное значение.'; break }
+    }
     return {
+      validationError,
       positions: inventoryArrivalPositions.filter((position) => position.productName.trim()).length,
       rows: rows.length,
       totalQuantity: rows.reduce((sum, row) => sum + Number(row.line.quantity || 0), 0),

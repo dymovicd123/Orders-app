@@ -30,7 +30,7 @@ const marker=(value:OrderPickerChoice)=>[
  value.category,value.gender,value.material,value.color,value.length,sizeIdentity(value.size)
 ].map(norm).join('¦')
 const EMPTY_SIZE_FILTER='@EMPTY_CATALOG_SIZE'
-const gender=(value:string)=>norm(value)==='ЖЕН'?'Женский':norm(value)==='МУЖ'?'Мужской':value||'Пол не указан'
+const gender=(value:string)=>norm(value)==='ЖЕН'?'Женский':norm(value)==='МУЖ'?'Мужской':norm(value)==='БЕЗ ПОЛА'?'Без пола':value||'Пол не указан'
 const length=(value:string)=>!value?'Длина не указана':norm(value)==='СТАНДАРТ'?'Обычная длина':value
 const material=(value:string)=>!value?'Материал не указан':norm(value)==='СТАНДАРТ'?'Стандарт':value
 export function formatClothingSize(value:OrderPickerChoice,allVariants:readonly OrderPickerChoice[]){

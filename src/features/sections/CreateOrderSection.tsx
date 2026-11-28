@@ -381,7 +381,13 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     
                 {createPricing?.status === 'blocked' ? (
                   <div className="order-manager-required" role="alert">
-                    Перед сохранением проверьте отмеченные цены позиций и оплаты. Цена продажи обязательна для каждой заполненной позиции.
+                    {(createPricing.blockers || []).map((blocker:any, index:number) => <div key={index}>{
+                      blocker.code === 'invalid_payment' ? 'Оплата '+(Number(blocker.paymentIndex)+1)+': укажите корректную сумму и выберите способ оплаты из справочника.'
+                        : blocker.code === 'overpayment' ? 'Сумма оплат превышает итог заказа.'
+                        : blocker.code === 'empty_items' ? 'Добавьте хотя бы один товар.'
+                        : blocker.code === 'invalid_quantity' ? 'Позиция '+(Number(blocker.itemIndex)+1)+': проверьте количество.'
+                        : 'Позиция '+(Number(blocker.itemIndex)+1)+': проверьте цену продажи.'
+                    }</div>)}
                   </div>
                 ) : null}
 

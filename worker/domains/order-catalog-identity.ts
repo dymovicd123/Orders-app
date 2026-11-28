@@ -386,7 +386,7 @@ export async function resolveCatalogProductAndVariantV2(
   const noGender = explicitNoGender(item.gender);
   const enteredGender = normalizeCatalogCombinationGender(item.gender);
   let gender = enteredGender;
-  if (noGender) gender = '';
+  if (noGender) gender = 'БЕЗ ПОЛА';
   const productGenderScope = await getCatalogProductGenderScope(db, product.id);
   const fixedProductGender = catalogGenderForProductScope(productGenderScope);
   // Explicitly identified male/female SKU may differ from product default.
@@ -453,7 +453,7 @@ export async function resolveCatalogProductAndVariantV2(
   if (
     !material
     || !length
-    || (gender && gender !== 'ЖЕН' && gender !== 'МУЖ')
+    || (gender && gender !== 'ЖЕН' && gender !== 'МУЖ' && !noGender)
     || (rawColor && !color)
     || (rawSize && !size && !['БЕЗ РАЗМЕРА','БЕЗРАЗМЕРА','Б/Р'].includes(rawSize))
   ) {
@@ -607,7 +607,7 @@ export async function resolveWorkshopCatalogProductOnly(
   }
   const category = normalizeAudienceCategory(item.category, item.size);
   const noGender = upperText(item.gender) === 'БЕЗ ПОЛА';
-  const wantedGender = noGender ? '' : normalizeCatalogCombinationGender(item.gender);
+  const wantedGender = normalizeCatalogCombinationGender(item.gender);
   // Aliases are admin-managed. They are used only to find an existing active
   // SKU across ALL sources; this path never inserts master catalog records.
   const wantedColor = normalizeCatalogCombinationColor(
@@ -635,13 +635,14 @@ export async function resolveWorkshopCatalogProductOnly(
   ).bind(productId, category).all<{
     id: number; gender: string; color: string; material: string; length: string; size_label: string;
   }>();
-  const matching = (candidates.results || []).filter(row =>
-    normalizeCatalogCombinationGender(row.gender) === wantedGender
+  const matchesFacts = (row: {gender:string;color:string;material:string;length:string;size_label:string}, gender: string) =>
+    normalizeCatalogCombinationGender(row.gender) === gender
     && normalizeCatalogCombinationColor(row.color) === wantedColor
     && canonicalStockPositionValue(row.material) === wantedMaterial
     && canonicalStockPositionValue(row.length) === wantedLength
-    && normalizeCatalogCombinationSize(row.size_label) === wantedSize
-  );
+    && normalizeCatalogCombinationSize(row.size_label) === wantedSize;
+  let matching = (candidates.results || []).filter(row => matchesFacts(row, wantedGender));
+  if (!matching.length && noGender) matching = (candidates.results || []).filter(row => matchesFacts(row, ''));
   if (matching.length !== 1) return productOnly;
   return { productId, variantId: toInt(matching[0].id, 0) || null, matchStatus: 'matched', inputKey };
 }

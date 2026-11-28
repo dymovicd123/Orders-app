@@ -19,7 +19,7 @@ type Props = {
   groups: Group[]; draft: Draft[]
   busy: boolean; loading: boolean; error: string; saveError: string; reason: string; isAdmin: boolean
   blockedTransferSource: 'warehouse'|'boutique'|null; onOpenStocktake:(source:'warehouse'|'boutique')=>void
-  newVariantWorkspace: ReactNode; extraArrival: { rows: number; totalQuantity: number }
+  newVariantWorkspace: ReactNode; extraArrival: { rows: number; totalQuantity: number; validationError?: string }
   colorSuggestions: string[]; sizeSuggestions: string[]; childAgeSuggestions: string[]
   onInlineArrivalVariant: (seed: {productId:number|string;productName:string;category:'adult'|'child';gender:string;material:string;length:string;color:string;size:string;quantity:number})=>void
   onInlineCorrectionVariant: (seed: {productId:number|string;productName:string;category:'adult'|'child';gender:string;material:string;length:string;color:string;size:string;quantity:number})=>void
@@ -343,6 +343,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   }
 
   function review() {
+    if (mode === 'arrival' && extraArrival.validationError) {setNotice(extraArrival.validationError);return}
     if (matchedSkuId !== null) {setNotice('Сначала примените количество найденного SKU или нажмите «Отмена».');return}
     const mismatch=scannedUnits.find(unit=>int(draftMap.get(String(unit.variantId))?.quantity) <
       scannedUnits.filter(row=>row.variantId===unit.variantId).length)
@@ -551,11 +552,12 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
             {newVariantWorkspace}
           </div>}
         </div>}
+        {notice&&<div className="stocktake-inline-notice w6-notice-error" role="alert">{notice}</div>}
         <div className="stocktake-start-submit"><div>
           {chosen.length ? chosen.length+' товаров выбрано' : mode === 'arrival' && extraArrival.rows>0 ? 'Можно принять только новые варианты' : 'Выберите хотя бы один товар'}
         </div><button type="button" className="primary stocktake-e-start-button"
           disabled={busy || (!chosen.length && !(mode === 'arrival' && extraArrival.rows>0))}
-          onClick={() => {setCurrent(chosen[0]?.key||'');setStage(chosen.length?'quantities':'review')}}>
+          onClick={() => {if(!chosen.length){review();return}setCurrent(chosen[0]?.key||'');setStage('quantities')}}>
           {chosen.length?'Начать работу с выбранными товарами':'Проверить новые варианты прихода'}
         </button></div>
       </section>

@@ -40,7 +40,7 @@ try{
  assert.notEqual(gendered.variantId,neutral.variantId,'Gendered garment must not overwrite a neutral SKU')
  const rows=sql.prepare('SELECT id,gender,color,size_label FROM catalog_variants WHERE product_id=? ORDER BY id').all(product)
  assert.equal(rows.length,2)
- assert.equal(rows.find(r=>r.id===neutral.variantId).gender,null)
+ assert.equal(rows.find(r=>r.id===neutral.variantId).gender,'БЕЗ ПОЛА')
  assert.equal(rows.find(r=>r.id===gendered.variantId).gender,'ЖЕН')
  const makeOrder=(gender)=>normalizeOrderItems([{...manual,productName:raw.productName,color:raw.color,size:raw.size,gender,sourceType:'boutique'}],'boutique')[0]
  const selected=await resolveCatalogProductAndVariantV2(db,makeOrder('БЕЗ ПОЛА'),{createMissing:false})
@@ -53,7 +53,7 @@ try{
  await assert.rejects(updateCatalogVariant(db,neutral.variantId,{gender:''}),/Явно укажите пол/)
  await assert.rejects(createCatalogVariant(db,{productId:product,category:'child',gender:'БЕЗ ПОЛА',color:'',material:'СТАНДАРТ',length:'СТАНДАРТ',sizeLabel:'БЕЗ РАЗМЕРА'}),/явно укажите цвет/)
  await updateCatalogVariant(db,neutral.variantId,{sortOrder:2})
- assert.equal(sql.prepare('SELECT gender FROM catalog_variants WHERE id=?').get(neutral.variantId).gender,null)
+ assert.equal(sql.prepare('SELECT gender FROM catalog_variants WHERE id=?').get(neutral.variantId).gender,'БЕЗ ПОЛА')
  const withoutDimensions=await createCatalogVariant(db,{productId:product,category:'child',gender:'БЕЗ ПОЛА',color:'БЕЗ ЦВЕТА',material:'СТАНДАРТ',length:'СТАНДАРТ',sizeLabel:'БЕЗ РАЗМЕРА'})
  assert(withoutDimensions.id)
  const emptyOrder=normalizeOrderItems([{...manual,productName:raw.productName,sourceType:'boutique'}],'boutique')[0]
@@ -61,5 +61,13 @@ try{
 
  await assert.rejects(resolveInventoryCreatableItemsBulk(db,[normalizeInventoryItem({...raw,gender:''})]),/выберите пол/i)
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM catalog_variants WHERE product_id=?').get(product).n,before+1)
+ // A legacy unknown gender is not silently rewritten or duplicated by a repeat arrival.
+ const legacyRaw={...raw,size:'3',gender:'БЕЗ ПОЛА'}
+ const legacy=(await resolveInventoryCreatableItemsBulk(db,[normalizeInventoryItem(legacyRaw)]))[0]
+ sql.prepare('UPDATE catalog_variants SET gender=NULL WHERE id=?').run(legacy.variantId)
+ const sameLegacy=(await resolveInventoryCreatableItemsBulk(db,[normalizeInventoryItem(legacyRaw)]))[0]
+ assert.equal(sameLegacy.variantId,legacy.variantId)
+ assert.equal(sql.prepare('SELECT gender FROM catalog_variants WHERE id=?').get(legacy.variantId).gender,null)
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM catalog_variants WHERE product_id=? AND size_label=?').get(product,'3').n,1)
  console.log('EXPLICIT_CUSTOM_CHARACTERISTICS_PASS: omitted facts rejected; deliberate no gender preserved and reused without merging distinct gendered SKU')
 }finally{sql.close()}

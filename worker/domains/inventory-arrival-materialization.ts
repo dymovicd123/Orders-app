@@ -194,7 +194,7 @@ export async function resolveInventoryCreatableItemsBulk(
   };
 
   const resolveGenderForProduct = (product: ProductRow | null | undefined, item: ReturnType<typeof normalizeInventoryItem>) => {
-    if (explicitNoGender(item.gender)) return '';
+    if (explicitNoGender(item.gender)) return 'БЕЗ ПОЛА';
     const explicit = normalizeCatalogCombinationGender(item.gender);
     if (explicit === 'ЖЕН' || explicit === 'МУЖ') {
       return assertCatalogGenderAllowedForScope(product?.gender_scope, explicit, product?.name).gender;
@@ -294,7 +294,7 @@ export async function resolveInventoryCreatableItemsBulk(
 
   const resolvedGenderForItem = rawItems.map((item, index) => {
     const product = productForItem[index];
-    if (explicitNoGender(item.gender)) return '';
+    if (explicitNoGender(item.gender)) return 'БЕЗ ПОЛА';
     const explicit = normalizeCatalogCombinationGender(item.gender);
     if (explicit === 'ЖЕН' || explicit === 'МУЖ') {
       return assertCatalogGenderAllowedForScope(product?.gender_scope, explicit, product?.name).gender;
@@ -391,14 +391,14 @@ export async function resolveInventoryCreatableItemsBulk(
   const variantExactKey = (executionId: number, category: unknown, gender: unknown, color: unknown, size: unknown) => [
     executionId,
     normalizeAudienceCategory(category, size),
-    normalizeCatalogCombinationGender(gender),
+    explicitNoGender(gender) ? '' : normalizeCatalogCombinationGender(gender),
     normalizeCatalogCombinationColor(color),
     normalizeCatalogCombinationSize(size),
   ].join('¦');
   const variantSemanticKey = (executionId: number, category: unknown, gender: unknown, color: unknown, size: unknown) => [
     executionId,
     normalizeAudienceCategory(category, size),
-    normalizeCatalogCombinationGender(gender),
+    explicitNoGender(gender) ? '' : normalizeCatalogCombinationGender(gender),
     catalogColorIdentity(color),
     normalizeCatalogCombinationSize(size),
   ].join('¦');
@@ -407,9 +407,9 @@ export async function resolveInventoryCreatableItemsBulk(
     const semantic = new Map<string, VariantRow>();
     for (const row of rows) {
       const exactKey = variantExactKey(toInt(row.stock_position_id, 0), row.category, row.gender, row.color, row.size_label);
-      if (!exact.has(exactKey)) exact.set(exactKey, row);
+      if (!exact.has(exactKey) || (explicitNoGender(row.gender) && !explicitNoGender(exact.get(exactKey)?.gender))) exact.set(exactKey, row);
       const semanticKey = variantSemanticKey(toInt(row.stock_position_id, 0), row.category, row.gender, row.color, row.size_label);
-      if (!semantic.has(semanticKey)) semantic.set(semanticKey, row);
+      if (!semantic.has(semanticKey) || (explicitNoGender(row.gender) && !explicitNoGender(semantic.get(semanticKey)?.gender))) semantic.set(semanticKey, row);
     }
     return { exact, semantic };
   };
@@ -520,7 +520,7 @@ export async function resolveInventoryCreatableItemsBulk(
       variantId: toInt(variant.id, 0) || null,
       productName: upperText(product.name),
       category: normalizeAudienceCategory(item.category, item.size),
-      gender: resolvedGender || null,
+      gender: cleanText(variant.gender) || null,
       color: normalizeCatalogCombinationColor(variant.color) || null,
       material: canonicalStockPositionValue(execution.material),
       length: canonicalStockPositionValue(execution.length),

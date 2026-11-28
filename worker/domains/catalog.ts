@@ -234,7 +234,7 @@ export function assertCatalogGenderAllowedForScope(
   const gender = normalizeCatalogCombinationGender(genderInput);
   // Explicit SKU gender is factual identity; product scope remains only a default.
   // Never change, merge, or invent stock while accepting a real opposite-gender SKU.
-  if (gender && gender !== 'ЖЕН' && gender !== 'МУЖ') {
+  if (gender && gender !== 'ЖЕН' && gender !== 'МУЖ' && !explicitNoGender(gender)) {
     const productLabel = cleanText(productName) ? ` «${cleanText(productName)}»` : '';
     throw new Error(`Неизвестный пол варианта товара${productLabel}. Выберите «ЖЕН» или «МУЖ».`);
   }
@@ -254,7 +254,7 @@ export async function assertCatalogGenderAllowedForProduct(
 export async function resolveCatalogGenderForProduct(db: D1Database, productId: number, value: unknown) {
   const explicitGender = normalizeCatalogCombinationGender(value);
   const scope = await getCatalogProductGenderScope(db, productId);
-  if (explicitNoGender(value)) return {scope, gender:''};
+  if (explicitNoGender(value)) return {scope, gender:'БЕЗ ПОЛА'};
   if (explicitGender === 'ЖЕН' || explicitGender === 'МУЖ') {
     const allowed = assertCatalogGenderAllowedForScope(scope, explicitGender);
     return { scope, gender: allowed.gender };
@@ -379,6 +379,8 @@ export async function ensureCatalogExecutionV3(
 }
 
 
+type CatalogCombinationMatch = { id: number; product_id: number; stock_position_id: number; category: string; gender: string; color: string; size_label: string; is_active: number };
+
 export async function findCatalogCombinationV3(
   db: D1Database,
   executionId: number,
@@ -387,7 +389,7 @@ export async function findCatalogCombinationV3(
   color: unknown,
   sizeLabel: unknown,
   excludeId = 0,
-) {
+): Promise<CatalogCombinationMatch | null> {
   const normalizedCategory = normalizeAudienceCategory(category, sizeLabel);
   const normalizedGender = normalizeCatalogCombinationGender(gender);
   const normalizedColor = normalizeCatalogCombinationColor(color);
@@ -446,7 +448,7 @@ export async function findCatalogCombinationV3(
     const rows = candidates.results || [];
     const found = rows.find((row) => catalogColorIdentity(row.color) === semanticColor);
     if (found) return found;
-    if (rows.length < 200) return null;
+    if (rows.length < 200) return explicitNoGender(gender) ? findCatalogCombinationV3(db, executionId, category, '', color, sizeLabel, excludeId) : null;
     afterId = rows[rows.length - 1].id;
   }
 }
@@ -460,7 +462,7 @@ export async function findRetiredCatalogCombinationV3(
   color: unknown,
   sizeLabel: unknown,
   excludeId = 0,
-) {
+): Promise<CatalogCombinationMatch | null> {
   const normalizedCategory = normalizeAudienceCategory(category, sizeLabel);
   const normalizedGender = normalizeCatalogCombinationGender(gender);
   const normalizedColor = normalizeCatalogCombinationColor(color);
@@ -516,7 +518,7 @@ export async function findRetiredCatalogCombinationV3(
     const rows = candidates.results || [];
     const found = rows.find((row) => catalogColorIdentity(row.color) === semanticColor);
     if (found) return found;
-    if (rows.length < 200) return null;
+    if (rows.length < 200) return explicitNoGender(gender) ? findRetiredCatalogCombinationV3(db, executionId, category, '', color, sizeLabel, excludeId) : null;
     beforeId = rows[rows.length - 1].id;
   }
 }
@@ -539,7 +541,7 @@ export async function createCatalogCombinationV3(
   timestamp: string,
 ) {
   const category = normalizeAudienceCategory(input.category, input.sizeLabel);
-  const gender = explicitNoGender(input.gender) ? '' : normalizeCatalogCombinationGender(input.gender);
+  const gender = normalizeCatalogCombinationGender(input.gender);
   // New combinations store one stable punctuation-insensitive color spelling so
   // concurrent equivalent inputs cannot materialize two physical SKU identities.
   const color = catalogColorIdentity(input.color);

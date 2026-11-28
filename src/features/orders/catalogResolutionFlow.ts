@@ -127,7 +127,7 @@ export function initialDraft(source: Partial<Record<Field, string>> & { productN
   return {
     productId: context.product?.id || 0, productName: source.productName, createProduct: false,
     genderScope: context.product?.genderScope || '',
-    category: f?.category || 'adult', gender: linkedVariantProven ? (f?.gender || 'БЕЗ ПОЛА') : f?.gender || '',
+    category: f?.category || 'adult', gender: f?.gender || '',
     material: f?.material || '', length: f?.length || '',
     // Missing dimensions are known only when an already-linked canonical SKU proves them.
     // Never fill them from an unlinked tentative exactVariant: it may be a placeholder.

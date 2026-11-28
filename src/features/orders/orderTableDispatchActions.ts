@@ -141,12 +141,14 @@ export function createOrderTableDispatchActions({
         const [plan,history,review]=await Promise.all([
           planRes.json() as Promise<OrderTableDispatchPlan>,
           historyRes.json() as Promise<OrderTableDispatchHistoryResponse>,
-          reviewRes.json() as Promise<{ok?:boolean;count?:number;message?:string}>,
+          reviewRes.json() as Promise<{ok?:boolean;count?:number;truncated?:boolean;items?:Array<{orderItemId:number;sourceType:string}>;message?:string}>,
         ])
         if(!planRes.ok||!plan.ok)throw new Error(plan.message||'Не удалось загрузить готовые товары.')
         if(!historyRes.ok||!history.ok)throw new Error(history.message||'Не удалось загрузить отправки.')
         if(!reviewRes.ok||!review.ok)throw new Error(review.message||'Не удалось проверить привязку товаров.')
-        const needsCatalogResolution=Number(review.count||0)>0
+        const readyWorkshopIds=new Set((plan.lines||[]).filter(row=>row.sourceType==='workshop'&&row.selectable&&Number(row.readyQuantity)>0).map(row=>Number(row.orderItemId)))
+        // An already-ready Workshop task can ship without a stock SKU; its optional catalog linking is not a shipping blocker.
+        const needsCatalogResolution=Number(review.count||0)>0 && (review.truncated || !review.items?.length || review.items.some(item=>item.sourceType!=='workshop'||!readyWorkshopIds.has(Number(item.orderItemId))))
         const ready=(plan.lines||[]).some(row=>row.selectable&&Number(row.readyQuantity)>0)
         if(needsCatalogResolution&&!ready){
           setDispatchDraft(d=>d?.order.id===order.id?null:d)
