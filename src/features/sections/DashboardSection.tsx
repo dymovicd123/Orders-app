@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react'
 import { formatLocalDateInput } from '../../app/utils'
 import '../../styles/dashboard-workshop-attention-r1.css'
+import '../../styles/client-returns-dashboard-pace.css'
 
 type SectionContext = Record<string, any>
 
@@ -140,6 +141,7 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
   const [selectedWorkshopOrder, setSelectedWorkshopOrder] = useState<any | null>(null)
   const [dailyPeriod, setDailyPeriod] = useState<'today' | 'yesterday'>('today')
   const dailySummary = dashboardInsights?.daily?.[dailyPeriod] || null
+  const pace = dashboardInsights?.pace
   const workshopAgeLimit = Number(dashboardInsights?.thresholds.workshopAgeLimit ?? 7)
   const workshopOrders = useMemo(() => buildWorkshopOrderCards(dashboardWorkshopWarnings), [dashboardWorkshopWarnings])
 
@@ -172,6 +174,38 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
         <div className="summary-card"><span>Повторные клиенты</span><strong>{dashboardSummary.monthRepeatClients || 0}</strong></div>
         <div className="summary-card warning-card"><span>Цех активные</span><strong>{dashboardSummary.workshopActiveTotal ?? workshopData?.activeCount ?? summary.workshop ?? 0}</strong></div>
       </div>
+
+      <section className="mini-panel dashboard-pace-panel">
+        <div className="mini-panel-head">
+          <div>
+            <h3>Темп и прогноз</h3>
+            {pace ? <p className="mini-panel-note">Прошло {pace.elapsedDays} из {pace.daysInMonth} календарных дней ({formatPercent(pace.elapsedFraction)}). Сегодня включено в расчёт и ещё не завершено.</p> : null}
+          </div>
+        </div>
+        {!pace ? <p className="mini-panel-note">{busy ? 'Загружаю показатели…' : 'Обновите дэшборд для расчёта прогноза.'}</p> : <>
+          <div className="dashboard-pace-grid">
+            <div className="summary-card">
+              <span>Прогноз на конец месяца</span>
+              <strong>{formatMoney(pace.forecast)}</strong>
+              <small>{pace.forecastPlanFraction === null ? 'План не задан' : formatPercent(pace.forecastPlanFraction) + ' плана при текущем темпе'}</small>
+            </div>
+            <div className="summary-card">
+              <span>Нужно в день до конца месяца</span>
+              <strong>{pace.requiredPerDay === null ? '—' : formatMoney(pace.requiredPerDay)}</strong>
+              <small>{pace.plan <= 0 ? 'План не задан' : pace.outstanding === 0 ? 'План выполнен' : pace.remainingDays === 0 ? 'Сегодня последний день месяца' : 'Осталось ' + pace.remainingDays + ' дн. после сегодня'}</small>
+              <small>Сейчас в среднем {formatMoney(pace.averagePerDay)} / день</small>
+            </div>
+            <div className="summary-card">
+              <span>К прошлому месяцу</span>
+              <strong className={pace.comparisonChange === null ? '' : pace.comparisonChange < 0 ? 'text-danger' : ''}>{pace.comparisonChange === null ? '—' : (pace.comparisonChange > 0 ? '+' : '') + formatPercent(pace.comparisonChange)}</strong>
+              <small>{dashboardShortDate(pace.currentStart)}–{dashboardShortDate(pace.currentComparisonEnd)}: {formatMoney(pace.comparisonCurrent)}</small>
+              <small>{dashboardShortDate(pace.previousStart)}–{dashboardShortDate(pace.previousEnd)}: {formatMoney(pace.comparisonPrevious)}</small>
+              {pace.comparisonChange === null ? <small>Нет положительной базы для сравнения в процентах</small> : null}
+            </div>
+          </div>
+          <p className="mini-panel-note">Факт и прогноз: поступления за период за вычетом возвратов. Сравниваются одинаковые календарные интервалы. Прогноз — оценка, а не гарантированный результат.</p>
+        </>}
+      </section>
 
       <section className="mini-panel dashboard-daily-panel">
         <div className="mini-panel-head">

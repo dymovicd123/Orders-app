@@ -1640,6 +1640,28 @@ export type DashboardInsightsResponse = {
     warehouseWarnings: number
     boutiqueWarnings: number
   }
+  pace?: {
+    today: string
+    elapsedDays: number
+    daysInMonth: number
+    remainingDays: number
+    comparisonDays: number
+    currentStart: string
+    currentComparisonEnd: string
+    previousStart: string
+    previousEnd: string
+    netCash: number
+    plan: number
+    elapsedFraction: number
+    averagePerDay: number
+    forecast: number
+    forecastPlanFraction: number | null
+    requiredPerDay: number | null
+    outstanding: number | null
+    comparisonCurrent: number
+    comparisonPrevious: number
+    comparisonChange: number | null
+  }
   daily: {
     today: { date: string; orderCount: number; totalSales: number; totalReceived: number; totalReturns: number; netCash: number }
     yesterday: { date: string; orderCount: number; totalSales: number; totalReceived: number; totalReturns: number; netCash: number }
