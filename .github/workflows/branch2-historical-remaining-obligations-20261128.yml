@@ -1,0 +1,80 @@
+name: Branch2 final historical obligation audit
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-historical-remaining-obligations-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'audit/branch2-historical-remaining-obligations-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2882dec243f795fd2db0016ad600d654d5bd2753
+          persist-credentials: false
+      - name: Read only residual reserves, workshop obligations and return evidence
+        run: |
+          set -euo pipefail
+          test "$GITHUB_BASE_REF" = branch2
+          grep -q '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          ! grep -q '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+          python3 - <<'PY'
+          import urllib.request,os,json,hashlib,re
+          url='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID']+'/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query'
+          def read(sql):
+              assert sql.strip().upper().startswith(('SELECT','WITH'))
+              req=urllib.request.Request(url,data=json.dumps({'sql':sql}).encode(),headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'],'Content-Type':'application/json'})
+              with urllib.request.urlopen(req,timeout=30) as r: out=json.load(r)
+              assert out['success'] and all(x['success'] for x in out['result'])
+              return out['result'][0]['results']
+          cte="""WITH legacy AS (
+             SELECT o.* FROM orders o WHERE o.order_status='active' AND o.archived_at IS NULL
+             AND EXISTS(SELECT 1 FROM returns r WHERE r.order_id=o.id AND COALESCE(r.status,'completed')='completed')
+             AND NOT EXISTS(SELECT 1 FROM return_v2_unified_postings p WHERE p.order_id=o.id)
+             AND NOT EXISTS(SELECT 1 FROM return_v2_postings p WHERE p.order_id=o.id)
+          ), line AS (
+             SELECT oi.id,oi.order_id,oi.quantity,oi.unit_price,oi.stock_writeoff_status,oi.is_workshop,
+             COALESCE((SELECT SUM(ri.quantity) FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE r.order_id=oi.order_id AND ri.order_item_id=oi.id AND COALESCE(r.status,'completed')='completed' AND COALESCE(ri.contract_quantity_applied,0)=0 AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')),0) returned,
+             COALESCE((SELECT SUM(ri.quantity) FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE r.order_id=oi.order_id AND ri.order_item_id=oi.id AND COALESCE(r.status,'completed')='completed' AND (ri.restocked=1 OR (ri.physical_tracking=1 AND ri.physical_received_at IS NOT NULL)) AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')),0) received
+             FROM order_items oi JOIN legacy o ON o.id=oi.order_id
+          ) """
+          reserves=read(cte+"""SELECT l.order_id,l.id AS item_id,l.quantity,l.returned,l.received,l.stock_writeoff_status,r.status,r.quantity AS reserved_qty,r.variant_id IS NULL AS no_variant
+            FROM inventory_reservations r JOIN line l ON l.id=r.order_item_id
+            WHERE r.status IN ('active','unresolved') ORDER BY l.order_id,l.id,r.id""")
+          tasks=read(cte+"""SELECT l.order_id,l.id AS item_id,l.quantity,l.returned,l.received,w.status,w.quantity AS task_qty
+            FROM workshop_tasks w JOIN line l ON l.id=w.order_item_id
+            WHERE w.status IN ('active','ready','invoice') AND w.quantity>0 ORDER BY l.order_id,l.id,w.id""")
+          full=read(cte+"""SELECT o.id,o.total_amount,o.received_amount,o.return_amount,o.debt_amount,o.shipping_status,o.pricing_mode,
+            SUM(l.quantity) AS units,SUM(l.returned) AS returned,SUM(l.received) AS received,
+            SUM(CASE WHEN l.returned<>l.quantity THEN 1 ELSE 0 END) AS unmatched
+            FROM legacy o JOIN line l ON l.order_id=o.id AND l.quantity>0
+            GROUP BY o.id HAVING SUM(l.returned)>=SUM(l.quantity) ORDER BY o.id""")
+          notes=read(cte+"""SELECT o.id,o.pricing_mode,o.total_amount,o.received_amount,o.return_amount,r.comment,
+            (SELECT SUM(quantity) FROM order_items WHERE order_id=o.id) AS units
+            FROM legacy o JOIN returns r ON r.order_id=o.id AND COALESCE(r.status,'completed')='completed'
+            WHERE o.shipping_status='not_sent' AND o.received_amount=o.return_amount AND o.return_amount>0
+              AND NOT EXISTS(SELECT 1 FROM return_items ri WHERE ri.return_id=r.id)
+            ORDER BY o.id""")
+          def hide(rows):
+              for r in rows:
+                  oid=r.pop('order_id',r.pop('id',None))
+                  r.pop('item_id',None)
+                  r['key']=hashlib.sha256(('historical-order:'+str(oid)).encode()).hexdigest()
+              return rows
+          for r in notes:
+              c=(r.pop('comment') or '').casefold().strip()
+              r['explicit_full']=bool(re.search(r'отмен[аёеилыён]* (?:всего |весь )?заказ[а]?|полный отказ от заказа|отказ от всего заказа|тапсырыстан толық бас тарт',c))
+              r['cancel_hint']=bool(re.search(r'отмен|отказ|бас тарт',c))
+              r['partial_or_conflict']=bool(re.search(r'частич|часть|половин|обмен|замен|достав|не отмен|не отказ|кроме|перенос|ошиб|временно',c))
+          print('FINAL_RESERVE_LINE_EVIDENCE '+json.dumps(hide(reserves),ensure_ascii=False))
+          print('FINAL_WORKSHOP_LINE_EVIDENCE '+json.dumps(hide(tasks),ensure_ascii=False))
+          print('FINAL_FULL_RETURN_EVIDENCE '+json.dumps(hide(full),ensure_ascii=False))
+          print('FINAL_CASH_ONLY_INTENT '+json.dumps(hide(notes),ensure_ascii=False))
+          print('FINAL_RESIDUAL_SUMMARY '+json.dumps({'legacy':read(cte+'SELECT COUNT(*) AS n FROM legacy')[0]['n'],'reserve_rows':len(reserves),'reserve_on_returned_line':sum(x['returned']>0 for x in reserves),'workshop_rows':len(tasks),'workshop_on_returned_line':sum(x['returned']>0 for x in tasks),'full_selected_cohort':len(full),'cash_only_cohort':len(notes)}))
+          PY
