@@ -1,0 +1,114 @@
+name: Main red vest arrival and SKU evidence 20261128
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-red-vest-arrival-audit-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'audit/main-red-vest-arrival-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Read only the relevant Main arrival and exact catalogue identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {resolveCatalogProductAndVariantV2} from './worker/domains/order-reservations.ts'
+          import {normalizeOrderItems} from './worker/domains/order-core.ts'
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query'
+          async function query(sql,params=[]){
+            assert.match(sql.trim(),/^SELECT\b/i)
+            const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params:params.map(x=>x==null?null:String(x))}),signal:AbortSignal.timeout(20000)})
+            const j=await r.json()
+            if(!r.ok||!j.success)throw Error('Read-only query failed '+r.status+' '+(j.errors||[]).map(x=>x.message).join('; '))
+            return j.result[0].results
+          }
+          function stmt(sql,args=[]){return {bind(...a){return stmt(sql,a)},async all(){return {results:await query(sql,args)}},async first(){return (await query(sql,args))[0]??null},async run(){throw Error('Read-only audit')}}}
+          const db={prepare:sql=>stmt(sql)}
+          const norm=s=>String(s||'').toUpperCase().replace(/Ә/g,'А').replace(/Ұ/g,'У').replace(/Ү/g,'У')
+          const products=(await query('SELECT id,name,is_active FROM catalog_products')).filter(p=>norm(p.name).includes('САУЛЕТ')&&norm(p.name).includes('ЖИЛЕТ'))
+          assert(products.length>0,'Vest product not found')
+          const variants=[]
+          const movements=[]
+          for(const p of products){
+            const v=await query("SELECT v.id,v.product_id,v.stock_position_id,v.category,v.gender,v.color,v.material,v.length,v.size_label,v.is_active,s.quantity,s.reserved_quantity FROM catalog_variants v LEFT JOIN inventory_stock s ON s.variant_id=v.id AND s.inventory_source='boutique' WHERE v.product_id=? ORDER BY v.id",[p.id])
+            variants.push(...v.filter(x=>norm(x.color).includes('КРАСН')))
+            const m=await query("SELECT id,variant_id,movement_type,quantity_delta,quantity_after,created_at,reference_type FROM inventory_movements WHERE product_id=? AND inventory_source='boutique' AND created_at>='2026-11-27' ORDER BY id DESC LIMIT 60",[p.id])
+            movements.push(...m)
+          }
+          const recent=movements.filter(m=>variants.some(v=>v.id===m.variant_id))
+          const linked=variants.filter(v=>recent.some(m=>m.variant_id===v.id&&m.quantity_delta>0))
+          console.log('VEST_PRODUCTS '+JSON.stringify(products))
+          console.log('RED_VEST_RECENT_MOVEMENTS '+JSON.stringify(recent))
+          console.log('RED_VEST_RECENT_SKUS '+JSON.stringify(linked))
+          for(const v of linked.filter(x=>x.is_active===1)){
+            const p=products.find(p=>p.id===v.product_id)
+            const item=normalizeOrderItems([{productName:p.name,catalogVariantId:v.id,audienceType:v.category==='child'?'ДЕТСКИЙ':'ВЗРОСЛЫЙ',gender:v.gender,color:v.color,material:v.material,length:v.length,size:v.size_label,quantity:1,unitPrice:0,sourceType:'boutique'}],'boutique')[0]
+            try{
+              const resolved=await resolveCatalogProductAndVariantV2(db,item,{createMissing:false})
+              console.log('RED_VEST_RESOLUTION '+JSON.stringify({picked:v.id,textResolved:resolved.variantId,matchStatus:resolved.matchStatus}))
+            }catch(e){console.log('RED_VEST_RESOLUTION_ERROR '+JSON.stringify({picked:v.id,error:String(e.message)}))}
+          }
+          const evidence=await query("SELECT m.gender_snapshot,m.variant_id,m.created_at,v.created_at AS sku_created_at,p.gender_scope,o.operation_type,o.status,o.created_at AS operation_created_at,f.request_fingerprint FROM inventory_movements m JOIN catalog_variants v ON v.id=m.variant_id JOIN catalog_products p ON p.id=v.product_id LEFT JOIN inventory_operations o ON o.operation_id=m.reference_id LEFT JOIN inventory_operation_request_fingerprints f ON f.operation_id=o.operation_id WHERE m.id=9494 AND m.variant_id=2110")
+          assert.equal(evidence.length,1)
+          for(const e of evidence){
+            const f=JSON.parse(e.request_fingerprint||'{}')
+            const rows=(f.items||[]).filter(x=>norm(x.productName).includes('САУЛЕТ')&&norm(x.productName).includes('ЖИЛЕТ')&&norm(x.color).includes('КРАСН'))
+            const {request_fingerprint,...safe}=e
+            console.log('ORIGINAL_ARRIVAL_GENDER_EVIDENCE '+JSON.stringify({ ...safe, originalNormalizedRows:rows.map(({productId,variantId,category,gender,color,material,length,size,quantity,createMissingVariant})=>({productId,variantId,category,gender,color,material,length,size,quantity,createMissingVariant})) }))
+          }
+          const profile=await query("SELECT COALESCE(gender,'') AS gender,COUNT(*) AS variants FROM catalog_variants WHERE product_id=30 AND category='child' AND is_active=1 GROUP BY COALESCE(gender,'')")
+          console.log('CHILD_VEST_GENDER_PROFILE '+JSON.stringify(profile))
+          const impact=await query("SELECT COUNT(*) AS active_child_neutral_variants FROM catalog_variants v JOIN catalog_products p ON p.id=v.product_id WHERE v.is_active=1 AND p.is_active=1 AND v.category='child' AND TRIM(COALESCE(v.gender,''))=''")
+          console.log('NEUTRAL_CHILD_CATALOG_IMPACT '+JSON.stringify(impact))
+          const duplicates=await query("SELECT v.id,v.category,v.gender,v.color,v.material,v.length,v.size_label,v.is_active,COALESCE(s.quantity,0) AS physical,COALESCE(s.reserved_quantity,0) AS reserved FROM catalog_variants v LEFT JOIN inventory_stock s ON s.variant_id=v.id AND s.inventory_source='boutique' WHERE v.product_id=30 AND v.category='child' AND v.color='КРАСНЫЙ' AND v.size_label='2' ORDER BY v.id")
+          console.log('RED_SIZE_TWO_ALL_VARIANTS '+JSON.stringify(duplicates))
+          const allRed=variants.filter(v=>Number(v.quantity)>0)
+          console.log('RED_VEST_BOUTIQUE_PHYSICAL '+JSON.stringify(allRed))
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/orders-app'
+          const auth={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN}
+          const deployments=await (await fetch(root+'/deployments',{headers:auth})).json()
+          assert(deployments.success)
+          const latest=deployments.result.deployments.sort((a,b)=>a.created_on.localeCompare(b.created_on)).at(-1)
+          const version=latest.versions.find(v=>v.percentage===100)
+          assert(version,'No single fully serving version')
+          const metadata=await (await fetch(root+'/versions/'+version.version_id,{headers:auth})).json()
+          console.log('LIVE_VERSION_EVIDENCE '+JSON.stringify({id:version.version_id,created:latest.created_on,metadata:metadata.result?.metadata,annotations:metadata.result?.annotations,success:metadata.success}))
+          const live=await fetch(root,{headers:auth})
+          assert(live.ok,'Worker source read failed '+live.status)
+          const bundle=await live.text()
+          const oldError=bundle.includes('Выбранный вариант товара не совпадает с действующей позицией каталога')
+          const pickerError=bundle.includes('Характеристики выбранного товара изменились в каталоге')
+          console.log('LIVE_EDITOR_CODE_EVIDENCE '+JSON.stringify({bytes:bundle.length,oldError,pickerError}))
+          const needle='Выбранный вариант товара не совпадает с действующей позицией каталога'
+          const hits=[]
+          for(let at=bundle.indexOf(needle);at>=0;at=bundle.indexOf(needle,at+needle.length)){
+            const ctx=bundle.slice(Math.max(0,at-650),at+350)
+            hits.push({offset:at,sourceMap:ctx.includes('\\n'),context:ctx})
+            if(hits.length>=5)break
+          }
+          console.log('LIVE_OLD_ERROR_CONTEXT '+JSON.stringify(hits))
+          console.log('LIVE_NEW_EDITOR_MARKER '+JSON.stringify({oldGuard:bundle.includes('chosen.variantId !== resolved.variantId'),newComment:bundle.includes('Do not re-resolve it through aliases or incomplete legacy facts'),newHydrate:bundle.includes('hydratePickedOrderItems(db, [{ ...item }])'),contentType:live.headers.get('content-type')}))
+          const {hydratePickedOrderItems}=await import('./worker/domains/order-source-picker.ts')
+          const row=duplicates.find(x=>x.id===2110)
+          const picked=normalizeOrderItems([{productName:products.find(p=>p.id===30).name,audienceType:'ДЕТСКИЙ',gender:row.gender,color:row.color,material:row.material,length:row.length,size:row.size_label,catalogVariantId:2110,sourceType:'boutique',quantity:1,unitPrice:10000}],'boutique')
+          await hydratePickedOrderItems(db,picked)
+          console.log('ACTUAL_SKU_PICKER_VALIDATED '+JSON.stringify({variantId:picked[0].catalogVariantId,productId:picked[0].catalogProductId,physical:row.physical,reserved:row.reserved}))
+          console.log('READ_ONLY_ARRIVAL_AUDIT_COMPLETE')
+          JS
