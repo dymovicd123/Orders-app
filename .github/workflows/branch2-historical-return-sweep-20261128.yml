@@ -1,4 +1,4 @@
-name: Branch2 historical Return safe reconciliation sweep
+name: Branch2 historical Return detailed residual audit
 on:
   pull_request:
     branches: [branch2]
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Reconcile verified historical purchases on isolated Branch2 D1
+      - name: Read residual historical order evidence only
         shell: bash
         run: |
           set -euo pipefail
@@ -71,7 +71,7 @@ jobs:
             async run(){throw Error('Unexpected non-batch write')}
           }
           const db={prepare:sql=>new Statement(sql),batch:async statements=>{
-            assert(permittedBatch&&batches++===0,'Only one atomic write batch allowed')
+            throw Error('READ ONLY: no batch writes')
             assert(statements.length>=10&&statements.length<=300)
             return query({batch:statements.map(s=>s.payload())})
           }}
@@ -100,113 +100,27 @@ jobs:
           const countDebt=x=>x.filter(o=>o.debt_amount>0).length
           const sumDebt=x=>x.reduce((n,o)=>n+Math.max(0,o.debt_amount),0)
           console.log('SWEEP_BEFORE '+JSON.stringify({allOrders:allOrders.n,ordersWithReturns:beforeCases.length,activeLegacy:legacy.length,legacyDebtOrders:countDebt(legacy),legacyDebtSum:sumDebt(legacy)}))
-          const summary={},repairs=[],remaining=[],plans=[]
-          const classify=(o,reason,extra={})=>{
-            const bucket=summary[reason]??={orders:0,debtOrders:0,debtSum:0,openReserves:0,openTasks:0}
-            bucket.orders++;bucket.debtOrders+=o.debt_amount>0?1:0;bucket.debtSum+=Math.max(0,o.debt_amount);bucket.openReserves+=o.open_reserves;bucket.openTasks+=o.open_tasks
-            if(o.debt_amount>0||o.open_reserves||o.open_tasks)remaining.push({key:hash('historical-order:'+o.id),reason,debt:o.debt_amount,units:o.units,selected:o.selected_qty,reserves:o.open_reserves,tasks:o.open_tasks,...extra})
-          }
-          // Freeze exact preflight plans before making any write. Do not infer
-          // cancellation from refund amount alone. No automatic changes to
-          // sent, mixed exchange, ambiguous workshop or pending receipt cases.
           for(const o of legacy){
-            if(o.exchanges){classify(o,'exchange_history');continue}
-            if(o.pricing_mode!=='itemized_v1'){classify(o,'historical_non_itemized');continue}
-            if(o.total_amount<=0||o.units<=0){classify(o,'no_remaining_purchase');continue}
-            if(o.received_amount!==o.return_amount){classify(o,'cash_still_held_or_mismatch');continue}
-            if(o.later_payments){classify(o,'later_payments');continue}
-            try{
-              const baseline=await readOldReturnBaseline(db,o.id)
-              const full=await historicalBaselineOnlyPlan(db,o.id,baseline,o.total_amount)
-              if(full){
-                plans.push({o,mode:'baseline_only',quantity:full.quantity})
-                continue
-              }
-              if(o.selected_rows){classify(o,'selected_history_not_fully_proven',{oldReduction:baseline.reduction});continue}
-              if(o.shipping_status!=='not_sent'||o.dispatches||o.fulfilled){classify(o,'issued_or_sent_no_selected_lines');continue}
-              if(o.open_tasks){classify(o,'workshop_cancellation_not_proven');continue}
-              if(o.later_activity){classify(o,'later_activity');continue}
-              if(o.return_count!==1||o.return_amount<=0){classify(o,'cash_only_not_proven');continue}
-              const ret=await one("SELECT comment FROM returns WHERE order_id=? AND COALESCE(status,'completed')='completed'",o.id)
-              // Positive explicit FULL-order cancellation, not a refund reason
-              // inferred from a bare 'return' or 'cancel' substring.
-              const c=String(ret.comment||'').toLocaleLowerCase('ru-RU').replace(/\\s+/g,' ').trim()
-              const explicit=/(?:отмен[аёеилыён]* (?:всего |весь )?заказ[а]?|(?:весь|полностью) заказ отмен[её]н|полный отказ от заказа|отказ от всего заказа|тапсырыстан толық бас тарт)/iu.test(c)
-              const partial=/(?:частич|половин|часть|обмен|замен|доставк|не отмен|не отказ|не весь|кроме|частично)/iu.test(c)
-              if(!explicit||partial){classify(o,'cash_only_intent_unconfirmed');continue}
-              const preview=await previewUnifiedReturnV2LineEvidence(db,o.id)
-              const eligible=preview.lines.filter(l=>!l.requiresReview&&['cancel_unshipped_reservation','cancel_unresolved_reservation','cancel_unreserved_obligation'].includes(l.proposedAction))
-              if(!eligible.length||eligible.length!==preview.lines.length||eligible.reduce((n,l)=>n+l.availableQuantity,0)!==o.units||eligible.reduce((n,l)=>n+l.availableQuantity*l.soldUnitPrice,0)!==o.total_amount||baseline.reduction!==0){classify(o,'cash_only_line_proof_failed');continue}
-              plans.push({o,mode:'explicit_full_cancel',quantity:o.units})
-            }catch(e){classify(o,'domain_preflight_rejected')}
+            if(!o.debt_amount&&!o.open_reserves&&!o.open_tasks&&!(o.units>0&&o.selected_qty>=o.units))continue
+            const items=await all(`SELECT oi.quantity,oi.unit_price,oi.line_total,oi.stock_writeoff_status,oi.source_type,oi.is_workshop,
+              (SELECT COALESCE(SUM(ri.quantity),0) FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE ri.order_item_id=oi.id AND r.order_id=oi.order_id AND COALESCE(r.status,'completed')='completed') AS returned,
+              (SELECT COALESCE(SUM(ri.quantity),0) FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE ri.order_item_id=oi.id AND r.order_id=oi.order_id AND COALESCE(r.status,'completed')='completed' AND (ri.restocked=1 OR (ri.physical_tracking=1 AND ri.physical_received_at IS NOT NULL))) AS received,
+              (SELECT COALESCE(SUM(ri.amount),0) FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE ri.order_item_id=oi.id AND r.order_id=oi.order_id AND COALESCE(r.status,'completed')='completed') AS returned_value,
+              (SELECT COALESCE(SUM(ir.quantity),0) FROM inventory_reservations ir WHERE ir.order_item_id=oi.id AND ir.status IN ('active','unresolved')) AS reserved,
+              (SELECT COALESCE(SUM(ir.quantity),0) FROM inventory_reservations ir WHERE ir.order_item_id=oi.id AND ir.status='fulfilled') AS fulfilled
+              FROM order_items oi WHERE oi.order_id=? AND oi.quantity>0 ORDER BY oi.id`,o.id)
+            const returns=await all(`SELECT r.amount,r.comment,COALESCE(r.status,'completed') AS status,
+              (SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id) AS lines,
+              (SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id AND ri.contract_quantity_applied=1) AS applied
+              FROM returns r WHERE r.order_id=? AND COALESCE(r.status,'completed')='completed' ORDER BY r.id`,o.id)
+            const hints=returns.map(r=>{const c=String(r.comment||'').toLowerCase();return {amount:r.amount,lines:r.lines,applied:r.applied,hasComment:!!c.trim(),cancel:/отмен|отказ|бас тарт/i.test(c),partial:/частич|часть|половин/i.test(c),exchange:/обмен|замен/i.test(c),full:/весь|полностью|полный|вся сумма|все товар/i.test(c),delivery:/достав|отправ|забрал/i.test(c)}})
+            const tasks=await all('SELECT status,quantity,COUNT(*) AS n FROM workshop_tasks WHERE order_id=? GROUP BY status,quantity',o.id)
+            const events=await all(`SELECT event_type,COUNT(*) AS n FROM activity_log WHERE order_id=? AND julianday(created_at)>(SELECT MAX(julianday(r.created_at)) FROM returns r WHERE r.order_id=? AND COALESCE(r.status,'completed')='completed') GROUP BY event_type`,o.id,o.id)
+            let preview=null,baseline=null
+            try{const p=await previewUnifiedReturnV2LineEvidence(db,o.id);preview=p.lines.map(l=>({action:l.proposedAction,reason:l.reasonCode,qty:l.availableQuantity,price:l.soldUnitPrice}))}catch(e){preview='rejected'}
+            try{const b=await readOldReturnBaseline(db,o.id);baseline={reduction:b.reduction,previousRefund:b.previousRefund,rows:b.lines.length}}catch(e){baseline='rejected'}
+            const {id,updated_at,archived_at,...safe}=o
+            console.log('RESIDUAL_EVIDENCE '+JSON.stringify({key:hash('historical-order:'+id),...safe,items,hints,tasks,events,preview,baseline}))
           }
-          console.log('SWEEP_PLAN '+JSON.stringify({planned:plans.length,baselineOnly:plans.filter(p=>p.mode==='baseline_only').length,explicitFullCancel:plans.filter(p=>p.mode==='explicit_full_cancel').length,debtSum:sumDebt(plans.map(p=>p.o)),other:summary}))
-          // Refuse an unexpectedly broad batch of writes; each proven purchase
-          // is reconciled as one guarded, idempotent Return V2 transaction.
-          assert(plans.length<=60,'Unexpectedly broad reconciliation set')
-          const physical=()=>all('SELECT id,quantity,reserved_quantity FROM inventory_stock ORDER BY id')
-          const globalBefore=await physical()
-          const physicalDigest=rows=>hash(JSON.stringify(rows.map(r=>[r.id,r.quantity])))
-          const balanceDigest=async()=>one(`SELECT (SELECT COUNT(*) FROM payments) AS payments,
-             (SELECT COALESCE(SUM(amount),0) FROM payments) AS paid,
-             (SELECT COALESCE(SUM(amount),0) FROM returns WHERE COALESCE(status,'completed')='completed') AS refunded,
-             (SELECT COUNT(*) FROM inventory_movements) AS movements,
-             (SELECT COUNT(*) FROM financial_events) AS financial_events,
-             (SELECT COUNT(*) FROM workshop_tasks) AS tasks`)
-          const globalMoney=await balanceDigest()
-          for(const plan of plans){
-            const {o,mode}=plan,id=o.id,key=hash('historical-order:'+id)
-            const current=await one('SELECT total_amount,received_amount,return_amount,debt_amount,updated_at FROM orders WHERE id=?',id)
-            assert.equal(current.updated_at,o.updated_at)
-            assert.equal(current.total_amount,o.total_amount)
-            const preview=await previewUnifiedReturnV2LineEvidence(db,id)
-            const baseline=await readOldReturnBaseline(db,id)
-            const oldPayments=()=>all('SELECT id,amount,method,payment_date FROM payments WHERE order_id=? ORDER BY id',id)
-            const oldReturns=()=>all('SELECT id,amount,status,created_at FROM returns WHERE order_id=? ORDER BY id',id)
-            const receipts=()=>all('SELECT ri.id,ri.quantity,ri.restocked,ri.physical_received_at,ri.inventory_source FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE r.order_id=? ORDER BY ri.id',id)
-            const tasks=()=>all('SELECT id,order_item_id,status,quantity,updated_at FROM workshop_tasks WHERE order_id=? ORDER BY id',id)
-            const reserves=()=>all('SELECT id,order_item_id,inventory_source,variant_id,quantity,status FROM inventory_reservations WHERE order_id=? ORDER BY id',id)
-            const b={p:await oldPayments(),r:await oldReturns(),ri:await receipts(),t:await tasks(),res:await reserves()}
-            const affected=new Map()
-            for(const r of b.res.filter(r=>r.status==='active')){
-              const k=r.inventory_source+':'+r.variant_id
-              if(!affected.has(k)){
-                const stock=await one('SELECT id,quantity,reserved_quantity FROM inventory_stock WHERE inventory_source=? AND variant_id=?',r.inventory_source,r.variant_id)
-                const others=await all('SELECT id,quantity,status FROM inventory_reservations WHERE inventory_source=? AND variant_id=? AND order_id<>? ORDER BY id',r.inventory_source,r.variant_id,id)
-                affected.set(k,{stock,others,release:0,source:r.inventory_source,variant:r.variant_id})
-              }
-              affected.get(k).release+=r.quantity
-            }
-            if(mode==='baseline_only')assert(await historicalBaselineOnlyPlan(db,id,baseline,o.total_amount))
-            const input={requestId:'ops-branch2-historical-sweep-'+key.slice(0,32),orderId:id,expectedOrderVersion:preview.orderVersion,items:mode==='baseline_only'?[]:preview.lines.map(l=>({orderItemId:l.orderItemId,quantity:l.availableQuantity,receiptIntent:'pending'})),refundAmount:0,...(mode==='baseline_only'?{historicalBaselineOnly:true}:{})}
-            batches=0;permittedBatch=true
-            let result
-            try{result=await postUnifiedReturnV2Prototype(db,input)}finally{permittedBatch=false}
-            assert(result.ok&&result.fullTermination&&result.remainingSale===0&&result.cashRefund===0&&batches===1)
-            const a=await one('SELECT total_amount,received_amount,return_amount,debt_amount FROM orders WHERE id=?',id)
-            assert.deepEqual(a,{total_amount:0,received_amount:o.received_amount,return_amount:o.return_amount,debt_amount:0})
-            assert.deepEqual(await oldPayments(),b.p);assert.deepEqual((await oldReturns()).filter(r=>r.id!==result.returnId),b.r)
-            assert.equal((await one('SELECT amount FROM returns WHERE id=?',result.returnId)).amount,0)
-            assert.deepEqual(await receipts(),b.ri);assert.deepEqual(await tasks(),b.t)
-            const ar=await reserves()
-            if(mode==='baseline_only')assert.deepEqual(ar,b.res)
-            else for(const r of b.res){const now=ar.find(x=>x.id===r.id);assert(now);assert.equal(now.status,['active','unresolved'].includes(r.status)?'released':r.status);assert.equal(now.quantity,r.quantity)}
-            for(const x of affected.values()){
-              const after=await one('SELECT id,quantity,reserved_quantity FROM inventory_stock WHERE id=?',x.stock.id)
-              assert.equal(after.quantity,x.stock.quantity);assert.equal(after.reserved_quantity,x.stock.reserved_quantity-x.release)
-              assert.deepEqual(await all('SELECT id,quantity,status FROM inventory_reservations WHERE inventory_source=? AND variant_id=? AND order_id<>? ORDER BY id',x.source,x.variant,id),x.others)
-            }
-            assert.equal((await one('SELECT COALESCE(SUM(quantity),0) AS qty FROM order_items WHERE order_id=?',id)).qty,0)
-            const ledger=await readVersionedReturnMoney(db,id)
-            assert.equal(ledger.kind,'return_v2');assert.equal(ledger.customerDebt,0);assert.equal(ledger.netHeld,0)
-            assert.equal((await postUnifiedReturnV2Prototype(db,input)).replayed,true);assert.equal(batches,1)
-            const row={key,mode,debtRemoved:o.debt_amount,contractRemoved:o.total_amount,units:plan.quantity,reservesReleased:b.res.filter(r=>r.status==='active').reduce((n,r)=>n+r.quantity,0)}
-            repairs.push(row)
-            console.log('SWEEP_REPAIR_VERIFIED '+JSON.stringify(row))
-          }
-          assert.equal(physicalDigest(await physical()),physicalDigest(globalBefore))
-          assert.deepEqual(await balanceDigest(),globalMoney)
-          const afterCases=await cases(),afterLegacy=afterCases.filter(o=>!o.v2&&o.order_status==='active'&&!o.archived_at)
-          console.log('SWEEP_REMAINING '+JSON.stringify(remaining))
-          console.log('BRANCH2_HISTORICAL_SWEEP_VERIFIED '+JSON.stringify({repaired:repairs.length,debtRemoved:repairs.reduce((n,r)=>n+r.debtRemoved,0),contractRemoved:repairs.reduce((n,r)=>n+r.contractRemoved,0),reservesReleased:repairs.reduce((n,r)=>n+r.reservesReleased,0),physicalStockUnchanged:true,moneyUnchanged:true,workshopCountUnchanged:true,remainingLegacy:afterLegacy.length,remainingDebtOrders:countDebt(afterLegacy),remainingDebtSum:sumDebt(afterLegacy),classification:summary}))
+          console.log('RESIDUAL_READ_ONLY_COMPLETE')
           JS
