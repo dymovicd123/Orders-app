@@ -11,6 +11,7 @@ type Line={
 }
 type Preview={
  enabled:boolean;eligible:boolean;exclusive?:boolean;reason?:string|null;
+ historicalReconciliation?:{saleReduction:number;quantity:number;alreadyRefunded:number}|null;
  evidence:{orderVersion:string;lines:Line[]};
  finance:{currentSale:number;paidIn:number;paidOut:number;netHeld:number;
    maxRefund:number;customerDebt:number;customerOverpay:number};
@@ -66,6 +67,7 @@ export function OrderReturnV2Flow({
  const [busy,setBusy]=useState(false)
  const [committed,setCommitted]=useState<any|null>(null)
  const [unknownResult,setUnknownResult]=useState(false)
+ const [historyConfirmed,setHistoryConfirmed]=useState(false)
  const requestRef=useRef('')
  const loadedOrderRef=useRef(0)
  const lines=preview?.evidence.lines||[]
@@ -105,7 +107,7 @@ export function OrderReturnV2Flow({
        ?'На сервере отключён Return V2. Оформление остановлено: старая форма не используется. Сообщите администратору.'
        :String(body?.message||'Сервер не подтвердил режим Return V2. Операция остановлена.'))
      const data=body as Preview
-     setPreview(data)
+     setPreview(data);setHistoryConfirmed(false)
      setUnknownResult(false)
      setViewMode('v2')
      setEligible(Boolean(data.eligible))
@@ -147,7 +149,8 @@ export function OrderReturnV2Flow({
  },[selectedSale,maxRefund,manualRefund,preview,committed])
  async function submit(){
    if(!orderId||!preview||busy||committed)return
-   if(!selectedLines.length||selectedQuantity===0){
+   const historicalOnly=Boolean(preview.historicalReconciliation&&historyConfirmed)
+   if(!historicalOnly&&(!selectedLines.length||selectedQuantity===0)){
      setError('Выберите хотя бы один подтверждённый товар.');return
    }
    if(!Number.isSafeInteger(refundAmount)||refundAmount<0||refundAmount>maxRefund){
@@ -173,7 +176,7 @@ export function OrderReturnV2Flow({
            receiptIntent:line.proposedAction==='physical_return_pending'
              ?intents[line.orderItemId]||'pending':'pending'
          })),
-         refundAmount,refundMethod
+         refundAmount,refundMethod,...(historicalOnly?{historicalBaselineOnly:true}:{})
        })
      })
      if(res.status===409){
@@ -247,6 +250,12 @@ export function OrderReturnV2Flow({
       <div><span>Деньги у магазина</span><strong>{formatMoney(preview.finance.netHeld)} ₸</strong></div>
       <div><span>Долг клиента сейчас</span><strong>{formatMoney(preview.finance.customerDebt)} ₸</strong></div>
    </div>:null}
+   {preview?.historicalReconciliation&&!committed?<div className="return-v2-final-check" role="note">
+      <strong>Учесть ранее возвращённые товары</strong>
+      <span>Все {preview.historicalReconciliation.quantity} шт. уже возвращены и приняты. Уменьшение стоимости старой покупки: {formatMoney(preview.historicalReconciliation.saleReduction)} ₸. Новая выплата и складская приёмка: 0.</span>
+      <label><input type="checkbox" checked={historyConfirmed} disabled={busy||unknownResult} onChange={e=>{setHistoryConfirmed(e.target.checked);requestRef.current=''}}/> Подтверждаю сверку прежнего полного возврата.</label>
+      <button className="primary" type="button" disabled={busy||!historyConfirmed} onClick={()=>void submit()}>{busy?'Сохраняю...':unknownResult?'Проверить прежнее сохранение':'Учесть старый возврат'}</button>
+    </div>:null}
    <div className="return-v2-items-title">
       <strong><span className="return-v2-step-number">1</span> Какие товары возвращаем</strong>
       <span>{lines.filter(line=>!line.requiresReview&&money(selections[line.orderItemId])>0).length} из {lines.length} выбрано</span>
@@ -352,7 +361,7 @@ export function OrderReturnV2Flow({
       <span>Деньги: {formatMoney(committed.cashRefund)} ₸. Осталась стоимость товаров: {formatMoney(committed.remainingSale)} ₸.</span>
       <span>{committed.receipt?.receiptPending
         ?'Есть товары, ожидающие физической приёмки. Проверьте очередь «Нужно принять» и складские подтверждения.'
-        :'Физический статус выбранных товаров обработан.'}</span>
+        :committed.historicalReconciliation?'Прежний возврат учтён. Новых денежных и складских операций нет.':'Физический статус выбранных товаров обработан.'}</span>
    </div>:null}
    <div className="actions order-create-actions form-bottom-actions">
       {!committed&&eligible?<button className="primary" type="button" disabled={busy||selectedQuantity===0}

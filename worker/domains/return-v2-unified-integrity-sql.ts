@@ -70,7 +70,13 @@ export const RETURN_V2_UNIFIED_INTEGRITY_QUERIES:readonly string[]=[
          OR (SELECT COALESCE(SUM(ul.contract_reduction),0)
               FROM return_v2_unified_lines ul
               WHERE ul.posting_id=up.id)<>up.initial_total-up.final_total
-         OR NOT EXISTS(SELECT 1 FROM return_v2_unified_lines ul WHERE ul.posting_id=up.id)
+         OR (NOT EXISTS(SELECT 1 FROM return_v2_unified_lines ul WHERE ul.posting_id=up.id)
+            AND NOT (COALESCE(json_extract(up.intent_fingerprint,'$.historicalBaselineOnly'),0)=1
+              AND up.initial_total=0 AND up.final_total=0 AND up.cash_refund=0 AND up.full_termination=1
+              AND ret.status='completed' AND EXISTS(SELECT 1 FROM return_v2_legacy_baselines lb
+                 WHERE lb.posting_id=up.id AND lb.order_id=o.id AND lb.original_sale=lb.reduction
+                   AND lb.reduction>0 AND lb.normalized_sale=0)
+              AND EXISTS(SELECT 1 FROM return_v2_legacy_baseline_items li WHERE li.posting_id=up.id)))
          OR EXISTS(SELECT 1 FROM return_v2_legacy_baselines lb WHERE lb.posting_id=up.id
             AND (lb.order_id<>up.order_id OR lb.normalized_sale<>up.initial_total
               OR lb.reduction<>(SELECT COALESCE(SUM(li.reduction),0)

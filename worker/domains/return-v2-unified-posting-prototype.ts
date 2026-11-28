@@ -6,13 +6,14 @@ import { previewUnifiedReturnV2LineEvidence, type ReturnV2LineAction } from './r
 import {readVersionedReturnMoney} from './return-v2-financial-projection.ts'
 import {readOldReturnBaseline} from './return-v2-legacy-contract-baseline.ts'
 import {noUnreversedDispatchSql,noUnsafeCancelledDispatchSql,noUnprovenCancelledDispatchSql} from './return-v2-dispatch-correction-proof.ts'
+import { historicalBaselineOnlyPlan, historicalBaselineOnlyGuard } from './return-v2-historical-reconciliation.ts'
 import {guardExchangeHistoryInBatch} from './return-v2-safe-exchange-history.ts'
 
 export type ReturnV2ReceiptIntent='pending'|'warehouse'|'boutique'|'no_stock'
 type Selection={orderItemId:number;quantity:number;receiptIntent?:ReturnV2ReceiptIntent}
 type Input={
   requestId:string;orderId:number;expectedOrderVersion:string;
-  items:Selection[];refundAmount:number;refundMethod?:string
+  items:Selection[];refundAmount:number;refundMethod?:string;historicalBaselineOnly?:boolean
 }
 type Posted={id:number;request_id:string;intent_fingerprint:string;order_id:number;
   return_id:number;final_total:number;cash_refund:number;full_termination:number}
@@ -47,7 +48,8 @@ function normalizedInput(input:Input){
   const orderId=safeInt(input.orderId,1)
   const version=String(input.expectedOrderVersion||'')
   if(!version)reject('Сначала обновите заказ и повторите выбор.')
-  if(!Array.isArray(input.items)||input.items.length<1||input.items.length>100)
+  const historicalOnly=input.historicalBaselineOnly===true
+  if(!Array.isArray(input.items)||input.items.length>100||(historicalOnly?input.items.length!==0:input.items.length<1))
     reject('Выберите хотя бы одну позицию.')
   const items=input.items.map(x=>({
     orderItemId:safeInt(x.orderItemId,1),quantity:safeInt(x.quantity,1),
@@ -62,8 +64,9 @@ function normalizedInput(input:Input){
   const method=String(input.refundMethod||'').trim().toLocaleUpperCase('ru-RU')
   if((refund>0&&!method)||(refund===0&&method)||method.length>100)
     reject('Способ выплаты должен соответствовать фактической сумме.')
-  const fingerprint=JSON.stringify({orderId,version,items,refund,method})
-  return {requestId,orderId,version,items,refund,method,fingerprint}
+  if(historicalOnly&&(refund!==0||method))reject('Историческая сверка не допускает новой выплаты.')
+  const fingerprint=JSON.stringify({orderId,version,items,refund,method,...(historicalOnly?{historicalBaselineOnly:true}:{})})
+  return {requestId,orderId,version,items,refund,method,fingerprint,historicalOnly}
 }
 
 export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
@@ -85,7 +88,7 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
   // A former partial Return may leave ONE ambiguous historical line. It may
   // not prevent independently verified remaining goods from being returned.
   // Selected lines must always be fully proven; unselected lines are read-only.
-  if(!preview.lines.length)
+  if(!preview.lines.length&&!wanted.historicalOnly)
     reject('В заказе не осталось позиций для возврата.')
   const baseline=await readOldReturnBaseline(db,wanted.orderId)
   const baselineQtyByItem=new Map(baseline.byItem.map(b=>[b.itemId,b.quantity]))
@@ -213,7 +216,10 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
   const normalizedInitial=initialTotal-baseline.reduction
   if(normalizedInitial<0)reject('Старые возвраты превышают остаток стоимости заказа.')
   const finalTotal=normalizedInitial-totalReduction
-  if(finalTotal<0||totalReduction<=0)reject('Нечего исключать из продажи.')
+  if(wanted.historicalOnly){
+    if(finalTotal!==0||!await historicalBaselineOnlyPlan(db,wanted.orderId,baseline,initialTotal))
+      reject('Полный прежний возврат не подтверждён. Историческая сверка запрещена.')
+  }else if(finalTotal<0||totalReduction<=0)reject('Нечего исключать из продажи.')
   const paid=await db.prepare(
     `SELECT COALESCE(SUM(CASE WHEN amount>0 THEN amount ELSE 0 END),0) AS sum
       FROM payments WHERE order_id=?`
@@ -263,10 +269,11 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
   const legacyIdsJson=JSON.stringify(baseline.returns.map(x=>x.id))
   const statements:D1PreparedStatement[]=[
     guardExchangeHistoryInBatch(db,wanted.orderId),
+    ...(wanted.historicalOnly?[historicalBaselineOnlyGuard(db,wanted.orderId)]:[]),
     db.prepare(
       `INSERT INTO returns(order_id,manager_id,return_date,amount,payment_method,
            status,comment,created_at)
-        SELECT o.id,o.manager_id,?,?,?,'completed','Return V2 unified isolated',?
+        SELECT o.id,o.manager_id,?,?,?,'completed',?,?
         FROM orders o WHERE o.id=? AND o.pricing_mode='itemized_v1'
           AND o.total_amount=? AND o.updated_at=?
           AND o.order_status NOT IN ('archived','deleted') AND o.archived_at IS NULL
@@ -316,7 +323,7 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
                 OR CAST(json_extract(co.context_json,'$.plan.orderId') AS INTEGER)=o.id)
               AND (co.step<>'started' OR co.lease_token IS NOT NULL OR co.target_id IS NOT NULL)
           )`
-    ).bind(date,wanted.refund,wanted.method||null,stamp,wanted.orderId,initialTotal,
+    ).bind(date,wanted.refund,wanted.method||null,wanted.historicalOnly?'Сверка прежнего полного возврата: без новой выплаты и приёмки':'Return V2 unified isolated',stamp,wanted.orderId,initialTotal,
       wanted.version,initialTotal,received,legacyIdsJson,baseline.activeReturnCount,priorRefund),
     changed(db,'return_header'),
     db.prepare(
@@ -591,6 +598,7 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
        WHERE id=? AND total_amount=? AND updated_at=?
          AND (SELECT COALESCE(SUM(oi.line_total),0) FROM order_items oi
               WHERE oi.order_id=orders.id AND oi.quantity>0)=?
+         `+(wanted.historicalOnly?` AND NOT EXISTS(SELECT 1 FROM order_items oi WHERE oi.order_id=orders.id AND oi.quantity>0)`:'')+`
          AND (SELECT COALESCE(SUM(CASE WHEN pay.amount>0 THEN pay.amount ELSE 0 END),0)
               FROM payments pay WHERE pay.order_id=orders.id)=?`
   ).bind(finalTotal,received,priorRefund+wanted.refund,finalTotal,received,
