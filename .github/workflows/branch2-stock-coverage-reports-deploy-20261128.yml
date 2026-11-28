@@ -1,0 +1,102 @@
+name: Branch2 stock coverage Word Excel deployment
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - '.github/workflows/branch2-stock-coverage-reports-deploy-20261128.yml'
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-stock-coverage-reports-deploy-20261128'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 623718a770b3f3525f784aa94ca15ffb8b8e092c
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Assert exact isolated Branch2 configuration
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "623718a770b3f3525f784aa94ca15ffb8b8e092c"
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "623718a770b3f3525f784aa94ca15ffb8b8e092c"
+          grep -Fq '"name": "orders-app-branch2"' wrangler.jsonc
+          grep -Fq '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          ! grep -Fq '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+      - run: npm ci
+      - run: node --experimental-strip-types scripts/test-target-rnp-20261128.mjs
+      - run: npm run build
+      - run: node --experimental-strip-types scripts/test-warehouse-stock-coverage-20261128.mjs
+      - run: node scripts/test-stage05-warehouse-demand.mjs
+      - run: node scripts/test-warehouse-stock-coverage-ui-20261128.mjs
+      - run: node --experimental-strip-types scripts/test-warehouse-stock-coverage-reports-20261128.mjs
+      - run: node --experimental-strip-types scripts/test-warehouse-reports-excel-20261110.mjs
+      - run: node --experimental-strip-types scripts/test-warehouse-report-documents-20261111.mjs
+      - name: Read-only actual Branch2 D1 schema and coverage smoke
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { stockCoverageSql, stockCoverageGapsSql, coverageWindow, coverageMetrics } from './worker/domains/warehouse-stock-coverage.ts';
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query';
+          async function read(sql,params=[]){
+            assert.match(sql.trim(),/^(SELECT|WITH)\b/i);
+            const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params})});
+            const j=await r.json();
+            if(!r.ok||!j.success||!j.result?.[0]?.success)throw Error('Branch2 read-only smoke failed: '+(j.errors||[]).map(e=>e.message).join('; '));
+            return j.result[0].results;
+          }
+          const model=await read("SELECT value FROM inventory_model_meta WHERE key='human_inventory_v2' LIMIT 1");
+          assert.equal(model[0]?.value,'active');
+          const {start,end}=coverageWindow(new Date(),30);
+          for(const source of ['warehouse','boutique']){
+            const rows=await read(stockCoverageSql,[source,start,end]);
+            const gaps=await read(stockCoverageGapsSql,[source,start,end]);
+            const active=await read('SELECT COUNT(*) AS n FROM catalog_variants v JOIN catalog_products p ON p.id=v.product_id WHERE v.is_active=1 AND p.is_active=1');
+            assert.equal(rows.filter(r=>r.active===1).length,active[0].n,'All active catalog variants must be represented');
+            assert(rows.length<=6000);
+            assert.equal(gaps.length,1);
+            const stats=rows.map(row=>coverageMetrics(row,30,true));
+            console.log('COVERAGE_READ_ONLY',JSON.stringify({source,start,end,rows:rows.length,withIssues:stats.filter(r=>r.issued>0).length,risks:stats.filter(r=>['empty','low'].includes(r.risk)).length,check:stats.filter(r=>r.risk==='check').length,gaps:gaps[0]}));
+          }
+          NODE
+      - name: Deploy pinned Branch2 Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "623718a770b3f3525f784aa94ca15ffb8b8e092c"
+          node --input-type=module - <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const src=readFileSync('wrangler.jsonc','utf8');
+          const safe=src.replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,'');
+          writeFileSync('.branch2-explicit-verified.jsonc',safe);
+          NODE
+          npx --no-install wrangler deploy --config .branch2-explicit-verified.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify live Branch2 version and anonymous access protection
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL" > /tmp/live-worker
+          grep -q 'target_daily_metrics' /tmp/live-worker
+          grep -q 'unjournaledLines' /tmp/live-worker
+          curl -fsS https://orders-app-branch2.orders-clothes.workers.dev/api/health | jq -e '.ok == true'
+          STATUS=$(curl -sS -o /tmp/anonymous.json -w '%{http_code}' 'https://orders-app-branch2.orders-clothes.workers.dev/api/target/month?month=2026-11&type=messages')
+          test "$STATUS" = "401"
+          jq -e '.ok == false' /tmp/anonymous.json
+          echo "BRANCH2_STOCK_REPORTS_LIVE_VERIFIED revision=623718a770b3f3525f784aa94ca15ffb8b8e092c version=$EXPECTED_VERSION"
