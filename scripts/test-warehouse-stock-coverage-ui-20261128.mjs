@@ -31,6 +31,12 @@ const click=async el=>{check(el,'Missing click target');el.click();await sleep(1
  check(window.lastCoverageDays==='60'&&document.querySelector('.coverage-date').textContent.includes('60 дней'),'Month label preserves exact 60-day API window')
  await click(period.querySelector('button:first-child'))
  check(window.lastCoverageDays==='30','Default period restored')
+ const downloads=[];const makeUrl=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>{downloads.push({blob});return makeUrl(blob)};HTMLAnchorElement.prototype.click=function(){downloads[downloads.length-1].name=this.download}
+ for(const [label,ext] of [['Отчёт Excel','.xlsx'],['Отчёт Word','.docx']]){
+ const btn=[...document.querySelectorAll('.demand-top-actions button')].find(b=>b.textContent===label);check(btn&&!btn.disabled,'Export enabled: '+label);await click(btn);
+ for(let i=0;i<30&&(!downloads.at(-1)?.name||!downloads.at(-1).name.endsWith(ext));i++)await sleep(100)
+ check(downloads.at(-1)?.name?.endsWith(ext)&&downloads.at(-1).blob.size>1000,'Native export download '+ext)
+ }
  const model=()=>document.querySelectorAll('.coverage-model')
  const cards=()=>document.querySelectorAll('.coverage-variant')
  check(model().length===2&&model()[0].textContent.includes('ШАПАН'),'Default shows all models with shortages first')
@@ -85,7 +91,7 @@ const server=spawn('python3',['-m','http.server','38923','--bind','127.0.0.1','-
 await new Promise(r=>setTimeout(r,700))
 try{
  for(const size of ['1280,900','390,844']){
-   const run=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--window-size='+size,'--virtual-time-budget=5000','--dump-dom','http://127.0.0.1:38923/'],{encoding:'utf8',timeout:45000,maxBuffer:8*1024*1024})
+   const run=spawnSync(chrome,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--window-size='+size,'--virtual-time-budget=12000','--dump-dom','http://127.0.0.1:38923/'],{encoding:'utf8',timeout:45000,maxBuffer:8*1024*1024})
    assert.equal(run.status,0,String(run.stderr).slice(-1200))
    assert.match(run.stdout,/data-coverage-pass="yes"/,size+': '+(run.stdout.match(/data-coverage-error="([^"]*)"/)?.[1]||'Unknown UI failure'))
  }

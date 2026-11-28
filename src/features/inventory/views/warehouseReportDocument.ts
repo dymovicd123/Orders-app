@@ -1,3 +1,5 @@
+import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
+import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {
   AlignmentType,Document,Footer,HeadingLevel,Packer,Paragraph,Table,TableCell,TableRow,
   TextRun,WidthType,ShadingType,
@@ -409,4 +411,71 @@ export async function buildWarehouseCapitalDocx(args:{
   }
   if(!models.length)lines.push(paragraph('Положительных остатков по выбранной категории нет.'))
   return Packer.toBlob(document(lines,'Стоимость запасов'))
+}
+
+const stockQty=(n:number|null)=>n===null?'—':fmt(n)+' шт.'
+const stockDays=(n:number|null)=>n===null?'—':fmt(n,1)+' дн.'
+const stockTotalsText=(rows:Row[])=>{
+ const t=totalsFor(rows)
+ return (t.partial?'Свободно учтено: ':'Свободно: ')+stockQty(t.free)+' · Выдано: '+stockQty(t.issued)+' · Мин. запас: '+stockDays(t.coverage)+' · С риском: '+t.risk+' · Без свободных: '+t.zero+(t.checks?' · На сверку: '+t.checks:'')
+}
+function coverageTile(r:Row):TableCell{
+ const state=tone(r)
+ const fill=['empty','negative'].includes(state)?'FFF0EC':state==='low'?'FFF5E2':state==='check'?'F5EFFB':state==='ok'?palette.paleGreen:palette.pale
+ const color=['empty','negative'].includes(state)?'A83A2C':state==='low'?'865B17':state==='check'?'705092':palette.ink
+ return inkCell([
+  paragraph('Размер: '+sizeTitle(r),{bold:true,size:19,after:50}),
+  paragraph('Свободно: '+stockQty(r.free),{bold:true,size:22,color,after:55}),
+  paragraph('Выдано: '+stockQty(r.issued)+' · Дни: '+stockDays(r.daysLeft),{size:16,after:45}),
+  paragraph('Остаток: '+fmt(r.physical)+' · Резерв: '+fmt(r.reserved),{size:16,after:40}),
+  paragraph('Скорость: '+fmt(r.rate,2)+' шт./день',{size:16,after:40}),
+  paragraph(variantState(r)+(r.active?'':' · Архивный'),{size:15,color,after:0}),
+ ],fill,{width:25})
+}
+function coverageTileTable(rows:Row[]){
+ const lines:TableRow[]=[]
+ for(let i=0;i<rows.length;i+=4){
+   const children=rows.slice(i,i+4).map(coverageTile)
+   while(children.length<4)children.push(inkCell([paragraph('',{after:0})],palette.white,{width:25}))
+   lines.push(new TableRow({cantSplit:true,children}))
+ }
+ return new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:lines})
+}
+export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Blob>{
+ const d=coverageReportData(args),{rows,models,totals}=d
+ const lines:Line[]=[
+  ...banner('Склад · Статистика','Запасы и дефицит','Текущие остатки и ориентировочный прогноз по зарегистрированным выдачам.',d.when,[
+    ['Точка',args.coverage.source==='warehouse'?'Склад':'Бутик'],
+    ['История для прогноза',args.coverage.days+' дней · '+args.coverage.start+' — '+args.coverage.end],
+    ['Выборка',d.selection],['Охват',rows.length+' из '+d.allCount+' вариантов'],
+  ]),
+  ...sectionBanner('Главное о запасах','Показатели относятся к выбранным моделям и вариантам.'),
+  metricGrid([
+    {label:'Модели и варианты',value:models.length+' / '+rows.length,details:'В выбранной группе',fill:palette.paleBlue},
+    {label:'Варианты с риском',value:String(totals.risk),details:'Без свободных: '+totals.zero,fill:'FFF0EC'},
+    {label:'Свободно учтено',value:stockQty(totals.free),details:'Известный свободный остаток',fill:palette.paleGreen},
+    {label:'Выдано за период',value:stockQty(totals.issued),details:'На сверку: '+totals.checks+' вариантов',fill:palette.paleBlue},
+  ]),
+  heading('Как читать прогноз'),
+  ...d.notes.map(note=>paragraph(note,{color:palette.muted,size:17,after:90})),
+  ...sectionBanner('Все модели','Сначала модели с риском дефицита. Минимальный запас относится к отдельному активному варианту.'),
+ ]
+ if(models.length){
+  lines.push(table(['Модель','Свободно учтено','Выдано','Мин. запас','С риском','Без свободных'],
+   models.map(m=>{const t=totalsFor(m.rows);return [m.name,stockQty(t.free),stockQty(t.issued),stockDays(t.coverage),t.risk,t.zero]}),[35,15,13,13,12,12]))
+ }
+ lines.push(...sectionBanner('Подробности по моделям','Все исполнения, цвета и размеры выборки. Каждый размер содержит остаток, резерв, выдачи, скорость и дни запаса.'))
+ for(const m of models){
+   lines.push(modelHeading(m.name),paragraph(stockTotalsText(m.rows),{size:18,color:palette.muted,after:100}))
+   for(const g of variantGroups(m.rows)){
+     lines.push(executionHeading(g.title),paragraph(stockTotalsText(g.rows),{size:16,color:palette.muted,after:75}))
+     for(const c of groupColors(g.rows)){
+       lines.push(new Paragraph({keepNext:true,children:[run(c.name,{bold:true,size:19})],spacing:{before:95,after:45}}))
+       lines.push(paragraph(stockTotalsText(c.rows),{size:15,color:palette.muted,after:55}))
+       lines.push(coverageTileTable(c.rows))
+     }
+   }
+ }
+ if(!models.length)lines.push(paragraph('Нет вариантов по выбранным фильтрам.'))
+ return Packer.toBlob(document(lines,'Запасы и дефицит'))
 }
