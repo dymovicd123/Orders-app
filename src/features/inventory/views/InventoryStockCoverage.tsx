@@ -165,8 +165,11 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
     <header className="demand-top"><div><h2>Запасы и дефицит</h2><p>Остатки, выдачи и запас по каждой модели.</p></div><button type="button" className="demand-refresh" disabled={loading} onClick={()=>setRefresh(x=>x+1)}>Обновить</button></header>
     <div className="coverage-toolbar">
       <div className="coverage-switch" aria-label="Точка">{[['warehouse','Склад'],['boutique','Бутик']].map(([key,label])=><button type="button" key={key} aria-pressed={source===key} className={source===key?'is-active':''} onClick={()=>setSource(key)}>{label}</button>)}</div>
-      <div className="coverage-switch" aria-label="Период выдач">{[30,60,90].map(n=><button type="button" key={n} aria-pressed={days===n} className={days===n?'is-active':''} onClick={()=>setDays(n)}>{n} дней</button>)}</div>
-      {data&&<span className="coverage-date">{data.start.split('-').reverse().join('.')} — {data.end.split('-').reverse().join('.')}</span>}
+      <div className="coverage-period-control">
+        <span className="coverage-period-label" id="coverage-period-label">История для прогноза</span>
+        <div className="coverage-switch" role="group" aria-labelledby="coverage-period-label">{[30,60,90].map(n=><button type="button" key={n} aria-pressed={days===n} className={days===n?'is-active':''} onClick={()=>setDays(n)} title={'Последние '+n+' завершённых дней'}>{n===30?'1 месяц':n===60?'2 месяца':'3 месяца'}</button>)}</div>
+      </div>
+      <span className="coverage-date">Последние {days} дней{data?' · '+data.start.split('-').reverse().join('.')+' — '+data.end.split('-').reverse().join('.'):''}</span>
     </div>
     {loading&&<p className="demand-notice" role="status">Загрузка запасов…</p>}
     {error&&<p className="demand-notice" role="alert">{error}</p>}

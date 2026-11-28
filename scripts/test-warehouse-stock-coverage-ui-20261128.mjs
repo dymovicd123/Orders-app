@@ -14,7 +14,7 @@ const entry=`
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {InventoryStockCoverage} from './src/features/inventory/views/InventoryStockCoverage.tsx'
-window.fetch=async()=>Response.json(${JSON.stringify(fixture)})
+window.fetch=async url=>{const params=new URL(String(url),location.origin).searchParams;window.lastCoverageDays=params.get('days');return Response.json({...${JSON.stringify(fixture)},days:Number(window.lastCoverageDays)})}
 createRoot(document.getElementById('mount')).render(React.createElement(InventoryStockCoverage,{active:true}))
 `
 const bundle=await build({stdin:{contents:entry,loader:'jsx',resolveDir:process.cwd(),sourcefile:'coverage-test.jsx'},bundle:true,write:false,outdir:dir,format:'iife',platform:'browser',target:'chrome120',jsx:'automatic',logLevel:'error'})
@@ -26,6 +26,11 @@ const check=(x,m)=>{if(!x)throw Error(m)}
 const click=async el=>{check(el,'Missing click target');el.click();await sleep(100)}
 ;(async()=>{try{
  await sleep(400)
+ const period=document.querySelector('.coverage-period-control');check(period.textContent.includes('История для прогноза')&&period.textContent.includes('3 месяца'),'Clear history period labels')
+ await click(period.querySelector('button:nth-child(2)'))
+ check(window.lastCoverageDays==='60'&&document.querySelector('.coverage-date').textContent.includes('60 дней'),'Month label preserves exact 60-day API window')
+ await click(period.querySelector('button:first-child'))
+ check(window.lastCoverageDays==='30','Default period restored')
  const model=()=>document.querySelectorAll('.coverage-model')
  const cards=()=>document.querySelectorAll('.coverage-variant')
  check(model().length===2&&model()[0].textContent.includes('ШАПАН'),'Default shows all models with shortages first')
