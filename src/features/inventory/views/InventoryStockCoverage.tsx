@@ -1,73 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import './inventory-stock-coverage.css'
 
-type Row = {
-  variantId:number; productId:number|null; product:string; category:string|null; gender:string|null; color:string|null; material:string|null; length:string|null; size:string|null;
-  active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number;
-  free:number|null; rate:number|null; daysLeft:number|null; risk:string
-}
-type Coverage = {
-  ok:boolean; message?:string; source:string; days:number; start:string; end:string; reserveModel:boolean;
-  gaps:{unjournaledLines:number;unidentifiedDispatches:number;unidentifiedStock:number}|null; rows:Row[]
-}
-type Filter='all'|'attention'|'zero'|'check'|'ok'|'unknown'|'archived'
-const labels:Record<string,string>={empty:'Нет свободных',low:'Риск дефицита',ok:'Есть запас',check:'Нужно сверить',archived:'Архивный вариант','no-evidence':'Нет выдач в журнале','no-stock':'Нет свободных, спрос неизвестен','not-stocked':'Не числится на точке'}
-const priority:Record<string,number>={empty:0,low:1,check:2,ok:3,'no-evidence':4,'no-stock':5,'not-stocked':6,archived:7}
-const fmt=(n:number|null,digits=0)=>n===null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:digits})
-const isRisk=(r:Row)=>r.risk==='empty'||r.risk==='low'
-const isZero=(r:Row)=>r.free!==null&&r.free<=0
-const isUnknown=(r:Row)=>['no-evidence','no-stock','not-stocked'].includes(r.risk)
-const modelKey=(r:Row)=>r.productId===null?'unknown:'+r.variantId:'product:'+r.productId
-const matchesFilter=(r:Row,f:Filter)=>f==='all'||(f==='attention'?isRisk(r):f==='zero'?isZero(r):f==='unknown'?isUnknown(r):r.risk===f)
-const compareRows=(a:Row,b:Row)=>(priority[a.risk]??9)-(priority[b.risk]??9)||(a.daysLeft??Infinity)-(b.daysLeft??Infinity)||b.issued-a.issued||a.variantId-b.variantId
-function groupModels(rows:Row[]) {
-  const groups=new Map<string,{key:string;name:string;rows:Row[]}>()
-  for(const row of rows){
-    const key=modelKey(row)
-    let group=groups.get(key)
-    if(!group){group={key,name:row.product,rows:[]};groups.set(key,group)}
-    group.rows.push(row)
-  }
-  return [...groups.values()].map(g=>({...g,rows:g.rows.sort(compareRows)}))
-    .sort((a,b)=>(priority[a.rows[0].risk]??9)-(priority[b.rows[0].risk]??9)||b.rows.filter(isRisk).length-a.rows.filter(isRisk).length||a.name.localeCompare(b.name,'ru'))
-}
-function totalsFor(rows:Row[]){
-  const recorded=rows.filter(r=>r.free!==null)
-  const free=recorded.length?recorded.reduce((n,r)=>n+r.free!,0):null
-  const issued=rows.reduce((n,r)=>n+r.issued,0)
-  const knownDays=rows.flatMap(r=>r.daysLeft===null||!r.active?[]:[r.daysLeft])
-  const coverage=knownDays.length?Math.min(...knownDays):null
-  return {free,issued,coverage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
-}
+import { groupModels, totalsFor, fmt, isRisk, isZero, variantGroups, groupColors, sizeTitle, variantState, tone, metricLabels, metricShort, metricOrder, metricText, coverageFilters, selectCoverageRows } from './stockCoverageReportData'
+import type { Row, Coverage, Filter, FocusMetric } from './stockCoverageReportData'
+
 function Metric({label,value,muted=false}:{label:string;value:string;muted?:boolean}){
   return <span className={'coverage-metric'+(muted?' is-muted':'')}><small>{label}</small><b>{value}</b></span>
-}
-const sizeOrder=(a:string,b:string)=>a.localeCompare(b,'ru',{numeric:true,sensitivity:'base'})
-const categoryLabel=(v:string|null)=>v==='adult'?'Взрослые':v==='child'?'Детские':v||'Категория не указана'
-function variantGroups(rows:Row[]){
-  const groups=new Map<string,{key:string;title:string;rows:Row[]}>()
-  for(const r of rows){
-    const key=JSON.stringify([r.category,r.gender,r.material,r.length])
-    let g=groups.get(key)
-    if(!g){g={key,title:[categoryLabel(r.category),r.gender||'Пол не указан',r.material||'Материал не указан',r.length||'Длина не указана'].join(' · '),rows:[]};groups.set(key,g)}
-    g.rows.push(r)
-  }
-  return [...groups.values()].sort((a,b)=>compareRows(a.rows[0],b.rows[0])||a.title.localeCompare(b.title,'ru'))
-}
-type FocusMetric='free'|'issued'|'daysLeft'
-const metricLabels:Record<FocusMetric,string>={free:'Свободно',issued:'Выдано',daysLeft:'Дней запаса'}
-const metricShort:Record<FocusMetric,string>={free:'Св.',issued:'Выд.',daysLeft:'Дн.'}
-const metricOrder:FocusMetric[]=['free','issued','daysLeft']
-const metricText=(r:Row,m:FocusMetric)=>fmt(r[m],m==='daysLeft'?1:0)
-const colorTitle=(r:Row)=>r.color||'Без цвета'
-const sizeTitle=(r:Row)=>r.size||'Без размера'
-const variantState=(r:Row)=>r.free!==null&&r.free<0?'Резерв больше остатка':labels[r.risk]||r.risk
-const tone=(r:Row)=>r.free!==null&&r.free<0?'negative':r.risk
-function groupColors(rows:Row[]){
-  const groups=new Map<string|null,Row[]>()
-  for(const row of rows){const items=groups.get(row.color)||[];items.push(row);groups.set(row.color,items)}
-  return [...groups.values()].map(items=>({key:JSON.stringify(items[0].color),name:colorTitle(items[0]),rows:items.sort((a,b)=>sizeOrder(sizeTitle(a),sizeTitle(b))||compareRows(a,b))}))
-    .sort((a,b)=>compareRows([...a.rows].sort(compareRows)[0],[...b.rows].sort(compareRows)[0])||a.name.localeCompare(b.name,'ru'))
 }
 function CompactVariants({rows,days}:{rows:Row[];days:number}){
   const groups=useMemo(()=>variantGroups(rows),[rows])
@@ -147,19 +85,10 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
   const allModels=useMemo(()=>groupModels(rows),[rows])
   const modelTotals=useMemo(()=>new Map(allModels.map(g=>[g.key,g.rows.length])),[allModels])
   const totals=useMemo(()=>({attention:rows.filter(isRisk).length,zero:rows.filter(isZero).length,check:rows.filter(r=>r.risk==='check').length}),[rows])
-  const shown=useMemo(()=>{
-    const tokens=query.trim().toLocaleLowerCase('ru').split(/\s+/).filter(Boolean)
-    return groupModels(rows.filter(r=>{
-      const hay=[r.product,r.color,r.size,r.gender,r.material,r.length].join(' ').toLocaleLowerCase('ru')
-      return matchesFilter(r,filter)&&tokens.every(t=>hay.includes(t))
-    }))
-  },[rows,query,filter])
+  const shown=useMemo(()=>groupModels(selectCoverageRows(rows,filter,query)),[rows,query,filter])
   const gaps=data?.gaps
   const hasGaps=!!gaps&&(gaps.unjournaledLines>0||gaps.unidentifiedDispatches>0||gaps.unidentifiedStock>0)
-  const filters:{key:Filter;title:string}[]=[
-    {key:'all',title:'Все товары'}, {key:'attention',title:'Риск дефицита'}, {key:'zero',title:'Без свободного остатка'},
-    {key:'check',title:'Нужно сверить'}, {key:'ok',title:'Есть запас'}, {key:'unknown',title:'Нет данных о спросе'}, {key:'archived',title:'Архив'},
-  ]
+  const filters=coverageFilters
   function chooseFilter(next:Filter){setFilter(next);setLimit(20);setExpanded(null)}
   return <section className="demand-page stock-coverage" aria-label="Запасы и дефицит">
     <header className="demand-top"><div><h2>Запасы и дефицит</h2><p>Остатки, выдачи и запас по каждой модели.</p></div><button type="button" className="demand-refresh" disabled={loading} onClick={()=>setRefresh(x=>x+1)}>Обновить</button></header>
