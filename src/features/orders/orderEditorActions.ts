@@ -70,6 +70,11 @@ export function createOrderEditorActions({
           nextItem.priceNeedsConfirmation = Boolean(value)
           return nextItem
         }
+        if (['productName', 'audienceType', 'gender', 'color', 'material', 'length', 'size'].includes(String(field)) && String(item[field] ?? '') !== String(nextItem[field] ?? '')) {
+          nextItem.catalogVariantId = undefined
+          nextItem.manualCatalogEntry = true
+          if (field === 'productName') Object.assign(nextItem, {gender:'',color:'',material:'',length:'',size:''})
+        }
         if (['productName', 'audienceType', 'gender', 'color', 'material', 'length', 'size', 'sourceType'].includes(String(field))) {
           nextItem.stockObservationEnabled = false
           nextItem.observedPhysicalQuantity = null
@@ -238,7 +243,7 @@ export function createOrderEditorActions({
     if (!current) return current
     const nextItem = selectedOrder?.pricing_mode === 'itemized_v1'
       ? { ...createEmptyEditorItem(), unitPrice: undefined, catalogPriceSnapshot: null, priceOrigin: 'missing' as const, priceNeedsConfirmation: false }
-      : createEmptyEditorItem()
+      : { ...createEmptyEditorItem(), manualCatalogEntry: true, material: '', length: '' }
     return { ...current, items: [...current.items, nextItem] }
   })
 }

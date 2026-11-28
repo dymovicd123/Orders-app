@@ -429,7 +429,7 @@ const sectorStyle = (sector: typeof activeSector) => ({ display: activeSector ==
       items: current.items.map((item, itemIndex) => {
         if (itemIndex !== index) return item
         const pickedItem = buildOrderItemFromCatalogPick(item, productName)
-        if (selectedOrder?.pricing_mode !== 'itemized_v1') return pickedItem
+        if (selectedOrder?.pricing_mode !== 'itemized_v1') return { ...pickedItem, catalogVariantId: undefined, manualCatalogEntry: true, gender: '', color: '', material: '', length: '', size: '' }
         const pricing = resolveCatalogOrderSalePrice(catalogData, pickedItem)
         const keepManualPrice = item.priceOrigin === 'manual' && item.unitPrice !== undefined && item.unitPrice !== null
         return {
@@ -463,7 +463,10 @@ const sectorStyle = (sector: typeof activeSector) => ({ display: activeSector ==
     setExchangeDraft((current) => {
       const patchedItem: EditorItem = {
         ...current.newItem,
+        ...(patch.productName !== undefined && patch.productName !== current.newItem.productName ? {gender:'',color:'',material:'',length:'',size:''} : {}),
         ...patch,
+        manualCatalogEntry: true,
+        catalogVariantId: undefined,
         stockObservationEnabled: false,
         observedPhysicalQuantity: null,
       }
@@ -480,6 +483,8 @@ const sectorStyle = (sector: typeof activeSector) => ({ display: activeSector ==
     setExchangeDraft((current) => {
       const pickedItem: EditorItem = {
         ...buildOrderItemFromCatalogPick(current.newItem, productName),
+        manualCatalogEntry: true, catalogVariantId: undefined,
+        gender: '', color: '', material: '', length: '', size: '',
         stockObservationEnabled: false,
         observedPhysicalQuantity: null,
       }

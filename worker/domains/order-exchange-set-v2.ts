@@ -12,6 +12,7 @@ import type { InventoryLifecycleEventRow } from './lifecycle.ts'
 import { applyCanonicalInventoryLifecycleEvent, canAutoApplyFreshWorkshopInbound, cancelInventoryLifecycleEvent, getOrderItemForReturnOrExchange, insertInventoryLifecycleEvent, inventoryLifecyclePendingReason, resolveInventoryLifecycleCandidate } from './lifecycle.ts'
 import { buildPaymentAndMoneyEventStatements, readOrderFinancialLedger, refundMoneyEventStatement, refundReversalMoneyEventStatement, removeSinglePaymentWithMoneyEvent, syncOrderFinancialLedger } from './money.ts'
 import { assertOrderItemInputs, normalizeOrderItems } from './order-core.ts'
+import { hydratePickedOrderItems } from './order-source-picker.ts'
 import { buildItemizedOrderWritePlan } from './order-pricing.ts'
 import { fulfillOrderReservationsV2, releaseOrderReservationV2, resolveCatalogProductAndVariantV2 } from './order-reservations.ts'
 import { getOrder, insertOrderContent } from './orders-write.ts'
@@ -425,7 +426,7 @@ export async function createExchangeSetV2(db: D1Database, input: ExchangeSetInpu
         })
       }
 
-      const normalizedNew = normalizeOrderItems(rawNewItems, normalizeSourceType((existing as any).source_type))
+      const normalizedNew = await hydratePickedOrderItems(db, normalizeOrderItems(rawNewItems, normalizeSourceType((existing as any).source_type)))
       if (normalizedNew.length !== rawNewItems.length) {
         throw new CriticalOperationConflictError('Заполните все новые товары обмена.')
       }
@@ -477,7 +478,9 @@ export async function createExchangeSetV2(db: D1Database, input: ExchangeSetInpu
         if (shipmentState !== 'sent' && shipmentState !== 'pending') {
           throw new CriticalOperationConflictError(`Новая позиция ${index + 1}: укажите, отправлен ли товар клиенту.`)
         }
-        const resolved = await resolveCatalogProductAndVariantV2(db, effectiveItem, { createMissing: false })
+        const resolved = effectiveItem.catalogVariantId > 0 && !effectiveItem.manualCatalogEntry
+          ? {productId:effectiveItem.catalogProductId,variantId:effectiveItem.catalogVariantId}
+          : await resolveCatalogProductAndVariantV2(db, effectiveItem, { createMissing: false })
         const variantId = toInt(resolved.variantId, 0) || null
         const productId = toInt(resolved.productId, 0) || null
         const inventorySource: SourceType = effectiveItem.sourceType === 'boutique' ? 'boutique' : 'warehouse'

@@ -232,8 +232,8 @@ export function createOrderEditPersistenceActions({
             audienceType: item.audienceType || 'ВЗРОСЛЫЙ',
             gender: item.gender || null,
             color: item.color || null,
-            material: item.material || 'СТАНДАРТ',
-            length: item.length || 'СТАНДАРТ',
+            material: item.manualCatalogEntry ? item.material : item.material || 'СТАНДАРТ',
+            length: item.manualCatalogEntry ? item.length : item.length || 'СТАНДАРТ',
             size: item.size || null,
             quantity: Number(item.quantity || 0),
             unitPrice: item.unitPrice,
@@ -289,6 +289,7 @@ export function createOrderEditPersistenceActions({
         orderStatus: nextDraft.orderStatus,
         comment: nextDraft.comment,
         items: nextDraft.items.map((item) => ({
+          manualCatalogEntry: Boolean(item.manualCatalogEntry),
           productName: item.productName,
           audienceType: item.audienceType || 'ВЗРОСЛЫЙ',
           gender: item.gender,

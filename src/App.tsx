@@ -3411,7 +3411,7 @@ function removeDebtPayment(index: number) {
   ) {
     const audienceType = normalizeAudienceTypeValue(item.audienceType)
     const rawOptions = audienceType === 'ДЕТСКИЙ' ? suggestionValues.childAges : suggestionValues.sizes
-    const normalizedOptions = (audienceType === 'ДЕТСКИЙ' ? rawOptions : rawOptions.filter(isLikelyAdultSizeValue))
+    const normalizedOptions = [...new Set(['БЕЗ РАЗМЕРА',...(audienceType === 'ДЕТСКИЙ' ? rawOptions : rawOptions.filter(isLikelyAdultSizeValue))])]
     const currentSize = String(item.size || '').trim()
     const options = currentSize && !normalizedOptions.some((option) => normalizeSuggestion(option) === normalizeSuggestion(currentSize))
       ? [currentSize, ...normalizedOptions]

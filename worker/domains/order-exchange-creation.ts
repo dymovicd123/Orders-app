@@ -9,6 +9,7 @@ import { advanceCriticalOperation, beginCriticalOperation, completeCriticalOpera
 import { applyCanonicalInventoryLifecycleEvent, canAutoApplyFreshWorkshopInbound, getOrderItemForReturnOrExchange, insertInventoryLifecycleEvent, inventoryLifecyclePendingReason, resolveInventoryLifecycleCandidate } from './lifecycle.ts'
 import { buildPaymentAndMoneyEventStatements, readOrderFinancialLedger, refundMoneyEventStatement, syncOrderFinancialLedger } from './money.ts'
 import { assertOrderItemInputs, normalizeOrderItems } from './order-core.ts'
+import { hydratePickedOrderItems } from './order-source-picker.ts'
 import { buildItemizedOrderWritePlan, type ItemizedOrderWritePlan } from './order-pricing.ts'
 import { fulfillOrderReservationsV2, releaseOrderReservationV2, resolveCatalogProductAndVariantV2 } from './order-reservations.ts'
 import { getOrder, insertOrderContent } from './orders-write.ts'
@@ -180,6 +181,7 @@ export async function createExchange(
   const shipmentState = cleanText((input.newItem as any)?.shipmentState);
   const newItems = normalizeOrderItems(input.newItem ? [input.newItem] : [], normalizeSourceType((existing as any).source_type));
   if (!newItems.length) throw new Error('Новая позиция обмена не заполнена.');
+  if (!toInt(criticalOperation.row.target_id, 0)) await hydratePickedOrderItems(db, newItems);
 
   let itemizedExchangeWritePlan: ItemizedOrderWritePlan | null = null;
   let itemizedExchangePricingPlan = operationContext.itemizedExchangePricingPlan as {
@@ -339,7 +341,9 @@ export async function createExchange(
   // This prevents a normal "not enough on the shelf" case from leaving a half-created exchange.
   let preResolvedNewCatalog: { productId: number | null; variantId: number | null } | null = null;
   if (!toInt(criticalOperation.row.target_id, 0) && humanInventoryModelEnabled && !newItem.isWorkshop) {
-    const resolved = await resolveCatalogProductAndVariantV2(db, newItem, { createMissing: false });
+    const resolved = newItem.catalogVariantId > 0 && !newItem.manualCatalogEntry
+      ? {productId:newItem.catalogProductId,variantId:newItem.catalogVariantId}
+      : await resolveCatalogProductAndVariantV2(db, newItem, { createMissing: false });
     preResolvedNewCatalog = { productId: resolved.productId, variantId: resolved.variantId };
     if (resolved.variantId) {
       const stock = await db.prepare(
