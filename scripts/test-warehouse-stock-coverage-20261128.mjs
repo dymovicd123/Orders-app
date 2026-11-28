@@ -13,8 +13,8 @@ CREATE TABLE order_dispatch_items (dispatch_id INTEGER, order_item_id INTEGER, v
 CREATE TABLE orders (id INTEGER, order_status TEXT, shipping_status TEXT, shipping_date TEXT);
 CREATE TABLE order_items (id INTEGER,order_id INTEGER,is_workshop INTEGER,source_type TEXT,quantity INTEGER,stock_writeoff_status TEXT);
 INSERT INTO catalog_products VALUES(1,'Model',1);
-INSERT INTO catalog_variants VALUES(1,1,'ЖЕН','Red','Cotton','Standard','44',1),(2,1,'ЖЕН','Red','Cotton','Standard','46',1),(3,1,'ЖЕН','Blue','Cotton','Standard','44',1),(4,1,'ЖЕН','Blue','Cotton','Standard','46',1),(5,1,'ЖЕН','Green','Cotton','Standard','44',1),(6,1,'ЖЕН','Green','Cotton','Standard','46',0);
-INSERT INTO inventory_stock VALUES(1,'warehouse',5,3),(1,'boutique',50,0),(2,'warehouse',6,1),(3,'warehouse',7,0),(5,'warehouse',0,0),(6,'warehouse',8,0),(NULL,'warehouse',1,0);
+INSERT INTO catalog_variants VALUES(1,1,'ЖЕН','Red','Cotton','Standard','44',1),(2,1,'ЖЕН','Red','Cotton','Standard','46',1),(3,1,'ЖЕН','Blue','Cotton','Standard','44',1),(4,1,'ЖЕН','Blue','Cotton','Standard','46',1),(5,1,'ЖЕН','Green','Cotton','Standard','44',1),(6,1,'ЖЕН','Green','Cotton','Standard','46',0),(7,1,'ЖЕН','Black','Cotton','Standard','44',1),(8,1,'ЖЕН','Black','Cotton','Standard','46',1);
+INSERT INTO inventory_stock VALUES(1,'warehouse',5,3),(1,'boutique',50,0),(2,'warehouse',6,1),(3,'warehouse',7,0),(5,'warehouse',0,0),(6,'warehouse',8,0),(7,'warehouse',0,0),(NULL,'warehouse',1,0);
 INSERT INTO inventory_reservations VALUES(1,'warehouse',3,'active'),(2,'warehouse',2,'active'),(1,'warehouse',12,'fulfilled');
 INSERT INTO order_dispatches VALUES(1,'2026-11-02','sent'),(2,'2026-11-20','partially_cancelled'),(3,'2026-11-25','cancelled'),(4,'2026-11-28','sent'),(5,'2026-10-01','sent');
 INSERT INTO order_dispatch_items VALUES(1,1,1,'warehouse',8,0),(2,2,1,'warehouse',4,2),(3,3,1,'warehouse',5,5),(4,4,1,'warehouse',10,0),(5,5,1,'warehouse',10,0),(1,6,1,'boutique',15,0),(1,7,1,'workshop',99,0),(1,8,2,'warehouse',3,0),(1,9,4,'warehouse',4,0),(1,10,5,'warehouse',2,0),(1,11,6,'warehouse',1,0),(1,12,NULL,'warehouse',1,0);
@@ -30,9 +30,12 @@ assert.equal(get(3).risk,'no-evidence');assert.equal(get(3).daysLeft,null)
 assert.equal(get(4).physical,null);assert.equal(get(4).risk,'check')
 assert.equal(get(5).physical,0);assert.equal(get(5).risk,'empty')
 assert.equal(get(6).risk,'archived')
+assert.equal(get(7).risk,'no-stock');assert.equal(get(7).free,0);assert.equal(get(7).daysLeft,null)
+assert.equal(get(8).risk,'not-stocked');assert.equal(get(8).physical,null);assert.equal(get(8).free,null)
 assert.equal(coverageMetrics(rows[0],30,false).daysLeft,null)
 const boutique=db.prepare(stockCoverageSql).all({...binds,'?1':'boutique'})
-assert.equal(boutique.length,1);assert.equal(boutique[0].issued,15);assert.equal(boutique[0].physical,50)
+assert.equal(boutique.length,7);assert.equal(boutique.find(r=>r.variantId===1).issued,15);assert.equal(boutique.find(r=>r.variantId===1).physical,50)
+assert.equal(coverageMetrics(boutique.find(r=>r.variantId===7),30,true).risk,'not-stocked')
 const gaps=db.prepare(stockCoverageGapsSql).get(binds)
 assert.equal(gaps.unjournaledLines,1);assert.equal(gaps.unidentifiedDispatches,1);assert.equal(gaps.unidentifiedStock,1)
 assert.deepEqual(coverageWindow(new Date('2026-11-27T20:01:00Z'),30),{start:'2026-10-29',end:'2026-11-27'})
