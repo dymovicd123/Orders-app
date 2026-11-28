@@ -1,0 +1,115 @@
+name: Main exact single dispatch correction 20261128
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-single-dispatch-correction-20261128.yml']
+permissions:
+  contents: read
+concurrency:
+  group: main-single-dispatch-correction-20261128
+  cancel-in-progress: false
+jobs:
+  correction:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-single-dispatch-correction-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Execute existing domain correction for exactly one verified dispatch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_BASE_REF" = main
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {createHash} from 'node:crypto'
+          import {cancelExactOrderDispatchItem} from './worker/domains/order-dispatch-cancel.ts'
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query'
+          const hash=x=>createHash('sha256').update(String(x)).digest('hex')
+          async function query(body){
+            const response=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)})
+            const result=await response.json()
+            if(!response.ok||!result.success||!Array.isArray(result.result)||result.result.some(r=>!r.success))
+              throw Error('D1 request failed: '+response.status+' '+(result.errors||[]).map(e=>e.message).join('; ').slice(0,350))
+            return result.result
+          }
+          let permittedBatch=false,batches=0
+          class Statement{
+            constructor(sql,params=[]){this.sql=sql;this.params=params}
+            bind(...params){return new Statement(this.sql,params)}
+            payload(){return {sql:this.sql,params:this.params.map(v=>v===null?null:String(v))}}
+            async all(){assert.match(this.sql.trim(),/^(SELECT|WITH)\b/i);return (await query(this.payload()))[0]}
+            async first(column){const r=(await this.all()).results[0]??null;return column&&r?r[column]:r}
+            async run(){throw Error('Unexpected non-batch write')}
+          }
+          const db={prepare:sql=>new Statement(sql),batch:async statements=>{
+            assert(permittedBatch&&batches++===0)
+            assert(statements.length>=5&&statements.length<=12)
+            return query({batch:statements.map(s=>s.payload())})
+          }}
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const one=async(sql,...p)=>{const x=await all(sql,...p);assert.equal(x.length,1);return x[0]}
+          const requestId='ops-main-single-dispatch-correction-20261128-a'
+          const candidates=await all("SELECT id,external_id,order_status,shipping_status,total_amount,received_amount,return_amount,debt_amount FROM orders WHERE external_id LIKE 'ORD-20261128%'")
+          const matches=candidates.filter(o=>hash(o.external_id)==='1fcf0486fd60732ad44c590dfee420a5c39da2c1217715d7251b5fbffdecd5d5')
+          assert.equal(matches.length,1,'Exact order not found')
+          const order=matches[0],id=order.id
+          assert.equal(order.order_status,'active')
+          const items=await all('SELECT id,product_name_snapshot,quantity,source_type,stock_writeoff_status FROM order_items WHERE order_id=? AND quantity>0 ORDER BY id',id)
+          assert.equal(items.length,2)
+          const target=items.filter(i=>String(i.product_name_snapshot).toUpperCase().includes('ЖИЛЕТ')&&String(i.product_name_snapshot).toUpperCase().includes('СӘУЛЕТ'))
+          assert.equal(target.length,1,'Exact vest not found')
+          assert.equal(target[0].quantity,1)
+          assert.equal(target[0].source_type,'boutique')
+          const itemId=target[0].id
+          const dispatches=()=>all('SELECT di.id,di.order_item_id,di.quantity,di.cancelled_quantity,di.source_type,di.variant_id,di.reservation_id,di.movement_id FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id WHERE d.order_id=? ORDER BY di.id',id)
+          const before=await dispatches()
+          const active=before.filter(x=>x.quantity>x.cancelled_quantity)
+          const prior=await all('SELECT dispatch_item_id FROM order_dispatch_corrections WHERE request_id=?',requestId)
+          if(prior.length){
+            assert.equal(prior.length,1)
+            assert(before.some(x=>x.id===prior[0].dispatch_item_id&&x.order_item_id===itemId&&x.cancelled_quantity===x.quantity))
+            console.log('EXACT_CORRECTION_ALREADY_VERIFIED');process.exit(0)
+          }
+          assert.equal(order.shipping_status,'not_sent')
+          assert.equal(active.length,1)
+          const line=active[0]
+          assert.equal(line.order_item_id,itemId)
+          assert.equal(line.quantity,1)
+          assert.equal(line.cancelled_quantity,0)
+          assert.equal(line.source_type,'boutique')
+          assert.equal(order.total_amount,20000)
+          assert.equal(order.received_amount,20000)
+          assert.equal(order.return_amount,0)
+          assert.equal(order.debt_amount,0)
+          const money=()=>one('SELECT total_amount,received_amount,return_amount,debt_amount FROM orders WHERE id=?',id)
+          const cashBefore=await money()
+          const otherBefore=items.find(i=>i.id!==itemId)
+          permittedBatch=true
+          const result=await cancelExactOrderDispatchItem(db,id,{dispatchItemId:line.id,requestId,actor:'Admin maintenance',reason:'Ошибочная отправка позиции, отмена для редактирования состава заказа'})
+          permittedBatch=false
+          assert(result.ok)
+          assert.equal(batches,1)
+          const after=await dispatches()
+          assert.deepEqual(after.filter(x=>x.id!==line.id),before.filter(x=>x.id!==line.id))
+          assert.equal(after.find(x=>x.id===line.id).cancelled_quantity,1)
+          assert.deepEqual(await money(),cashBefore)
+          const current=await one('SELECT id,product_name_snapshot,quantity,source_type,stock_writeoff_status FROM order_items WHERE id=?',otherBefore.id)
+          assert.deepEqual(current,otherBefore)
+          const correction=await one('SELECT dispatch_item_id,quantity,stock_restored FROM order_dispatch_corrections WHERE request_id=?',requestId)
+          assert.equal(correction.dispatch_item_id,line.id)
+          assert.equal(correction.quantity,1)
+          console.log('EXACT_MAIN_CORRECTION_VERIFIED '+JSON.stringify({cancelledQuantity:result.cancelledQuantity,physicalRestoredQuantity:result.physicalRestoredQuantity,needsStockCheck:result.needsStockCheck,statusOnly:result.statusOnly,otherItemUnchanged:true,moneyUnchanged:true}))
+          JS
