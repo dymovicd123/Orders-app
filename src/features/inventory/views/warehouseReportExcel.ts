@@ -113,7 +113,7 @@ function workbookXml(sheets:Sheet[]){
   const cols=sheets.map((s,i)=>'<sheet name="'+xml(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')
   return head+'<workbook xmlns="'+ns+'" xmlns:r="'+relNs+'"><sheets>'+cols+'</sheets></workbook>'
 }
-function stylesXml(){
+function stylesXml(coverage=false){
   const fonts=[
     '<font><sz val="11"/><name val="Aptos"/></font>',
     '<font><b/><sz val="17"/><color rgb="FF183B54"/><name val="Aptos"/></font>',
@@ -128,7 +128,7 @@ function stylesXml(){
     '<font><b/><sz val="11"/><color rgb="FFAC382B"/><name val="Aptos"/></font>',
     '<font><b/><sz val="11"/><color rgb="FF90601A"/><name val="Aptos"/></font>',
     '<font><b/><sz val="11"/><color rgb="FF705092"/><name val="Aptos"/></font>',
-  ].join('')
+  ].slice(0,coverage?13:10).join('')
   const fills=[
     '<fill><patternFill patternType="none"/></fill>',
     '<fill><patternFill patternType="gray125"/></fill>',
@@ -141,7 +141,7 @@ function stylesXml(){
     '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF0EC"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF5E2"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFF5EFFB"/></patternFill></fill>',
-  ].join('')
+  ].slice(0,coverage?11:8).join('')
   // Keep old style indices stable for existing full-detail sheets.
   // Cells use actual numbers (never strings) with a custom currency/count display format.
   const xfs=[
@@ -149,16 +149,16 @@ function stylesXml(){
     [0,0,164], [4,3,164], [7,6,0], [5,3,0],
     [6,3,166], [6,4,164], [2,0,0], [8,0,166],
     [9,0,0], [0,5,0], [0,5,3], [0,5,164], [8,0,165],
-    [0,0,167], [10,8,0], [11,9,0], [12,10,0], [4,3,0], [0,5,167],
-  ]
+    [0,0,167], [10,8,0], [11,9,0], [12,10,0], [4,3,0], [0,5,167], [6,4,0],
+  ].slice(0,coverage?25:18)
   const formats=[
     '<numFmt numFmtId="164" formatCode="'+xml('#,##0 "₸";[Red](#,##0 "₸");0 "₸"')+'"/>',
     '<numFmt numFmtId="165" formatCode="'+xml('0.0" %"')+'"/>',
     '<numFmt numFmtId="166" formatCode="'+xml('#,##0" шт."')+'"/>',
     '<numFmt numFmtId="167" formatCode="'+xml('0.00')+'"/>',
-  ].join('')
-  return head+'<styleSheet xmlns="'+ns+'"><numFmts count="4">'+formats+'</numFmts>'+
-    '<fonts count="13">'+fonts+'</fonts><fills count="11">'+fills+'</fills>'+
+  ].slice(0,coverage?4:3).join('')
+  return head+'<styleSheet xmlns="'+ns+'"><numFmts count="'+(coverage?4:3)+'">'+formats+'</numFmts>'+
+    '<fonts count="'+(coverage?13:10)+'">'+fonts+'</fonts><fills count="'+(coverage?11:8)+'">'+fills+'</fills>'+
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'+
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'+
     '<cellXfs count="'+xfs.length+'">'+xfs.map(([font,fill,format])=>
@@ -204,7 +204,7 @@ function sheetXml(sheet:Sheet){
     '<pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>'+
     '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>'
 }
-function packageSheets(sheets:Sheet[]):Uint8Array{
+function packageSheets(sheets:Sheet[],coverage=false):Uint8Array{
   if(sheets.length<1||sheets.length>25)throw Error('Неверное количество листов')
   const names=new Set<string>()
   for(const s of sheets){
@@ -224,7 +224,7 @@ function packageSheets(sheets:Sheet[]):Uint8Array{
   files['xl/_rels/workbook.xml.rels']=strToU8(head+'<Relationships xmlns="'+pkgNs+'">'+
     sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+relNs+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')+
     '<Relationship Id="rId'+(sheets.length+1)+'" Type="'+relNs+'/styles" Target="styles.xml"/></Relationships>')
-  files['xl/styles.xml']=strToU8(stylesXml())
+  files['xl/styles.xml']=strToU8(stylesXml(coverage))
   sheets.forEach((sheet,i)=>{files['xl/worksheets/sheet'+(i+1)+'.xml']=strToU8(sheetXml(sheet))})
   return zipSync(files,{level:6})
 }
@@ -493,11 +493,11 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  full('ЗАПАСЫ И ДЕФИЦИТ',1);full(sub,2);add([])
  add([T('Моделей',8),T(''),T('Вариантов',8),T(''),T('С риском',8),T(''),T('Без свободных',8)])
  overview.merges!.push('A4:B4','C4:D4','E4:F4','G4:H4')
- add([N(models.length,9),T(''),N(rows.length,9),T(''),N(totals.risk,9),T(''),N(totals.zero,9)])
+ add([N(models.length,24),T(''),N(rows.length,24),T(''),N(totals.risk,24),T(''),N(totals.zero,24)])
  overview.merges!.push('A5:B6','C5:D6','E5:F6','G5:H6');add([])
  add([T('Свободно учтено',8),T(''),T('Выдано за период',8),T(''),T('Нужно сверить',8),T(''),T('Всего вариантов на точке',8)])
  overview.merges!.push('A7:B7','C7:D7','E7:F7','G7:H7')
- add([totals.free===null?T('—',9):N(totals.free,9),T(''),N(totals.issued,9),T(''),N(totals.checks,9),T(''),N(d.allCount,9)])
+ add([totals.free===null?T('—',9):N(totals.free,9),T(''),N(totals.issued,9),T(''),N(totals.checks,24),T(''),N(d.allCount,24)])
  overview.merges!.push('A8:B9','C8:D9','E8:F9','G8:H9');add([])
  full('СОСТОЯНИЕ ЗАПАСОВ',7)
  for(const [label,n] of [
@@ -540,5 +540,5 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  reportSheet('Цвета','ЦВЕТА ВНУТРИ ИСПОЛНЕНИЙ',sub,['Модель','Исполнение','Цвет',...coverageHeaders],colorRecords,[35,48,24,...coverageWidths]),
  reportSheet('Требуют внимания','РИСК ДЕФИЦИТА И СВЕРКА',sub,detailHeaders,riskRecords,detailWidths),
  reportSheet('Все варианты','ВСЕ ВАРИАНТЫ ВЫБОРКИ',sub,detailHeaders,variantRecords,detailWidths)
- ])
+ ],true)
 }
