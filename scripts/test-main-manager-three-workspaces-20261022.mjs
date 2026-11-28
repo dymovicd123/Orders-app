@@ -12,7 +12,7 @@ assert.equal(workspaceModules.filter(item => canSeeWorkspaceMenuItem('admin', it
 for (const sector of ['orders', 'workshop', 'inventory', 'reports', 'finance', 'leads', 'plan']) {
   assert(canOpenWorkspaceSector('manager', sector), 'Manager lost an operational workspace: '+sector)
 }
-for (const sector of ['overview', 'clients', 'references', 'team', 'kaspi']) {
+for (const sector of ['overview', 'clients', 'references', 'team', 'kaspi', 'target']) {
   assert(!canOpenWorkspaceSector('manager', sector), 'Forbidden workspace reachable: '+sector)
   assert(canOpenWorkspaceSector('admin', sector), 'Administrator lost workspace: '+sector)
 }
@@ -31,7 +31,9 @@ const orderCreation = readFileSync('src/features/orders/orderCreationActions.ts'
 const gate = app.slice(app.indexOf('const syncSectorFromHash = () => {'), app.indexOf('window.addEventListener(\'hashchange\', syncSectorFromHash)'))
 assert(gate.includes('!canOpenWorkspaceSector(authUser.role, nextSector)'), 'Deep links are not checked against authenticated role')
 assert(gate.includes('window.history.replaceState(') && gate.includes('#orders'), 'Forbidden hash must be replaced with orders, without a back-loop')
-assert(app.includes('[authUser?.id, authUser?.role, authUser?.mustChangePassword]'), 'Role changes must recheck navigation')
+assert(app.includes('[authUser?.id, authUser?.role, authUser?.mustChangePassword,isTargetOnly]'), 'Role and restricted employee changes must recheck navigation')
+assert(gate.includes('if(isTargetOnly)')&&gate.includes("setActiveSector('target')"), 'Restricted target employee must land only in target')
+assert(app.includes('if(isTargetOnly)return <main'), 'Restricted employee must not render operational workspace')
 assert(app.includes('workspaceModules.filter((module) => canSeeWorkspaceMenuItem(accessRole, module.id))'), 'Sidebar must use shared role policy')
 assert(app.includes('if (!canOpenWorkspaceSector(accessRole, activeSector))'), 'Forbidden content must not be shown before redirect')
 assert(gate.includes("if (authUser.role === 'admin')"), 'Warehouse admin links must honor session role')
