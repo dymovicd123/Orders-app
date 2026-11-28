@@ -12,7 +12,8 @@ WITH stock AS (
   WHERE inventory_source = ?1 AND status = 'active' AND variant_id IS NOT NULL
   GROUP BY variant_id
 ), issued AS (
-  SELECT di.variant_id, SUM(di.quantity - di.cancelled_quantity) AS issued
+  SELECT di.variant_id, SUM(di.quantity - di.cancelled_quantity) AS issued,
+    COUNT(DISTINCT d.dispatch_date) AS issueDays
   FROM order_dispatch_items di
   JOIN order_dispatches d ON d.id = di.dispatch_id
   WHERE di.source_type = ?1 AND di.variant_id IS NOT NULL
@@ -32,7 +33,7 @@ SELECT k.variant_id AS variantId, v.product_id AS productId,
   v.category, v.gender, v.color, v.material, v.length, v.size_label AS size,
   CASE WHEN v.is_active = 1 AND p.is_active = 1 THEN 1 ELSE 0 END AS active,
   COALESCE(s.stock_rows,0) AS stockRows, s.physical, s.reserved,
-  COALESCE(r.active_reserved,0) AS activeReserved, COALESCE(i.issued,0) AS issued
+  COALESCE(r.active_reserved,0) AS activeReserved, COALESCE(i.issued,0) AS issued, COALESCE(i.issueDays,0) AS issueDays
 FROM keys k
 LEFT JOIN stock s ON s.variant_id=k.variant_id
 LEFT JOIN active_reserves r ON r.variant_id=k.variant_id
@@ -62,21 +63,29 @@ SELECT
 type CoverageRaw = {
   variantId:number; productId:number|null; product:string; category:string|null; gender:string|null; color:string|null;
   material:string|null; length:string|null; size:string|null; active:number; stockRows:number;
-  physical:number|null; reserved:number|null; activeReserved:number; issued:number;
+  physical:number|null; reserved:number|null; activeReserved:number; issued:number; issueDays:number;
 };
 export function coverageMetrics(row:CoverageRaw, days:number, reserveModel:boolean) {
   const reliable = reserveModel && row.stockRows===1 && row.physical!==null && row.reserved!==null
     && row.physical>=0 && row.reserved>=0 && row.reserved===row.activeReserved;
   const free = reliable ? row.physical! - row.reserved! : null;
+  // Observed throughput is descriptive, not necessarily demand: unavailable stock
+  // and an incomplete historical dispatch journal can suppress recorded issues.
   const rate = row.issued>0 ? row.issued/days : null;
-  const daysLeft = free!==null && rate!==null ? Math.max(0,free)/rate : null;
+  const enoughHistory = row.issued>=5 && row.issueDays>=3;
+  const forecastState = !row.active || !reliable || (free!==null && free<0) ? 'unavailable'
+    : row.issued===0 ? 'no-evidence' : free===0 ? 'empty'
+    : enoughHistory ? 'estimated' : 'insufficient';
+  const daysLeft = forecastState==='empty' ? 0
+    : forecastState==='estimated' && rate!==null ? free!/rate : null;
   // A catalogue variant can exist without ever having been stocked at this point.
-  // No row is not a verified physical zero. Missing stock with actual activity is a discrepancy.
   const noRecord = row.stockRows===0 && row.activeReserved===0 && row.issued===0;
   const risk = noRecord ? 'not-stocked' : !reliable ? 'check' : !row.active ? 'archived'
-    : rate===null ? (free!<=0 ? 'no-stock' : 'no-evidence')
-    : free!<=0 ? 'empty' : free!<=3 || daysLeft!<=7 ? 'low' : 'ok';
-  return {...row,free,rate,daysLeft,risk};
+    : free!<0 ? 'check'
+    : rate===null ? (free===0 ? 'no-stock' : 'no-evidence')
+    : free===0 ? 'empty' : free!<=3 || (daysLeft!==null && daysLeft<=7) ? 'low'
+    : !enoughHistory ? 'insufficient' : 'ok';
+  return {...row,free,rate,daysLeft,risk,forecastState};
 }
 export function coverageWindow(now:Date, days:number) {
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
