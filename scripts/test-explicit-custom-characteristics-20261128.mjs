@@ -3,7 +3,9 @@ import fs from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {requireCustomCharacteristics} from '../worker/core/custom-characteristics.ts'
 import {applyInventoryMovement} from '../worker/domains/inventory-movement.ts'
-import {assertOrderItemInputs,normalizeInventoryItem} from '../worker/domains/order-core.ts'
+import {resolveCatalogProductAndVariantV2,resolveWorkshopCatalogProductOnly} from '../worker/domains/order-catalog-identity.ts'
+import {createCatalogVariant,updateCatalogVariant} from '../worker/domains/catalog.ts'
+import {assertOrderItemInputs,normalizeInventoryItem,normalizeOrderItems} from '../worker/domains/order-core.ts'
 import {resolveInventoryCreatableItemsBulk} from '../worker/domains/inventory-arrival-materialization.ts'
 
 const fields={category:'child',gender:'БЕЗ ПОЛА',color:'БЕЗ ЦВЕТА',material:'СТАНДАРТ',length:'СТАНДАРТ',size:'БЕЗ РАЗМЕРА'}
@@ -40,8 +42,24 @@ try{
  assert.equal(rows.length,2)
  assert.equal(rows.find(r=>r.id===neutral.variantId).gender,null)
  assert.equal(rows.find(r=>r.id===gendered.variantId).gender,'ЖЕН')
+ const makeOrder=(gender)=>normalizeOrderItems([{...manual,productName:raw.productName,color:raw.color,size:raw.size,gender,sourceType:'boutique'}],'boutique')[0]
+ const selected=await resolveCatalogProductAndVariantV2(db,makeOrder('БЕЗ ПОЛА'),{createMissing:false})
+ assert.equal(selected.variantId,neutral.variantId,'Explicit neutral order cannot reserve the gendered sibling')
+ const customSelected=await resolveWorkshopCatalogProductOnly(db,makeOrder('БЕЗ ПОЛА'))
+ assert.equal(customSelected.variantId,neutral.variantId,'Manual order exact lookup must preserve neutral identity')
+ const unknown=await resolveCatalogProductAndVariantV2(db,makeOrder(''),{createMissing:false})
+ assert.equal(unknown.variantId,null,'Unknown gender cannot silently resolve to neutral or female')
  const before=rows.length
+ await assert.rejects(updateCatalogVariant(db,neutral.variantId,{gender:''}),/Явно укажите пол/)
+ await assert.rejects(createCatalogVariant(db,{productId:product,category:'child',gender:'БЕЗ ПОЛА',color:'',material:'СТАНДАРТ',length:'СТАНДАРТ',sizeLabel:'БЕЗ РАЗМЕРА'}),/явно укажите цвет/)
+ await updateCatalogVariant(db,neutral.variantId,{sortOrder:2})
+ assert.equal(sql.prepare('SELECT gender FROM catalog_variants WHERE id=?').get(neutral.variantId).gender,null)
+ const withoutDimensions=await createCatalogVariant(db,{productId:product,category:'child',gender:'БЕЗ ПОЛА',color:'БЕЗ ЦВЕТА',material:'СТАНДАРТ',length:'СТАНДАРТ',sizeLabel:'БЕЗ РАЗМЕРА'})
+ assert(withoutDimensions.id)
+ const emptyOrder=normalizeOrderItems([{...manual,productName:raw.productName,sourceType:'boutique'}],'boutique')[0]
+ assert.equal((await resolveCatalogProductAndVariantV2(db,emptyOrder,{createMissing:false})).variantId,withoutDimensions.id)
+
  await assert.rejects(resolveInventoryCreatableItemsBulk(db,[normalizeInventoryItem({...raw,gender:''})]),/выберите пол/i)
- assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM catalog_variants WHERE product_id=?').get(product).n,before)
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM catalog_variants WHERE product_id=?').get(product).n,before+1)
  console.log('EXPLICIT_CUSTOM_CHARACTERISTICS_PASS: omitted facts rejected; deliberate no gender preserved and reused without merging distinct gendered SKU')
 }finally{sql.close()}
