@@ -82,8 +82,8 @@ export function coverageMetrics(row:CoverageRaw, days:number, reserveModel:boole
   const noRecord = row.stockRows===0 && row.activeReserved===0 && row.issued===0;
   const risk = noRecord ? 'not-stocked' : !reliable ? 'check' : !row.active ? 'archived'
     : free!<0 ? 'check'
-    : rate===null ? (free!===0 ? 'no-stock' : 'no-evidence')
-    : free!===0 ? 'empty' : free!<=3 || (daysLeft!==null && daysLeft<=7) ? 'low'
+    : rate===null ? (free===0 ? 'no-stock' : 'no-evidence')
+    : free===0 ? 'empty' : free!<=3 || (daysLeft!==null && daysLeft<=7) ? 'low'
     : !enoughHistory ? 'insufficient' : 'ok';
   return {...row,free,rate,daysLeft,risk,forecastState};
 }
