@@ -1167,7 +1167,7 @@ export async function catalogActiveCharacteristicValueExists(db: D1Database, dbK
 
 export async function requireCatalogAdminReferenceValue(db: D1Database, dbKind: string, value: unknown, label: string) {
   const normalized = upperText(value);
-  if (!normalized || ((dbKind === 'material' || dbKind === 'length') && normalized === 'СТАНДАРТ')) return;
+  if (!normalized || (dbKind === 'color' && normalized === 'БЕЗ ЦВЕТА') || ((dbKind === 'material' || dbKind === 'length') && normalized === 'СТАНДАРТ')) return;
   if (await catalogReferenceDbValueExists(db, dbKind, normalized)) return;
   if (await catalogActiveCharacteristicValueExists(db, dbKind, normalized)) return;
   throw new Error(`${label} «${normalized}» отсутствует в справочнике и не используется активным Каталогом. Сначала добавьте значение в «Склад → Товары → Характеристики одежды».`);
