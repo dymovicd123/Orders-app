@@ -1549,8 +1549,8 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     const materialFact = resolveSingleField('material')
     const lengthFact = resolveSingleField('length')
     const colorFact = resolveSingleField('color')
-    const material = materialFact.value || 'СТАНДАРТ'
-    const length = lengthFact.value || 'СТАНДАРТ'
+    const material = materialFact.value
+    const length = lengthFact.value
     const color = colorFact.value
 
     const selectedSizes = [...stocktakeFoundSizes]
@@ -1565,8 +1565,8 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
       }
     }
     const sizes = Array.from(new Set(selectedSizes.map((value) => String(value || '').trim()).filter(Boolean)))
-    if (!stocktakeFoundDraft.gender || !color || !sizes.length) {
-      setStocktakeNotice('Выберите пол, цвет и хотя бы один размер / возраст. Если значения нет в справочнике, используйте «Нет в списке».')
+    if (!material || !length || !stocktakeFoundDraft.gender || !color || !sizes.length) {
+      setStocktakeNotice('Выберите материал, длину, пол, цвет и хотя бы один размер / возраст. Если значения нет в справочнике, используйте «Нет в списке».')
       return
     }
     const createReferenceFields = ([
@@ -2250,13 +2250,13 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                                 </label>
                                 <label>
                                   <span>Пол</span>
-                                  <SmartPickerInput value={position.gender} options={arrivalSuggestionValues.genders} onChange={(value) => updateInventoryArrivalPosition(position.id, 'gender', value)} placeholder="Пол" />
+                                  <SmartPickerInput value={position.gender} options={['ЖЕН','МУЖ','БЕЗ ПОЛА']} onChange={(value) => updateInventoryArrivalPosition(position.id, 'gender', value)} placeholder="Пол" />
                                 </label>
                                 <label>
                                   <span>Цвет</span>
                                   <SmartPickerInput
                                     value={position.sizes[0]?.color || ''}
-                                    options={arrivalSuggestionValues.colors}
+                                    options={[...new Set(['БЕЗ ЦВЕТА',...arrivalSuggestionValues.colors])]}
                                     onChange={(value) => position.sizes.forEach((line) => updateInventoryArrivalSize(position.id, line.id, { color: value }))}
                                     placeholder="Цвет"
                                     ariaLabel={`Цвет позиции ${positionIndex + 1}`}
@@ -2273,7 +2273,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                                     <strong>{lineIndex + 1}</strong>
                                     <SmartPickerInput
                                       value={line.size}
-                                      options={position.category === 'child' ? arrivalSuggestionValues.childAges : arrivalSuggestionValues.sizes}
+                                      options={[...new Set(['БЕЗ РАЗМЕРА',...(position.category === 'child' ? arrivalSuggestionValues.childAges : arrivalSuggestionValues.sizes)])]}
                                       onChange={(value) => updateInventoryArrivalSize(position.id, line.id, { size: value })}
                                       placeholder={position.category === 'child' ? 'Возраст' : 'Размер'}
                                       ariaLabel={`${position.category === 'child' ? 'Возраст' : 'Размер'} позиции ${positionIndex + 1}`}
