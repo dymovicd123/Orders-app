@@ -20,7 +20,10 @@ WITH stock AS (
     AND d.status <> 'cancelled' AND di.quantity > di.cancelled_quantity
   GROUP BY di.variant_id
 ), keys AS (
-  SELECT variant_id FROM stock WHERE physical <> 0 OR reserved <> 0
+  SELECT v.id AS variant_id FROM catalog_variants v
+  JOIN catalog_products p ON p.id=v.product_id
+  WHERE v.is_active=1 AND p.is_active=1
+  UNION SELECT variant_id FROM stock WHERE physical <> 0 OR reserved <> 0
   UNION SELECT variant_id FROM issued
   UNION SELECT variant_id FROM active_reserves WHERE active_reserved <> 0
 )
@@ -67,7 +70,11 @@ export function coverageMetrics(row:CoverageRaw, days:number, reserveModel:boole
   const free = reliable ? row.physical! - row.reserved! : null;
   const rate = row.issued>0 ? row.issued/days : null;
   const daysLeft = free!==null && rate!==null ? Math.max(0,free)/rate : null;
-  const risk = !reliable ? 'check' : !row.active ? 'archived' : rate===null ? 'no-evidence'
+  // A catalogue variant can exist without ever having been stocked at this point.
+  // No row is not a verified physical zero. Missing stock with actual activity is a discrepancy.
+  const noRecord = row.stockRows===0 && row.activeReserved===0 && row.issued===0;
+  const risk = noRecord ? 'not-stocked' : !reliable ? 'check' : !row.active ? 'archived'
+    : rate===null ? (free!<=0 ? 'no-stock' : 'no-evidence')
     : free!<=0 ? 'empty' : free!<=3 || daysLeft!<=7 ? 'low' : 'ok';
   return {...row,free,rate,daysLeft,risk};
 }
