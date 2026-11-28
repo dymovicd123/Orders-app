@@ -1,0 +1,64 @@
+name: Main editor exact SKU fix 20261128
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-editor-exact-sku-20261128.yml']
+  push:
+    branches: [main]
+    paths: ['.github/workflows/main-editor-exact-sku-20261128.yml']
+permissions:
+  contents: read
+concurrency:
+  group: main-editor-exact-sku-20261128
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Verify exact scope and production target
+        run: |
+          set -euo pipefail
+          test "$(git hash-object worker/domains/orders-write.ts)" = 'f6c27094a6dace0aff8d23513d9cd0f353f4786f'
+          test "$(git hash-object scripts/test-main-source-picker-full-order-http-20261107.mjs)" = '21f4487c8a5c73bc0c47c5c0ba984874aae8db49'
+          test "$(git hash-object wrangler.jsonc)" = 'a3c81f3db3b5447143adf0cf1f3a084714dc2cd8'
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+      - run: npm ci --no-audit --no-fund
+      - name: Actual HTTP editor regression including exact red SKU
+        run: node scripts/test-main-source-picker-full-order-http-20261107.mjs
+      - name: Main business regression
+        run: npm run release:check
+      - run: npm run build
+      - name: Dry-run production package
+        run: |
+          node --input-type=module - <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs'
+          const src=readFileSync('wrangler.jsonc','utf8')
+          const safe=src.replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,'')
+          if(safe===src)throw Error('Missing build command')
+          writeFileSync('.main-editor-exact-sku.jsonc',safe)
+          JS
+          npx --no-install wrangler deploy --config .main-editor-exact-sku.jsonc --name orders-app --keep-vars --strict --dry-run --outdir .main-editor-preview
+      - name: Publish verified Main Worker only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'fix(main): exact SKU order editor 20261128')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = '9e90555c09b88edd82958d5dbe746709a06b61d4'
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' '.github/workflows/main-editor-exact-sku-20261128.yml' 'scripts/test-main-source-picker-full-order-http-20261107.mjs' 'worker/domains/orders-write.ts' | sort)"
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/time_travel/bookmark" | jq -e '.success and (.result.bookmark|length>=32)' >/dev/null
+          npx --no-install wrangler deploy --config .main-editor-exact-sku.jsonc --name orders-app --keep-vars --strict
+          curl -fsS 'https://orders-app.orders-clothes.workers.dev/api/health' | jq -e '.ok==true'
+          echo MAIN_EDITOR_EXACT_SKU_DEPLOYED
