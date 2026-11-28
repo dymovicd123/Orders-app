@@ -1,5 +1,6 @@
 // Arrival-only Catalog materialization, retired SKU recovery, and scoped pre-commit cleanup.
 // Physical inventory movements, CAS and D1 batch statements remain in inventory-movement.ts.
+import { explicitNoGender } from '../core/custom-characteristics.ts'
 import { mapSqlRows } from '../core/sql.ts'
 import { canonicalStockPositionValue, cleanText, normalizeAudienceCategory, toInt, upperText } from '../core/text.ts'
 import { assertCatalogGenderAllowedForScope, catalogColorIdentity, isCatalogIdentityV3Enabled, makeVariantExternalId, normalizeCatalogCombinationColor, normalizeCatalogCombinationGender, normalizeCatalogCombinationSize, normalizeCatalogProductIdentityKey } from './catalog.ts'
@@ -193,6 +194,7 @@ export async function resolveInventoryCreatableItemsBulk(
   };
 
   const resolveGenderForProduct = (product: ProductRow | null | undefined, item: ReturnType<typeof normalizeInventoryItem>) => {
+    if (explicitNoGender(item.gender)) return '';
     const explicit = normalizeCatalogCombinationGender(item.gender);
     if (explicit === 'ЖЕН' || explicit === 'МУЖ') {
       return assertCatalogGenderAllowedForScope(product?.gender_scope, explicit, product?.name).gender;
@@ -200,8 +202,7 @@ export async function resolveInventoryCreatableItemsBulk(
     const scope = cleanText(product?.gender_scope).toLowerCase();
     if (scope === 'female') return 'ЖЕН';
     if (scope === 'male') return 'МУЖ';
-    if (normalizeAudienceCategory(item.category, item.size) === 'child') return '';
-    throw new Error('Для товара «Унисекс» выберите пол конкретной вещи: ЖЕН или МУЖ.');
+    throw new Error('Выберите пол конкретной вещи: ЖЕН, МУЖ или «Без пола».');
   };
 
   const assertKnownProductGender = (product: ProductRow | null | undefined, item: ReturnType<typeof normalizeInventoryItem>) => {
@@ -293,6 +294,7 @@ export async function resolveInventoryCreatableItemsBulk(
 
   const resolvedGenderForItem = rawItems.map((item, index) => {
     const product = productForItem[index];
+    if (explicitNoGender(item.gender)) return '';
     const explicit = normalizeCatalogCombinationGender(item.gender);
     if (explicit === 'ЖЕН' || explicit === 'МУЖ') {
       return assertCatalogGenderAllowedForScope(product?.gender_scope, explicit, product?.name).gender;
@@ -301,14 +303,7 @@ export async function resolveInventoryCreatableItemsBulk(
     if (scope === 'female') return 'ЖЕН';
     if (scope === 'male') return 'МУЖ';
 
-    // Child is an audience category, not a third gender. Historical Catalog data legitimately
-    // contains child SKUs with a blank gender (for example СӘУЛЕТ · ХАКИ · age 1). The Arrival
-    // form used to send "ДЕТСКИЙ" through the gender field, which forced a unisex-gender error
-    // and could leave an earlier new product materialized without stock. Keep adult unisex
-    // strict, but allow a neutral child identity.
-    if (normalizeAudienceCategory(item.category, item.size) === 'child') return '';
-
-    throw new Error('Для товара «Унисекс» выберите пол конкретной вещи: ЖЕН или МУЖ.');
+    throw new Error('Выберите пол конкретной вещи: ЖЕН, МУЖ или «Без пола».');
   });
 
   const productIds = Array.from(new Set(productForItem.map(row => toInt(row?.id, 0)).filter(Boolean)));

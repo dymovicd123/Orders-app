@@ -504,8 +504,8 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   const reviewFieldOptions = (field: ResolutionEditableField) => {
     if (field === 'material') return catalogReviewReferences.materials || []
     if (field === 'length') return catalogReviewReferences.lengths || []
-    if (field === 'color') return catalogReviewReferences.colors || []
-    if (field === 'size') return catalogReviewFacts.category === 'child' ? (catalogReviewReferences.childAges || []) : (catalogReviewReferences.sizes || [])
+    if (field === 'color') return [...new Set<string>(['БЕЗ ЦВЕТА',...(catalogReviewReferences.colors || [])])]
+    if (field === 'size') return [...new Set<string>(['БЕЗ РАЗМЕРА',...(catalogReviewFacts.category === 'child' ? (catalogReviewReferences.childAges || []) : (catalogReviewReferences.sizes || []))])]
     return []
   }
   const reviewOptionsWithCurrent = (field: ResolutionEditableField) => {
@@ -526,15 +526,16 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   const catalogReviewIssue = (catalogReviewContext?.issueType ? catalogReviewIssueCopy[catalogReviewContext.issueType] : undefined) || { title: 'Нужно уточнить позицию', text: 'Укажите только факты, в которых уверены.' }
   const catalogReviewUnconfirmedFields = resolutionEditableFields.filter((field) => reviewValueNeedsCreation(field, String(catalogReviewFacts[field] || '')) && !catalogReviewCreateFields[field])
   const catalogReviewGenderNeedsChoice = catalogReviewFacts.genderScope === 'unisex'
-    ? !['ЖЕН', 'МУЖ'].includes(normalizeSuggestion(catalogReviewFacts.gender))
-    : reviewFieldUnknown('gender') && !['', 'ЖЕН', 'МУЖ'].includes(normalizeSuggestion(catalogReviewFacts.gender))
+    ? !['ЖЕН', 'МУЖ', 'БЕЗ ПОЛА'].includes(normalizeSuggestion(catalogReviewFacts.gender))
+    : reviewFieldUnknown('gender') && !['ЖЕН', 'МУЖ', 'БЕЗ ПОЛА'].includes(normalizeSuggestion(catalogReviewFacts.gender))
   const catalogReviewScopeNeedsChoice = catalogReviewCreateProduct && !catalogReviewFacts.genderScope
-  const catalogReviewBlockingFields = [...catalogReviewUnconfirmedFields, ...(catalogReviewGenderNeedsChoice ? ['gender'] : []), ...(catalogReviewScopeNeedsChoice ? ['genderScope'] : [])]
+  const catalogReviewMissing = catalogReviewContext?.isWorkshop ? [] : resolutionEditableFields.filter(field => !String(catalogReviewFacts[field] || '').trim())
+  const catalogReviewBlockingFields = [...new Set([...catalogReviewUnconfirmedFields,...catalogReviewMissing]), ...(catalogReviewGenderNeedsChoice ? ['gender'] : []), ...(catalogReviewScopeNeedsChoice ? ['genderScope'] : [])]
 
   async function submitCatalogReviewFacts() {
     if (!catalogReviewActiveItem?.orderItemId || catalogReviewBusy || catalogReviewContextBusy) return
     const productId = Number(catalogReviewFacts.productId || 0)
-    if (!productId && !catalogReviewCreateProduct) return
+    if ((!productId && !catalogReviewCreateProduct) || (!catalogReviewContext?.isWorkshop && catalogReviewBlockingFields.length)) return
     const createFields = Object.entries(catalogReviewCreateFields).filter(([, enabled]) => enabled).map(([field]) => field)
     const result = await resolveCatalogReviewFacts(Number(catalogReviewActiveItem.orderItemId), {
       ...catalogReviewFacts,
@@ -610,8 +611,8 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   const lifecycleReferenceOptions = (field: ResolutionEditableField) => {
     if (field === 'material') return inventoryLifecycleReferences.materials || []
     if (field === 'length') return inventoryLifecycleReferences.lengths || []
-    if (field === 'color') return inventoryLifecycleReferences.colors || []
-    if (field === 'size') return inventoryLifecycleFacts.category === 'child' ? (inventoryLifecycleReferences.childAges || []) : (inventoryLifecycleReferences.sizes || [])
+    if (field === 'color') return [...new Set<string>(['БЕЗ ЦВЕТА',...(inventoryLifecycleReferences.colors || [])])]
+    if (field === 'size') return [...new Set<string>(['БЕЗ РАЗМЕРА',...(inventoryLifecycleFacts.category === 'child' ? (inventoryLifecycleReferences.childAges || []) : (inventoryLifecycleReferences.sizes || []))])]
     return []
   }
   const lifecycleOptionsWithCurrent = (field: ResolutionEditableField) => {
@@ -637,15 +638,16 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   }
   const inventoryLifecycleUnconfirmedFields = resolutionEditableFields.filter((field) => lifecycleValueNeedsCreation(field, String(inventoryLifecycleFacts[field] || '')) && !inventoryLifecycleCreateFields[field])
   const inventoryLifecycleGenderNeedsChoice = inventoryLifecycleFacts.genderScope === 'unisex'
-    ? !['ЖЕН', 'МУЖ'].includes(normalizeSuggestion(inventoryLifecycleFacts.gender))
-    : !['', 'ЖЕН', 'МУЖ'].includes(normalizeSuggestion(inventoryLifecycleFacts.gender))
+    ? !['ЖЕН', 'МУЖ', 'БЕЗ ПОЛА'].includes(normalizeSuggestion(inventoryLifecycleFacts.gender))
+    : !['ЖЕН', 'МУЖ', 'БЕЗ ПОЛА'].includes(normalizeSuggestion(inventoryLifecycleFacts.gender))
   const inventoryLifecycleScopeNeedsChoice = inventoryLifecycleCreateProduct && !inventoryLifecycleFacts.genderScope
-  const inventoryLifecycleBlockingFields = [...inventoryLifecycleUnconfirmedFields, ...(inventoryLifecycleGenderNeedsChoice ? ['gender'] : []), ...(inventoryLifecycleScopeNeedsChoice ? ['genderScope'] : [])]
+  const inventoryLifecycleMissing = resolutionEditableFields.filter(field => !String(inventoryLifecycleFacts[field] || '').trim())
+  const inventoryLifecycleBlockingFields = [...new Set([...inventoryLifecycleUnconfirmedFields,...inventoryLifecycleMissing]), ...(inventoryLifecycleGenderNeedsChoice ? ['gender'] : []), ...(inventoryLifecycleScopeNeedsChoice ? ['genderScope'] : [])]
 
   async function submitInventoryLifecycleFacts() {
     if (!inventoryLifecycleActiveItem?.id || inventoryLifecycleBusy || inventoryLifecycleContextBusy) return
     const productId = Number(inventoryLifecycleFacts.productId || 0)
-    if (!productId && !inventoryLifecycleCreateProduct) return
+    if ((!productId && !inventoryLifecycleCreateProduct) || inventoryLifecycleBlockingFields.length) return
     const createFields = Object.entries(inventoryLifecycleCreateFields).filter(([, enabled]) => enabled).map(([field]) => field)
     const result = await resolveInventoryLifecycleFacts(Number(inventoryLifecycleActiveItem.id), {
       ...inventoryLifecycleFacts,
@@ -1549,8 +1551,8 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     const materialFact = resolveSingleField('material')
     const lengthFact = resolveSingleField('length')
     const colorFact = resolveSingleField('color')
-    const material = materialFact.value || 'СТАНДАРТ'
-    const length = lengthFact.value || 'СТАНДАРТ'
+    const material = materialFact.value
+    const length = lengthFact.value
     const color = colorFact.value
 
     const selectedSizes = [...stocktakeFoundSizes]
@@ -1565,8 +1567,8 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
       }
     }
     const sizes = Array.from(new Set(selectedSizes.map((value) => String(value || '').trim()).filter(Boolean)))
-    if (!stocktakeFoundDraft.gender || !color || !sizes.length) {
-      setStocktakeNotice('Выберите пол, цвет и хотя бы один размер / возраст. Если значения нет в справочнике, используйте «Нет в списке».')
+    if (!material || !length || !stocktakeFoundDraft.gender || !color || !sizes.length) {
+      setStocktakeNotice('Выберите материал, длину, пол, цвет и хотя бы один размер / возраст. Если значения нет в справочнике, используйте «Нет в списке».')
       return
     }
     const createReferenceFields = ([
@@ -2250,13 +2252,13 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                                 </label>
                                 <label>
                                   <span>Пол</span>
-                                  <SmartPickerInput value={position.gender} options={arrivalSuggestionValues.genders} onChange={(value) => updateInventoryArrivalPosition(position.id, 'gender', value)} placeholder="Пол" />
+                                  <SmartPickerInput value={position.gender} options={['ЖЕН','МУЖ','БЕЗ ПОЛА']} onChange={(value) => updateInventoryArrivalPosition(position.id, 'gender', value)} placeholder="Пол" />
                                 </label>
                                 <label>
                                   <span>Цвет</span>
                                   <SmartPickerInput
                                     value={position.sizes[0]?.color || ''}
-                                    options={arrivalSuggestionValues.colors}
+                                    options={[...new Set(['БЕЗ ЦВЕТА',...arrivalSuggestionValues.colors])]}
                                     onChange={(value) => position.sizes.forEach((line) => updateInventoryArrivalSize(position.id, line.id, { color: value }))}
                                     placeholder="Цвет"
                                     ariaLabel={`Цвет позиции ${positionIndex + 1}`}
@@ -2273,7 +2275,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                                     <strong>{lineIndex + 1}</strong>
                                     <SmartPickerInput
                                       value={line.size}
-                                      options={position.category === 'child' ? arrivalSuggestionValues.childAges : arrivalSuggestionValues.sizes}
+                                      options={[...new Set(['БЕЗ РАЗМЕРА',...(position.category === 'child' ? arrivalSuggestionValues.childAges : arrivalSuggestionValues.sizes)])]}
                                       onChange={(value) => updateInventoryArrivalSize(position.id, line.id, { size: value })}
                                       placeholder={position.category === 'child' ? 'Возраст' : 'Размер'}
                                       ariaLabel={`${position.category === 'child' ? 'Возраст' : 'Размер'} позиции ${positionIndex + 1}`}

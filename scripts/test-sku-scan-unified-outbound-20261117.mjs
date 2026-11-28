@@ -50,16 +50,20 @@ assert(ui.includes("const match=resolveOperationBarcode(code,data,source)") &&
   ui.includes("if (match.kind==='sku')"),
   'One barcode input must resolve verified shared SKU and individual unit metadata')
 const skuPart=ui.slice(ui.indexOf("if (match.kind==='sku')"),ui.indexOf("if (scansRef.current.some",ui.indexOf("if (match.kind==='sku')")))
-assert(skuPart.includes('setMatchedSkuId(match.variantId)') &&
-  skuPart.includes("setStage('quantities')") &&
-  !skuPart.includes('p.onQuantity(') &&
-  !skuPart.includes('setScannedUnits('),
-  'Scanning common SKU must locate a product but must never increment quantity or track physical units')
+const outbound=skuPart.slice(skuPart.indexOf("if (mode==='writeoff'||mode==='transfer')"),skuPart.indexOf('setMatchedSkuId(match.variantId)'))
+const other=skuPart.slice(skuPart.indexOf('setMatchedSkuId(match.variantId)'))
+assert(outbound.includes('nextSharedSkuDraftQuantity(mode,currentQuantity)') &&
+  outbound.includes('p.onQuantity(row,String(nextQuantity))') &&
+  outbound.includes("setStage('quantities')") && !outbound.includes('setScannedUnits('),
+  'Outbound shared SKU increments draft only, without inventing a physical unit')
+assert(other.includes('setMatchedSkuId(match.variantId)') && other.includes("setStage('quantities')") &&
+  !other.includes('p.onQuantity(') && !other.includes('setScannedUnits('),
+  'Arrival and correction shared SKU scan only selects the variant')
 assert(ui.includes('function applySkuQuantity()') &&
   ui.includes('p.onQuantity(matchedSkuRow,String(quantity))') &&
   ui.includes('onSubmit={event=>{event.preventDefault();applySkuQuantity()}}') &&
   ui.includes('scanInputRef.current?.focus()'),
-  'Only explicit quantity action may enter the SKU total in the canonical operation')
+  'Manual quantity action must remain usable in the canonical operation')
 assert(ui.includes('if (quantity < scannedSkuMin)') &&
   ui.includes('if (matchedSkuId !== null) {setNotice('),
   'Mixed SKU and unit scans must not reduce individually counted units or lose unsaved quantity')
@@ -74,7 +78,8 @@ assert(ui.includes('stocktake-selective-picker') &&
   'Full manual product chooser and original quantity input must remain usable without labels')
 assert(ui.includes('role="group" aria-label="Количество найденного варианта"') &&
   ui.includes('По системе в {sourceName(source)') &&
-  ui.includes('Общий код SKU найдёт вариант') &&
+  ui.includes('Каждый скан общего SKU добавит +1 только в черновик') &&
+  ui.includes('Общий SKU и индивидуальная метка только находят вариант') &&
   ui.includes('Найти по коду'),
   'Scanning must show clear choice, stock and requested quantity in the normal workflow')
 assert(css.includes('.operation-sku-match') && css.includes('@media(max-width:650px)'),
@@ -83,4 +88,4 @@ assert(panel.includes('onSave={codes=>ctx.saveInventoryMovement(codes)}') &&
   actions.includes('unitBarcodes,') &&
   domain.includes('normalizeOutboundUnitBarcodes'),
   'Existing source-sensitive stock accounting and individual-unit server checks must be preserved')
-console.log('SKU_SCAN_OUTBOUND_PASS: shared SKU selects only, explicit quantity, existing physical unit evidence, manual fallback, no stock writes')
+console.log('SKU_SCAN_OUTBOUND_PASS: approved outbound +1 draft behavior, correction/arrival selection only, existing physical evidence, manual fallback')

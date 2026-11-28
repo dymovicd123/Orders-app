@@ -1,3 +1,4 @@
+import { explicitNoGender } from '../core/custom-characteristics.ts'
 // Catalog product/variant identity resolution for orders; preserved from order-reservations.ts.
 // No inventory reservation, physical stock, or shipment mutations live in this module.
 import { canonicalStockPositionValue, cleanText, normalizeAudienceCategory, toInt, upperText } from '../core/text.ts'
@@ -382,12 +383,14 @@ export async function resolveCatalogProductAndVariantV2(
   const aliasedLength = await resolveCatalogValueAlias(db, 'length', canonicalStockPositionValue(item.length));
   const material = knownFacts.resolve('material', aliasedMaterial);
   const length = knownFacts.resolve('length', aliasedLength);
+  const noGender = explicitNoGender(item.gender);
   const enteredGender = normalizeCatalogCombinationGender(item.gender);
   let gender = enteredGender;
+  if (noGender) gender = '';
   const productGenderScope = await getCatalogProductGenderScope(db, product.id);
   const fixedProductGender = catalogGenderForProductScope(productGenderScope);
   // Explicitly identified male/female SKU may differ from product default.
-  if (!gender) {
+  if (!gender && !noGender) {
     gender = fixedProductGender;
     if (!gender) {
       return { productId: toInt(product.id, 0) || null, variantId: null, matchStatus: 'unresolved_attribute', inputKey };
@@ -452,7 +455,7 @@ export async function resolveCatalogProductAndVariantV2(
     || !length
     || (gender && gender !== 'ЖЕН' && gender !== 'МУЖ')
     || (rawColor && !color)
-    || (rawSize && !size)
+    || (rawSize && !size && !['БЕЗ РАЗМЕРА','БЕЗРАЗМЕРА','Б/Р'].includes(rawSize))
   ) {
     return { productId: toInt(product.id, 0) || null, variantId: null, matchStatus: 'unresolved_attribute', inputKey };
   }
@@ -560,7 +563,7 @@ export async function resolveCatalogProductAndVariantV2(
     productId: product.id,
     executionId: execution.id,
     category,
-    gender,
+    gender: noGender ? 'БЕЗ ПОЛА' : gender,
     color,
     material: execution.material,
     length: execution.length,

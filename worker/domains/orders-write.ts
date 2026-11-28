@@ -1960,18 +1960,14 @@ export async function updateOrderCritical(
         rewritePreResolvedCatalog = [];
         const observedByVariant = new Map<string, number>();
         for (const item of nextItems) {
-          const resolved = item.isWorkshop || item.manualCatalogEntry
-            ? await resolveWorkshopCatalogProductOnly(db, item)
-            : await resolveCatalogProductAndVariant(db, item, timestamp, { createMissing: false });
-          if (!item.isWorkshop && !item.manualCatalogEntry && item.catalogVariantId > 0) {
-            // A manager selected a *specific active generation*, not merely
-            // the same color/size. Never quietly retain an archived variant or
-            // switch to a different SKU when the explicit selection disagrees.
-            const chosen = await resolveConsolidatedOrderWriteVariant(db, resolved.productId, item.catalogVariantId);
-            if (!chosen.variantId || chosen.variantId !== resolved.variantId) {
-              throw new CriticalOperationConflictError('Выбранный вариант товара не совпадает с действующей позицией каталога. Обновите выбор и сохраните заново.');
-            }
-          }
+          const resolved = !item.isWorkshop && !item.manualCatalogEntry && item.catalogVariantId > 0
+            ? await (async () => {
+                const [picked] = await hydratePickedOrderItems(db, [{ ...item }]);
+                return { productId: picked.catalogProductId, variantId: picked.catalogVariantId };
+              })()
+            : item.isWorkshop || item.manualCatalogEntry
+              ? await resolveWorkshopCatalogProductOnly(db, item)
+              : await resolveCatalogProductAndVariant(db, item, timestamp, { createMissing: false });
           rewritePreResolvedCatalog.push({ productId: resolved.productId, variantId: resolved.variantId });
           if (item.observedPhysicalQuantity === null) continue;
           if (!resolved.productId || !resolved.variantId) {

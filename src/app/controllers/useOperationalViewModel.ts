@@ -1141,9 +1141,9 @@ const summary = useMemo(() => {
       productId: String(match.id),
       productName: match.name,
       category: first ? getCatalogVariantCategory(first) : (match.category === 'child' ? 'child' : 'adult'),
-      gender: automaticGender || first?.gender || position.gender,
-      material: materialOptions.size > 1 ? '' : (first?.material || position.material || 'СТАНДАРТ'),
-      length: lengthOptions.size > 1 ? '' : (first?.length || position.length || 'СТАНДАРТ'),
+      gender: automaticGender || '',
+      material: materialOptions.size === 1 ? [...materialOptions.values()][0] : '',
+      length: lengthOptions.size === 1 ? [...lengthOptions.values()][0] : '',
     } : position))
   }
 
@@ -1161,10 +1161,10 @@ const summary = useMemo(() => {
       productId: String(variant.productId),
       productName: product?.name || position.productName,
       category: getCatalogVariantCategory(variant),
-      gender: variant.gender || '',
+      gender: variant.gender || 'БЕЗ ПОЛА',
       material: variant.material || 'СТАНДАРТ',
       length: variant.length || 'СТАНДАРТ',
-      sizes: [{ id: position.sizes[0]?.id || inventoryUiId('size'), size: variant.sizeLabel || '', color: variant.color || '', quantity: Math.max(1, Number(position.sizes[0]?.quantity || 1)) }],
+      sizes: [{ id: position.sizes[0]?.id || inventoryUiId('size'), size: variant.sizeLabel || 'БЕЗ РАЗМЕРА', color: variant.color || 'БЕЗ ЦВЕТА', quantity: Math.max(1, Number(position.sizes[0]?.quantity || 1)) }],
     } : position))
     setInventoryArrivalVariantOpen((current) => ({ ...current, [positionId]: false }))
   }
@@ -1213,6 +1213,7 @@ const summary = useMemo(() => {
       const productName = position.productId ? position.productName.trim() : position.productName.trim().toUpperCase()
       if (!productName) continue
       const hasReceivingRows = position.sizes.some((line) => Number(line.quantity || 0) > 0)
+      if (hasReceivingRows && !['ЖЕН','МУЖ','БЕЗ ПОЛА'].includes(position.gender.trim().toUpperCase())) throw new Error(`Выберите пол для «${productName}», включая «Без пола» при необходимости.`)
       if (hasReceivingRows && !position.material.trim()) {
         throw new Error(`Укажите материал для «${productName}» перед оформлением прихода (например, ДРАП или ШЕРСТЬ).`)
       }
@@ -1223,6 +1224,7 @@ const summary = useMemo(() => {
       for (const line of position.sizes) {
         const quantity = Math.max(0, Math.trunc(Number(line.quantity || 0)))
         if (quantity <= 0) continue
+        if (!line.color.trim() || !line.size.trim()) throw new Error(`Укажите цвет и размер для «${productName}» либо выберите «Без цвета» / «Без размера».`)
         const normalizedSize = normalizeSuggestion(line.size || '') || '__EMPTY__'
         const normalizedColor = normalizeSuggestion(line.color || '') || '__EMPTY__'
         const key = `${normalizedSize}::${normalizedColor}`
@@ -1231,27 +1233,25 @@ const summary = useMemo(() => {
         else mergedSizes.set(key, { size: String(line.size || '').trim(), color: String(line.color || '').trim(), quantity })
       }
       for (const line of mergedSizes.values()) {
-        const arrivalGender = position.category === 'child' && normalizeSuggestion(position.gender) === normalizeSuggestion('ДЕТСКИЙ')
-          ? ''
-          : position.gender
+        const arrivalGender = position.gender
         const exactVariant = position.productId ? inventoryArrivalReadyVariants(position).find((variant) => (
           getCatalogVariantCategory(variant) === position.category
-          && normalizeSuggestion(variant.gender) === normalizeSuggestion(arrivalGender)
-          && normalizeSuggestion(variant.color) === normalizeSuggestion(line.color)
+          && normalizeSuggestion(variant.gender || 'БЕЗ ПОЛА') === normalizeSuggestion(arrivalGender)
+          && normalizeSuggestion(variant.color || 'БЕЗ ЦВЕТА') === normalizeSuggestion(line.color)
           && normalizeSuggestion(variant.material) === normalizeSuggestion(position.material)
           && normalizeSuggestion(variant.length) === normalizeSuggestion(position.length)
-          && normalizeSuggestion(variant.sizeLabel) === normalizeSuggestion(line.size)
+          && normalizeSuggestion(variant.sizeLabel || 'БЕЗ РАЗМЕРА') === normalizeSuggestion(line.size)
         )) : null
         result.push({
           productId: position.productId,
           variantId: exactVariant ? String(exactVariant.id) : '',
           productName,
           category: position.category,
-          gender: arrivalGender,
-          color: line.color,
+          gender: exactVariant ? exactVariant.gender || '' : arrivalGender,
+          color: exactVariant ? exactVariant.color || '' : line.color,
           material: position.material || 'СТАНДАРТ',
           length: position.length || 'СТАНДАРТ',
-          size: line.size,
+          size: exactVariant ? exactVariant.sizeLabel || '' : line.size,
           quantity: line.quantity,
           touched: true,
         })

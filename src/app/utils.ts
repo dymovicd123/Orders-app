@@ -832,6 +832,7 @@ export function createExchangeDraft(order?: OrderRecord | null): ExchangeDraft {
         : 'not_issued',
     newItem: {
       ...createEmptyEditorItem(),
+      ...(!itemizedPricing ? { manualCatalogEntry: true, material: '', length: '' } : {}),
       sourceType: inheritedSource,
       ...(itemizedPricing ? {
         unitPrice: hasSafeOldSoldPrice ? Number(oldSoldPrice) : undefined,
@@ -1000,7 +1001,7 @@ export function createEditorDraft(order: OrderRecord): EditorDraft {
         ? order.items.map((item) => ({
           orderItemId: Number(item.id || 0) || undefined,
           catalogVariantId: Number(item.variantId || 0) || undefined,
-          manualCatalogEntry: !Number(item.variantId || 0),
+          manualCatalogEntry: false,
           productName: item.productName,
           audienceType: item.audienceType
             ? (normalizeSuggestion(item.audienceType).includes('ДЕТ') ? 'ДЕТСКИЙ' : 'ВЗРОСЛЫЙ')

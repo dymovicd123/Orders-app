@@ -31,8 +31,8 @@ export function findExactExistingManualVariant(
  return choices.find(row=>
   normalized(row.productName)===name
   &&row.category===category
-  &&normalized(row.gender)===gender
-  &&normalized(row.color)===color
+  &&(normalized(row.gender)||'БЕЗ ПОЛА')===gender
+  &&(normalized(row.color)||'БЕЗ ЦВЕТА')===color
   &&defaultExecution(row.material)===material
   &&defaultExecution(row.length)===length
   &&sizeKey(row.size)===size

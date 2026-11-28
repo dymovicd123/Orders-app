@@ -1,3 +1,4 @@
+import { explicitNoGender, requireCustomCharacteristics } from '../core/custom-characteristics.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
 import type { InventoryCycleCountApplyResponse, InventoryCycleCountSuggestionsResponse, InventoryStocktakeMutationResponse, InventoryStocktakeSession, InventoryStocktakeSessionsResponse } from '../../shared/api-contracts.ts'
@@ -481,11 +482,12 @@ export async function addInventoryStocktakeCombination(
   const rawSizes = Array.isArray(input.sizes) ? input.sizes : [input.size];
   // Explicit «БЕЗ РАЗМЕРА» is a real catalog choice with canonical empty size.
   // A genuinely omitted size is NOT a choice and stays invalid.
+  for (const rawSize of rawSizes) requireCustomCharacteristics({category:input.category,gender:input.gender,color:input.color,material:input.material,length:input.length,size:rawSize}, 'Найденный товар');
   const normalizedSizes = Array.from(new Set(rawSizes
     .filter(value => cleanText(value))
     .map(value => normalizeCatalogCombinationSize(value)))).slice(0, 40);
   const category = normalizeAudienceCategory(input.category, normalizedSizes[0] || input.size);
-  const gender = normalizeCatalogCombinationGender(input.gender);
+  const gender = explicitNoGender(input.gender) ? '' : normalizeCatalogCombinationGender(input.gender);
   const color = normalizeCatalogCombinationColor(input.color);
   if (!normalizedSizes.length) throw new Error(category === 'child' ? 'Выберите хотя бы один возраст.' : 'Выберите хотя бы один размер.');
   if (gender && gender !== 'ЖЕН' && gender !== 'МУЖ') throw new Error('Выберите пол из списка.');
@@ -495,7 +497,7 @@ export async function addInventoryStocktakeCombination(
   const referenceRows: Array<{ field: string; kind: string; value: string }> = [];
   const pushReference = (field: string, kind: string, value: string) => {
     const normalized = upperText(value);
-    if (!normalized || ((kind === 'material' || kind === 'length') && normalized === 'СТАНДАРТ')) return;
+    if (!normalized || (kind === 'color' && normalized === 'БЕЗ ЦВЕТА') || ((kind === 'material' || kind === 'length') && normalized === 'СТАНДАРТ')) return;
     if (!referenceRows.some(row => row.kind === kind && row.value === normalized)) referenceRows.push({ field, kind, value: normalized });
   };
   pushReference('material', 'material', material);

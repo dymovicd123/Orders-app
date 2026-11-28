@@ -1,0 +1,31 @@
+name: Branch2 explicit custom characteristics 20261128
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-explicit-custom-characteristics-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Confirm test-only target
+        run: |
+          grep -Fq '"name": "orders-app-branch2"' wrangler.jsonc
+          grep -Fq '"database_id": "0904a573-21ff-44d8-93b0-c9200f771702"' wrangler.jsonc
+      - run: npm ci --no-audit --no-fund
+      - name: Explicit absence and exact identity regression
+        run: node scripts/test-explicit-custom-characteristics-20261128.mjs
+      - name: Existing arrival and picker regressions
+        run: |
+          node scripts/test-main-arrival-canonical-sku-20261031.mjs
+          node scripts/test-arrival-materialization-reliability.mjs
+          node scripts/test-arrival-save-reliability.mjs
+          node scripts/test-main-source-picker-full-order-http-20261107.mjs
+      - run: npm run build

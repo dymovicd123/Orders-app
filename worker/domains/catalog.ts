@@ -1,3 +1,4 @@
+import { explicitNoGender, requireCustomCharacteristics } from '../core/custom-characteristics.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
 import { canonicalStockPositionValue, cleanText, normalizeAudienceCategory, normalizeCatalogCategory, toInt, upperText } from '../core/text.ts'
@@ -253,6 +254,7 @@ export async function assertCatalogGenderAllowedForProduct(
 export async function resolveCatalogGenderForProduct(db: D1Database, productId: number, value: unknown) {
   const explicitGender = normalizeCatalogCombinationGender(value);
   const scope = await getCatalogProductGenderScope(db, productId);
+  if (explicitNoGender(value)) return {scope, gender:''};
   if (explicitGender === 'ЖЕН' || explicitGender === 'МУЖ') {
     const allowed = assertCatalogGenderAllowedForScope(scope, explicitGender);
     return { scope, gender: allowed.gender };
@@ -537,7 +539,7 @@ export async function createCatalogCombinationV3(
   timestamp: string,
 ) {
   const category = normalizeAudienceCategory(input.category, input.sizeLabel);
-  const gender = normalizeCatalogCombinationGender(input.gender);
+  const gender = explicitNoGender(input.gender) ? '' : normalizeCatalogCombinationGender(input.gender);
   // New combinations store one stable punctuation-insensitive color spelling so
   // concurrent equivalent inputs cannot materialize two physical SKU identities.
   const color = catalogColorIdentity(input.color);
@@ -554,7 +556,7 @@ export async function createCatalogCombinationV3(
   if (!liveExecution?.id) {
     throw new Error('Нельзя создать позицию у удалённого исполнения или товара. Добавьте исполнение заново через Каталог.');
   }
-  if (gender !== 'ЖЕН' && gender !== 'МУЖ') throw new Error('Не указан пол конкретного варианта товара. Выберите «ЖЕН» или «МУЖ».');
+  if (gender !== 'ЖЕН' && gender !== 'МУЖ' && !explicitNoGender(input.gender)) throw new Error('Не указан пол конкретного варианта товара. Выберите «ЖЕН», «МУЖ» или «Без пола».');
   await assertCatalogGenderAllowedForProduct(db, input.productId, gender);
   const duplicate = await findCatalogCombinationV3(db, input.executionId, category, gender, color, sizeLabel);
   if (duplicate?.id) return { id: toInt(duplicate.id, 0), created: false };
@@ -1165,7 +1167,7 @@ export async function catalogActiveCharacteristicValueExists(db: D1Database, dbK
 
 export async function requireCatalogAdminReferenceValue(db: D1Database, dbKind: string, value: unknown, label: string) {
   const normalized = upperText(value);
-  if (!normalized || ((dbKind === 'material' || dbKind === 'length') && normalized === 'СТАНДАРТ')) return;
+  if (!normalized || (dbKind === 'color' && normalized === 'БЕЗ ЦВЕТА') || ((dbKind === 'material' || dbKind === 'length') && normalized === 'СТАНДАРТ')) return;
   if (await catalogReferenceDbValueExists(db, dbKind, normalized)) return;
   if (await catalogActiveCharacteristicValueExists(db, dbKind, normalized)) return;
   throw new Error(`${label} «${normalized}» отсутствует в справочнике и не используется активным Каталогом. Сначала добавьте значение в «Склад → Товары → Характеристики одежды».`);
@@ -1175,6 +1177,7 @@ export async function requireCatalogAdminReferenceValue(db: D1Database, dbKind: 
 export async function createCatalogVariant(db: D1Database, input: { productId?: unknown; category?: unknown; gender?: unknown; color?: unknown; material?: unknown; length?: unknown; sizeLabel?: unknown; sortOrder?: unknown }) {
   const productId = toInt(input.productId, 0);
   if (!productId) throw new Error('productId is required.');
+  requireCustomCharacteristics({category:input.category,gender:input.gender,color:input.color,material:input.material,length:input.length,size:input.sizeLabel});
   const product = await db.prepare(
     'SELECT id FROM catalog_products WHERE id = ? AND is_active = 1 LIMIT 1'
   ).bind(productId).first<{ id: number }>();
@@ -1198,7 +1201,7 @@ export async function createCatalogVariant(db: D1Database, input: { productId?: 
     const duplicate = await findCatalogCombinationV3(db, execution.id, category, gender, color, sizeLabel);
     if (duplicate?.id) throw new Error('Такая комбинация товара уже существует. Откройте существующую строку вместо создания дубля.');
     const created = await createCatalogCombinationV3(db, {
-      productId, executionId: execution.id, category, gender, color, material, length, sizeLabel, sortOrder,
+      productId, executionId: execution.id, category, gender: explicitNoGender(input.gender) ? 'БЕЗ ПОЛА' : gender, color, material, length, sizeLabel, sortOrder,
     }, createdAt);
     return { ok: true, id: created.id };
   }
@@ -1225,8 +1228,20 @@ export async function updateCatalogVariant(db: D1Database, id: number, input: { 
   const productId = input.productId === undefined ? toInt(existing.product_id, 0) : toInt(input.productId, 0);
   const targetSize = input.sizeLabel === undefined ? cleanText(existing.size_label) : normalizeCatalogCombinationSize(input.sizeLabel);
   const category = input.category === undefined ? normalizeAudienceCategory(existing.category, targetSize) : normalizeAudienceCategory(input.category, targetSize);
-  const genderResolution = await resolveCatalogGenderForProduct(db, productId, input.gender === undefined ? existing.gender : input.gender);
-  const gender = genderResolution.gender;
+  // A metadata-only edit/retirement must never guess a missing historical gender.
+  // When an operator supplies a characteristic, an empty value is not a choice.
+  const providedFacts = [
+    [input.category, 'тип'], [input.gender, 'пол'], [input.color, 'цвет'],
+    [input.material, 'материал'], [input.length, 'длину'], [input.sizeLabel, 'размер или возраст'],
+  ] as const;
+  for (const [value,label] of providedFacts) {
+    if (value !== undefined && !cleanText(value)) throw new Error('Явно укажите '+label+'. Используйте «Без пола», «Без цвета», «Без размера» или «Стандарт», если применимо.');
+  }
+  if (input.category !== undefined && !['ADULT','CHILD','ВЗРОСЛЫЙ','ДЕТСКИЙ'].includes(upperText(input.category))) throw new Error('Выберите тип товара.');
+  if (input.gender !== undefined && !['ЖЕН','МУЖ','БЕЗ ПОЛА'].includes(upperText(input.gender))) throw new Error('Выберите пол: ЖЕН, МУЖ или «Без пола».');
+  const gender = input.gender === undefined
+    ? normalizeCatalogCombinationGender(existing.gender)
+    : (await resolveCatalogGenderForProduct(db, productId, input.gender)).gender;
   const color = await resolveCatalogValueAlias(db, 'color', input.color === undefined ? normalizeCatalogCombinationColor(existing.color) : normalizeCatalogCombinationColor(input.color));
   const material = await resolveCatalogValueAlias(db, 'material', input.material === undefined ? canonicalStockPositionValue(existing.material) : canonicalStockPositionValue(input.material));
   const length = await resolveCatalogValueAlias(db, 'length', input.length === undefined ? canonicalStockPositionValue(existing.length) : canonicalStockPositionValue(input.length));

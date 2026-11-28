@@ -334,7 +334,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                                   value={item.gender || ''}
                                   onChange={(value) => updateEditorItem(index, 'gender', value)}
                                   options={[
-                                    { value: '', label: 'Не указан' },
+                                    { value: 'БЕЗ ПОЛА', label: 'Без пола' },
                                     { value: 'ЖЕН', label: 'Жен' },
                                     { value: 'МУЖ', label: 'Муж' },
                                   ]}
@@ -346,7 +346,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                                   value={item.color || ''}
                                   onChange={(value) => updateEditorItem(index, 'color', value)}
                                   placeholder="Цвет"
-                                  options={suggestionValues.colors}
+                                  options={[...new Set(['БЕЗ ЦВЕТА',...suggestionValues.colors])]}
                                 />
                               </label>
                               <label>
@@ -355,7 +355,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                                   value={item.material || ''}
                                   onChange={(value) => updateEditorItem(index, 'material', value)}
                                   placeholder="Материал"
-                                  options={suggestionValues.materials}
+                                  options={[...new Set(['СТАНДАРТ',...suggestionValues.materials])]}
                                 />
                               </label>
                               <label>
@@ -364,7 +364,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                                   value={item.length || ''}
                                   onChange={(value) => updateEditorItem(index, 'length', value)}
                                   placeholder="Длина"
-                                  options={suggestionValues.lengths}
+                                  options={[...new Set(['СТАНДАРТ',...suggestionValues.lengths])]}
                                 />
                               </label>
                               <label>

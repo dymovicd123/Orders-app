@@ -1,3 +1,4 @@
+import { requireCustomCharacteristics } from '../core/custom-characteristics.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
 import { canonicalStockPositionValue, cleanText, normalizeAudienceCategory, normalizeCatalogCategory, normalizeDate, normalizeOrderItemSourceType, toInt, upperText } from '../core/text.ts'
@@ -57,15 +58,12 @@ export function assertOrderItemInputs(items: OrderInput['items']) {
     // Only explicit manual-order forms are subject to this complete-identity
     // contract. Legacy rows and exact-SKU picker entries are unchanged.
     if (item?.manualCatalogEntry) {
-      const needed: Array<[unknown,string]> = [
-        [item.productName,'товар'],[item.audienceType,'тип'],[item.gender,'пол'],
-        [item.color,'цвет'],[item.material,'материал'],[item.length,'длину'],
-        [item.size,'размер или возраст'],
-      ];
-      const missing = needed.filter(([value])=>!cleanText(value)).map(([,label])=>label);
-      if(missing.length) throw new OrderInputValidationError(
-        `Позиция ${index+1}: заполните ${missing.join(', ')}. Выберите «Без размера» или «Без цвета» явно, если они не применяются.`
-      );
+      try {
+        if (!cleanText(item.productName)) throw new Error('Укажите название товара.');
+        requireCustomCharacteristics({category:item.audienceType,gender:item.gender,color:item.color,material:item.material,length:item.length,size:item.size}, 'Позиция '+(index+1));
+      } catch (error) {
+        throw new OrderInputValidationError(error instanceof Error ? error.message : 'Проверьте характеристики товара.');
+      }
     }
     if (!upperText(item?.productName)) continue
     const quantity = Number(item?.quantity ?? 1)

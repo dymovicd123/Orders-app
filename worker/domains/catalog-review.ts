@@ -1,3 +1,4 @@
+import { explicitNoGender, requireCustomCharacteristics } from '../core/custom-characteristics.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
 import type { CatalogReferenceOptions, CatalogResolutionContext, CatalogResolutionResponse } from '../../shared/api-contracts.ts'
@@ -442,7 +443,7 @@ export async function getCatalogReviewContext(db: D1Database, orderItemId: numbe
     if (product?.id) {
       execution = await findCatalogExecutionV3(db, product.id, facts.material, facts.length);
       if (execution?.id) {
-        existingVariant = await findCatalogCombinationV3(db, execution.id, facts.category, facts.gender, facts.color, facts.size);
+        existingVariant = await findCatalogCombinationV3(db, execution.id, facts.category, explicitNoGender(facts.gender) ? '' : facts.gender, facts.color, facts.size);
       }
     }
 
@@ -457,7 +458,7 @@ export async function getCatalogReviewContext(db: D1Database, orderItemId: numbe
       if (!knownMaterial) unknownFields.push('material');
       if (!knownLength) unknownFields.push('length');
       else if (lengthAlternatives.length > 0) unknownFields.push('length');
-      if (!facts.gender || (facts.gender !== 'ЖЕН' && facts.gender !== 'МУЖ')) unknownFields.push('gender');
+      if (!['ЖЕН','МУЖ','БЕЗ ПОЛА'].includes(facts.gender)) unknownFields.push('gender');
       if (!knownColor) unknownFields.push('color');
       if (!knownSize) unknownFields.push('size');
     }
@@ -554,15 +555,16 @@ export async function resolveCatalogReviewFacts(
   if (!product?.id && !requestedGenderScope) throw new Error('Для нового товара выберите назначение по полу: Женский, Мужской или Унисекс.');
   const color = await resolveCatalogValueAlias(db, 'color', normalizeCatalogCombinationColor(input.color ?? anchor.color_snapshot));
   const size = await resolveCatalogValueAlias(db, category === 'child' ? 'child_age' : 'size', normalizeCatalogCombinationSize(input.size ?? anchor.size_snapshot));
-  let gender = normalizeCatalogCombinationGender(input.gender ?? anchor.gender_snapshot);
-  if (!gender && product?.id && normalRows.length
+  const noGender = explicitNoGender(input.gender ?? anchor.gender_snapshot);
+  let gender = noGender ? '' : normalizeCatalogCombinationGender(input.gender ?? anchor.gender_snapshot);
+  if (!noGender && !gender && product?.id && normalRows.length
       && cleanText(input.color ?? anchor.color_snapshot)
       && cleanText(input.size ?? anchor.size_snapshot)) {
     gender = await inferUnambiguousCatalogReviewGender(db, {
       productId: product.id, category, material, length, color, size,
     });
   }
-  if (!gender && !product?.id) gender = catalogGenderForProductScope(requestedGenderScope || 'unisex');
+  if (!noGender && !gender && !product?.id) gender = catalogGenderForProductScope(requestedGenderScope || 'unisex');
 
   // Pure workshop tasks intentionally stop at the base product and never validate/create a warehouse SKU.
   if (!normalRows.length) {
@@ -587,11 +589,17 @@ export async function resolveCatalogReviewFacts(
 
   assertCatalogGenderAllowedForScope(requestedGenderScope || 'unisex', gender, product?.name || requestedProductName);
 
-  const legacyGenderException = Boolean(legacyUnknownGender && product?.id && requestedGenderScope === 'unisex' && !gender);
+  const legacyGenderException = Boolean(legacyUnknownGender && product?.id && requestedGenderScope === 'unisex' && !gender && !noGender);
   if (legacyUnknownGender && !legacyGenderException) {
     throw new Error('«Не удалось выяснить пол» доступно только когда существующий товар действительно требует выбора пола, а данных нет.');
   }
-  if (!legacyGenderException && gender !== 'ЖЕН' && gender !== 'МУЖ') throw new Error('Укажите пол конкретной вещи: Женский или Мужской. Пол базового товара не заменяет эту характеристику.');
+  if (!legacyGenderException && !noGender && gender !== 'ЖЕН' && gender !== 'МУЖ') throw new Error('Укажите пол конкретной вещи: Женский, Мужской или Без пола. Пол базового товара не заменяет эту характеристику.');
+  if (!legacyGenderException) requireCustomCharacteristics({
+    category: input.category ?? anchor.audience_type,
+    gender: noGender ? 'БЕЗ ПОЛА' : gender,
+    material: input.material ?? anchor.material_snapshot, length: input.length ?? anchor.length_snapshot,
+    color: input.color ?? anchor.color_snapshot, size: input.size ?? anchor.size_snapshot,
+  }, 'Уточнение товара');
 
   // A default length in a legacy order is not sufficient proof of a new execution.
   // Require a human choice when another active SKU matches all other characteristics.
@@ -704,7 +712,7 @@ export async function resolveCatalogReviewFacts(
     productId: product.id,
     executionId: execution.id,
     category,
-    gender,
+    gender: noGender ? 'БЕЗ ПОЛА' : gender,
     color,
     material: execution.material,
     length: execution.length,

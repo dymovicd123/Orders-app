@@ -11,8 +11,8 @@ export function createEmptyArrivalPosition(seed: Partial<InventoryArrivalPositio
     productName: seed.productName || '',
     category: seed.category === 'child' ? 'child' : 'adult',
     gender: seed.gender || '',
-    material: seed.material || 'СТАНДАРТ',
-    length: seed.length || 'СТАНДАРТ',
+    material: seed.material || '',
+    length: seed.length || '',
     sizes: seed.sizes?.length ? seed.sizes : [{ id: inventoryUiId('size'), size: '', color: '', quantity: 1 }],
   }
 }

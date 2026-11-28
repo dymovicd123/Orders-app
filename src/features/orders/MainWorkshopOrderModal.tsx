@@ -116,7 +116,7 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
        <MainManualChoiceInput label={quickChange==='size'?(item.audienceType==='ДЕТСКИЙ'?'Новый возраст':'Новый размер'):'Новый цвет'}
         required inputRef={first} value={item[quickChange]} onChange={value=>set(quickChange,value)}
         options={quickChange==='color'?['БЕЗ ЦВЕТА',...(suggestions?.colors||[])]:
-         item.audienceType==='ДЕТСКИЙ'?[...(suggestions?.childAges||[])]:
+         item.audienceType==='ДЕТСКИЙ'?['БЕЗ РАЗМЕРА',...(suggestions?.childAges||[])]:
          ['БЕЗ РАЗМЕРА',...(suggestions?.sizes||[])]}
         placeholder={quickChange==='color'?'Выберите или впишите цвет':'Выберите или впишите размер'}/>
       </div>:<>
@@ -131,7 +131,7 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
        </label>
        <MainManualChoiceInput label={item.audienceType==='ДЕТСКИЙ'?'Возраст':'Размер'} required
         value={item.size} onChange={value=>set('size',value)}
-        options={item.audienceType==='ДЕТСКИЙ'?suggestions?.childAges:['БЕЗ РАЗМЕРА',...(suggestions?.sizes||[])]}
+        options={['БЕЗ РАЗМЕРА',...(item.audienceType==='ДЕТСКИЙ'?(suggestions?.childAges||[]):(suggestions?.sizes||[]))]}
         placeholder={item.audienceType==='ДЕТСКИЙ'?'Например, 5 лет':'Например, 46'}/>
        <label className="main-workshop-field">Пол *
         <select value={item.gender} onChange={e=>set('gender',e.target.value)}>
@@ -141,9 +141,9 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
        <MainManualChoiceInput label="Цвет" required value={item.color}
         onChange={value=>set('color',value)} options={['БЕЗ ЦВЕТА',...(suggestions?.colors||[])]} placeholder="Выберите цвет или «Без цвета»"/>
        <MainManualChoiceInput label="Материал" required value={item.material}
-        onChange={value=>set('material',value)} options={suggestions?.materials} placeholder="Например, Замша велюр"/>
+        onChange={value=>set('material',value)} options={[...new Set(['СТАНДАРТ',...(suggestions?.materials||[])])]} placeholder="Например, Замша велюр"/>
        <MainManualChoiceInput label="Длина" required value={item.length}
-        onChange={value=>set('length',value)} options={suggestions?.lengths} placeholder="Например, Стандарт"/>
+        onChange={value=>set('length',value)} options={[...new Set(['СТАНДАРТ',...(suggestions?.lengths||[])])]} placeholder="Например, Стандарт"/>
       </div>
       </>}
       <small className="main-workshop-hint">{quickChange&&!editAll

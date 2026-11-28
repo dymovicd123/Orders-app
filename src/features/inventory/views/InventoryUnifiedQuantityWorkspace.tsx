@@ -89,13 +89,13 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   const [productSearch, setProductSearch] = useState('')
   const [newVariant, setNewVariant] = useState(false)
   const [firstVariant, setFirstVariant] = useState({
-    gender: '', material: 'СТАНДАРТ', length: 'СТАНДАРТ',
+    gender: '', material: '', length: '',
     color: '', size: '', quantity: '',
   })
   useEffect(() => {
-    setFirstVariant({ gender: '', material: 'СТАНДАРТ', length: 'СТАНДАРТ', color: '', size: '', quantity: '' })
+    setFirstVariant({ gender: '', material: '', length: '', color: '', size: '', quantity: '' })
   }, [current, source, mode])
-  const [inline, setInline] = useState<{ positionKey:string; color:string; kind:'size'|'color'; size:string; quantity:string } | null>(null)
+  const [inline, setInline] = useState<{ positionKey:string; color:string; kind:'size'|'color'; size:string; quantity:string; gender?:string } | null>(null)
   const [notice, setNotice] = useState('')
   const [showArrivalPrint, setShowArrivalPrint] = useState(false)
   const [lastArrival, setLastArrival] = useState<{ source: 'warehouse' | 'boutique'; variants: number; units: number } | null>(null)
@@ -192,9 +192,10 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     if(mode!=='arrival'&&mode!=='manual_set')return
     // «Без цвета» is an explicit catalog value, not an empty invalid input.
     const color=inline.color.trim()
+    const gender=sample.gender || inline.gender || ''
     const size=inline.size.trim(),quantity=Number(inline.quantity)
-    if((inline.kind==='color'&&!color)||!size||inline.quantity.trim()===''||!Number.isInteger(quantity)||quantity<(mode==='manual_set'?0:1)||quantity>999999){
-      setNotice('Выберите цвет, размер и целое количество от '+(mode==='manual_set'?'0':'1')+' до 999999.');return
+    if(!color||!['ЖЕН','МУЖ','БЕЗ ПОЛА'].includes(gender)||!size||inline.quantity.trim()===''||!Number.isInteger(quantity)||quantity<(mode==='manual_set'?0:1)||quantity>999999){
+      setNotice('Выберите пол, цвет, размер и целое количество от '+(mode==='manual_set'?'0':'1')+' до 999999.');return
     }
     if(activeGroup?.rows.some(row=>positionKey(row)===inline.positionKey &&
       (row.color||'').trim().toLocaleLowerCase('ru')===color.toLocaleLowerCase('ru') &&
@@ -203,7 +204,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     }
     const seed={
       productId:sample.productId, productName:sample.productName,
-      category:(sample.audienceType==='child'?'child':'adult') as 'child'|'adult', gender:sample.gender||'',
+      category:(sample.audienceType==='child'?'child':'adult') as 'child'|'adult', gender,
       material:sample.material||'СТАНДАРТ', length:sample.length||'СТАНДАРТ',
       color,size,quantity,
     }
@@ -214,15 +215,15 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   function addFirstCatalogVariant(group: Group) {
     if ((mode !== 'arrival' && mode !== 'manual_set') || !group.productId) return
     const category: 'adult' | 'child' = group.category === 'child' ? 'child' : 'adult'
-    const gender = group.genderScope === 'female' ? 'ЖЕН'
-      : group.genderScope === 'male' ? 'МУЖ' : firstVariant.gender.trim().toUpperCase()
+    const gender = firstVariant.gender.trim().toUpperCase()
     const quantity = Number(firstVariant.quantity)
-    if ((category === 'adult' && gender !== 'ЖЕН' && gender !== 'МУЖ')
+    if (!['ЖЕН','МУЖ','БЕЗ ПОЛА'].includes(gender)
+      || !firstVariant.material.trim() || !firstVariant.length.trim() || !firstVariant.color.trim()
       || !firstVariant.size.trim()
       || firstVariant.quantity.trim() === ''
       || !Number.isInteger(quantity) || quantity < (mode === 'arrival' ? 1 : 0)
       || quantity > 999999) {
-      setNotice('Укажите пол для взрослого товара, размер и корректное количество (для прихода от 1).')
+      setNotice('Укажите пол, цвет, материал, длину, размер и корректное количество. Для отсутствующей характеристики выберите «Без пола», «Без цвета», «Без размера» или «Стандарт».')
       return
     }
     const seed = {
@@ -633,20 +634,19 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
                 {(mode === 'arrival' || mode === 'manual_set') && activeGroup.productId ? <>
                   <p>{mode === 'arrival' ? 'Создайте первый вариант прямо в приходе.' : 'Укажите первый вариант и его фактический остаток.'}</p>
                   <div className="inventory-arrival-common-grid">
-                    {activeGroup.category !== 'child' && !['female','male'].includes(activeGroup.genderScope || '') &&
-                      <label>Пол <select value={firstVariant.gender} onChange={e=>setFirstVariant(old=>({...old,gender:e.target.value}))}>
-                        <option value="">Выберите пол</option><option value="ЖЕН">ЖЕН</option><option value="МУЖ">МУЖ</option>
+                    {<label>Пол <select value={firstVariant.gender} onChange={e=>setFirstVariant(old=>({...old,gender:e.target.value}))}>
+                        <option value="">Выберите пол</option><option value="ЖЕН">ЖЕН</option><option value="МУЖ">МУЖ</option><option value="БЕЗ ПОЛА">Без пола</option>
                       </select></label>}
-                    <label>Материал <input value={firstVariant.material} onChange={e=>setFirstVariant(old=>({...old,material:e.target.value}))} /></label>
-                    <label>Длина <input value={firstVariant.length} onChange={e=>setFirstVariant(old=>({...old,length:e.target.value}))} /></label>
+                    <label>Материал <input placeholder="Стандарт или материал" value={firstVariant.material} onChange={e=>setFirstVariant(old=>({...old,material:e.target.value}))} /></label>
+                    <label>Длина <input placeholder="Стандарт или длина" value={firstVariant.length} onChange={e=>setFirstVariant(old=>({...old,length:e.target.value}))} /></label>
                     <label>Цвет <input value={firstVariant.color} list="operation-first-color-values"
                       onChange={e=>setFirstVariant(old=>({...old,color:e.target.value}))} placeholder="Без цвета или цвет" />
-                      <datalist id="operation-first-color-values">{p.colorSuggestions.map(value=><option key={value} value={value}/>)}</datalist>
+                      <datalist id="operation-first-color-values">{[...new Set(['БЕЗ ЦВЕТА',...p.colorSuggestions])].map(value=><option key={value} value={value}/>)}</datalist>
                     </label>
                     <label>{activeGroup.category === 'child' ? 'Возраст' : 'Размер'}
                       <input value={firstVariant.size} list="operation-first-size-values"
                         onChange={e=>setFirstVariant(old=>({...old,size:e.target.value}))} placeholder="Размер" />
-                      <datalist id="operation-first-size-values">{(activeGroup.category === 'child' ? p.childAgeSuggestions : p.sizeSuggestions).map(value=><option key={value} value={value}/>)}</datalist>
+                      <datalist id="operation-first-size-values">{[...new Set(['БЕЗ РАЗМЕРА',...(activeGroup.category === 'child' ? p.childAgeSuggestions : p.sizeSuggestions)])].map(value=><option key={value} value={value}/>)}</datalist>
                     </label>
                     <label>{mode === 'arrival' ? 'Пришло' : 'Фактический остаток'}
                       <input type="number" min={mode === 'arrival' ? 1 : 0} step="1"
@@ -700,10 +700,11 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
                           <div className="stocktake-inline-add-head"><strong>{mode==='arrival'?'Добавить размер при приходе':'Добавить новый размер'}</strong>
                             <button type="button" className="ghost compact" onClick={()=>setInline(null)}>×</button></div>
                           <>
+                            {!rows[0]?.gender&&<label>Пол <select value={inline.gender||''} onChange={e=>setInline(v=>v&&({...v,gender:e.target.value}))}><option value="">Выберите пол</option><option value="ЖЕН">ЖЕН</option><option value="МУЖ">МУЖ</option><option value="БЕЗ ПОЛА">Без пола</option></select></label>}
                             <label>Размер
                               <select value={inline.size} onChange={e=>setInline(v=>v&&({...v,size:e.target.value}))}>
                                 <option value="">Выберите размер</option>
-                                {(rows[0]?.audienceType==='child'?p.childAgeSuggestions:p.sizeSuggestions)
+                                {[...new Set(['БЕЗ РАЗМЕРА',...(rows[0]?.audienceType==='child'?p.childAgeSuggestions:p.sizeSuggestions)])]
                                   .filter(v=>!rows.some(r=>r.size===v)).map(v=><option key={v} value={v}>{v}</option>)}
                               </select></label>
                             <label>{mode==='manual_set'?'Фактический остаток':'Количество'} <input type="number" min={mode==='manual_set'?'0':'1'} max="999999" value={inline.quantity}
@@ -723,12 +724,13 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
                         <div className="stocktake-inline-add-head"><strong>Добавить новый цвет</strong>
                           <button type="button" className="ghost compact" onClick={()=>setInline(null)}>×</button></div>
                         <>
+                          {!position.rows[0]?.gender&&<label>Пол <select value={inline.gender||''} onChange={e=>setInline(v=>v&&({...v,gender:e.target.value}))}><option value="">Выберите пол</option><option value="ЖЕН">ЖЕН</option><option value="МУЖ">МУЖ</option><option value="БЕЗ ПОЛА">Без пола</option></select></label>}
                           <label>Цвет <select value={inline.color} onChange={e=>setInline(v=>v&&({...v,color:e.target.value}))}>
-                            <option value="">Выберите цвет</option>{p.colorSuggestions
+                            <option value="">Выберите цвет</option>{[...new Set(['БЕЗ ЦВЕТА',...p.colorSuggestions])]
                               .filter(v=>!colors.has(v)).map(v=><option key={v} value={v}>{v}</option>)}
                           </select></label>
                           <label>Размер <select value={inline.size} onChange={e=>setInline(v=>v&&({...v,size:e.target.value}))}>
-                            <option value="">Выберите размер</option>{(position.rows[0]?.audienceType==='child'?p.childAgeSuggestions:p.sizeSuggestions)
+                            <option value="">Выберите размер</option>{[...new Set(['БЕЗ РАЗМЕРА',...(position.rows[0]?.audienceType==='child'?p.childAgeSuggestions:p.sizeSuggestions)])]
                               .map(v=><option key={v} value={v}>{v}</option>)}
                           </select></label>
                           <label>{mode==='manual_set'?'Фактический остаток':'Количество'} <input type="number" min={mode==='manual_set'?'0':'1'} max="999999" value={inline.quantity}
