@@ -54,33 +54,77 @@ function variantGroups(rows:Row[]){
   }
   return [...groups.values()].sort((a,b)=>compareRows(a.rows[0],b.rows[0])||a.title.localeCompare(b.title,'ru'))
 }
+type FocusMetric='free'|'issued'|'daysLeft'
+const metricLabels:Record<FocusMetric,string>={free:'Свободно',issued:'Выдано',daysLeft:'Дней запаса'}
+const metricShort:Record<FocusMetric,string>={free:'Св.',issued:'Выд.',daysLeft:'Дн.'}
+const metricOrder:FocusMetric[]=['free','issued','daysLeft']
+const metricText=(r:Row,m:FocusMetric)=>fmt(r[m],m==='daysLeft'?1:0)
+const colorTitle=(r:Row)=>r.color||'Без цвета'
+const sizeTitle=(r:Row)=>r.size||'Без размера'
+const variantState=(r:Row)=>r.free!==null&&r.free<0?'Резерв больше остатка':labels[r.risk]||r.risk
+const tone=(r:Row)=>r.free!==null&&r.free<0?'negative':r.risk
+function groupColors(rows:Row[]){
+  const groups=new Map<string|null,Row[]>()
+  for(const row of rows){const items=groups.get(row.color)||[];items.push(row);groups.set(row.color,items)}
+  return [...groups.values()].map(items=>({key:JSON.stringify(items[0].color),name:colorTitle(items[0]),rows:items.sort((a,b)=>sizeOrder(sizeTitle(a),sizeTitle(b))||compareRows(a,b))}))
+    .sort((a,b)=>compareRows([...a.rows].sort(compareRows)[0],[...b.rows].sort(compareRows)[0])||a.name.localeCompare(b.name,'ru'))
+}
 function CompactVariants({rows,days}:{rows:Row[];days:number}){
   const groups=useMemo(()=>variantGroups(rows),[rows])
-  const [sort,setSort]=useState<'risk'|'color'>('risk')
-  return <div className="coverage-report">
-    <div className="coverage-report-toolbar">
-      <span><strong>Варианты модели</strong><small> {rows.length} · выдачи за {days} дней</small></span>
-      <div className="coverage-switch" aria-label="Сортировка вариантов"><button type="button" className={sort==='risk'?'is-active':''} aria-pressed={sort==='risk'} onClick={()=>setSort('risk')}>По риску</button><button type="button" className={sort==='color'?'is-active':''} aria-pressed={sort==='color'} onClick={()=>setSort('color')}>По цвету и размеру</button></div>
+  const [focus,setFocus]=useState<FocusMetric>('free')
+  const [full,setFull]=useState(false)
+  const [selected,setSelected]=useState<number|null>(null)
+  const other=metricOrder.filter(m=>m!==focus)
+  return <div className="coverage-assortment">
+    <div className="coverage-assortment-toolbar">
+      <div><strong>Варианты модели</strong><small>{rows.length} вариантов · выдачи за {days} дней</small></div>
+      <div className="coverage-assortment-actions">
+        <div className="coverage-switch" aria-label="Выделить показатель">{metricOrder.map(m=><button key={m} type="button" className={focus===m?'is-active':''} aria-pressed={focus===m} onClick={()=>setFocus(m)}>{metricLabels[m]}</button>)}</div>
+        <button type="button" className="coverage-extra-toggle" aria-pressed={full} onClick={()=>setFull(v=>!v)}>{full?'Скрыть дополнительные данные':'Остаток, резерв и скорость'}</button>
+      </div>
     </div>
-    <div className="coverage-report-scroll" tabIndex={0} aria-label="Варианты товара">
-      <table className="coverage-report-table">
-        <thead><tr><th scope="col">Цвет</th><th scope="col">Размер</th><th scope="col">Остаток</th><th scope="col">Резерв</th><th scope="col">Свободно</th><th scope="col">Выдано</th><th scope="col">Дней запаса</th><th scope="col">Состояние</th></tr></thead>
-        {groups.map(g=>{
-          const sorted=[...g.rows].sort(sort==='risk'?compareRows:(a,b)=>(a.color||'').localeCompare(b.color||'','ru')||sizeOrder(a.size||'',b.size||'')||compareRows(a,b))
-          return <tbody key={g.key} className="coverage-report-group">
-            <tr className="coverage-report-group-title"><th scope="rowgroup" colSpan={8}><span>{g.title}</span><small>{g.rows.length} вариантов{g.rows.some(isRisk)?' · '+g.rows.filter(isRisk).length+' с риском':''}</small></th></tr>
-            {sorted.map(r=>{
-              const negative=r.free!==null&&r.free<0
-              const state=negative?'Резерв больше остатка':labels[r.risk]||r.risk
-              return <tr key={r.variantId} className={'coverage-variant coverage-report-row report-'+(negative?'negative':r.risk)}>
-                <th scope="row">{r.color||'Без цвета'}</th><td>{r.size||'Без размера'}</td><td>{fmt(r.physical)}</td><td>{fmt(r.reserved)}</td><td className="coverage-report-free">{fmt(r.free)}</td><td>{r.issued}</td><td>{fmt(r.daysLeft,1)}</td><td><span className="coverage-report-status"><i/>{state}</span></td>
-              </tr>
-            })}
-          </tbody>
+    <div className="coverage-assortment-guide">
+      <span>Размер → {metricLabels[focus].toLowerCase()} · {other.map(m=>metricLabels[m].toLowerCase()).join(' · ')}</span>
+      <span className="coverage-guide-status"><i className="coverage-dot-empty"/>Нет свободных с выдачами</span>
+      <span className="coverage-guide-status"><i className="coverage-dot-low"/>Риск дефицита</span>
+      <span className="coverage-guide-status"><i className="coverage-dot-check"/>Сверка учёта</span>
+      <span>— нет данных для расчёта</span>
+    </div>
+    {groups.map(g=>{
+      const m=totalsFor(g.rows)
+      return <section key={g.key} className="coverage-assortment-group">
+        <header className="coverage-assortment-heading">
+          <div><h4>{g.title}</h4><small>{g.rows.length} вариантов{m.risk?' · '+m.risk+' с риском':''}{m.checks?' · '+m.checks+' на сверку':''}</small></div>
+          <div className="coverage-group-metrics"><Metric label={m.partial?'Свободно учтено':'Свободно'} value={m.free===null?'—':fmt(m.free)+' шт.'}/><Metric label="Выдано" value={m.issued+' шт.'}/><Metric label="Мин. запас" value={m.coverage===null?'—':fmt(m.coverage,1)+' дн.'}/></div>
+        </header>
+        {groupColors(g.rows).map(c=>{
+          const t=totalsFor(c.rows)
+          const chosen=c.rows.find(r=>r.variantId===selected)
+          return <div key={c.key} className="coverage-color-row">
+            <div className="coverage-color-info"><strong>{c.name}</strong><small>{t.partial?'Учтено свободных':'Свободно'}: {fmt(t.free)} · Выдано: {t.issued}</small>{t.risk>0&&<small className="coverage-color-alert">{t.risk} с риском</small>}</div>
+            <div className="coverage-size-area">
+              <div className="coverage-size-list">{c.rows.map((r,i)=>{
+                const duplicate=c.rows.filter(v=>sizeTitle(v)===sizeTitle(r)).length>1
+                return <button key={r.variantId} type="button" className={'coverage-variant coverage-size-tile tile-'+tone(r)+(selected===r.variantId?' is-selected':'')} aria-pressed={selected===r.variantId} aria-label={c.name+' · Размер '+sizeTitle(r)+' · '+g.title+' · '+variantState(r)+(duplicate?' · запись '+(i+1):'')} onClick={()=>setSelected(selected===r.variantId?null:r.variantId)}>
+                  <span className="coverage-size-title"><strong>{sizeTitle(r)}</strong><i aria-hidden="true"/></span>
+                  {duplicate&&<small className="coverage-size-duplicate">{r.active?'Активный':'Архивный'} · {i+1}</small>}
+                  <span className="coverage-size-main"><small>{metricLabels[focus]}</small><b>{metricText(r,focus)}<small>{r[focus]===null?'':focus==='daysLeft'?' дн.':' шт.'}</small></b></span>
+                  <span className="coverage-size-secondary">{other.map(m=><span key={m}><small title={metricLabels[m]}>{metricShort[m]}</small><b>{metricText(r,m)}</b></span>)}</span>
+                  {full&&<span className="coverage-size-extra"><span>Остаток <b>{fmt(r.physical)}</b></span><span>Резерв <b>{fmt(r.reserved)}</b></span><span>Шт./день <b>{fmt(r.rate,2)}</b></span></span>}
+                  {(r.risk==='not-stocked'||r.risk==='check'||r.risk==='archived'||tone(r)==='negative')&&<small className="coverage-size-status">{variantState(r)}</small>}
+                </button>
+              })}</div>
+              {chosen&&<div className="coverage-size-detail" aria-live="polite">
+                <div className="coverage-size-detail-head"><div><strong>{c.name} · {sizeTitle(chosen)}</strong><small>{variantState(chosen)}</small></div><button type="button" className="secondary" onClick={()=>setSelected(null)}>Закрыть</button></div>
+                <div className="coverage-size-detail-metrics"><Metric label="Остаток" value={fmt(chosen.physical)}/><Metric label="Резерв" value={fmt(chosen.reserved)}/><Metric label="Свободно" value={fmt(chosen.free)}/><Metric label="Выдано" value={fmt(chosen.issued)}/><Metric label="Шт./день" value={fmt(chosen.rate,2)}/><Metric label="Дней запаса" value={fmt(chosen.daysLeft,1)}/></div>
+                {chosen.risk==='check'&&<small>Резерв по журналу: {chosen.activeReserved} шт. Остаток или резерв требуют сверки.</small>}
+                {chosen.risk==='not-stocked'&&<small>На выбранной точке нет записи остатка. Это не подтверждённый ноль.</small>}
+              </div>}
+            </div>
+          </div>
         })}
-      </table>
-    </div>
-    <small className="coverage-report-note">Прочерк — данных нет или расчёт невозможен. Ноль — подтверждённое значение остатка либо отсутствие выдач в журнале.</small>
+      </section>
+    })}
   </div>
 }
 export function InventoryStockCoverage({active}:{active:boolean}) {
