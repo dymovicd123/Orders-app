@@ -111,7 +111,7 @@ function handoverDateTimeLabel(value: string | null | undefined) {
 
 function App() {
   const [health, setHealth] = useState<ApiState | null>(null)
-  const [dbState, setDbState] = useState<ApiState | null>(null)
+  const [, setDbState] = useState<ApiState | null>(null)
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [orderPeriodStats, setOrderPeriodStats] = useState<OrderPeriodStats | null>(null)
   const [orderPageOffset, setOrderPageOffset] = useState(0)
