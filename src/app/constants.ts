@@ -172,7 +172,6 @@ export const FALLBACK_REFERENCE_DATA = {
 
 
 export const workspaceModules: WorkspaceModule[] = [
-  { id: 'target', label: 'Таргет', icon: '◎', note: 'Рекламные показатели и РНП', href: '#target', status: 'active' },
   { id: 'dashboard', label: 'Инфопанель', icon: '⌂', note: 'Сводка, быстрые действия и состояние базы', href: '#dashboard', status: 'active' },
   { id: 'orders', label: 'Заказы', icon: '▣', note: 'Создание, список и редактирование', href: '#orders', status: 'active' },
   { id: 'clients', label: 'Клиенты', icon: '☏', note: 'Все клиенты, постоянные, долги и история заказов', href: '#clients', status: 'active' },
@@ -181,6 +180,7 @@ export const workspaceModules: WorkspaceModule[] = [
   { id: 'finance', label: 'Финансы', icon: '₸', note: 'Живая финансовая сводка и способы оплаты', href: '#finance', status: 'active' },
   { id: 'team', label: 'Команда', icon: '◉', note: 'Сотрудники, оклады и рабочая база менеджеров', href: '#team', status: 'active' },
   { id: 'leads', label: 'Лиды', icon: '◎', note: 'Лиды и Call Centre как в старой системе', href: '#leads', status: 'active' },
+  { id: 'target', label: 'Таргет', icon: '◎', note: 'Рекламные показатели и РНП', href: '#target', status: 'active' },
   { id: 'plan', label: 'План', icon: '◈', note: 'Планы менеджеров, план отдела и выполнение', href: '#plan', status: 'active' },
   { id: 'reports', label: 'Отчёты', icon: '▥', note: 'Сводные отчёты отдельной вкладкой', href: '#reports', status: 'active' },
   { id: 'directory', label: 'Справочники', icon: '▦', note: 'Все значения, характеристики одежды и порядок в данных', href: '#references', status: 'ready' },
