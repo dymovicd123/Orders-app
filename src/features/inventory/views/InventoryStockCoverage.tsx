@@ -69,6 +69,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
   const [source,setSource]=useState('warehouse'),[days,setDays]=useState(30),[query,setQuery]=useState('')
   const [filter,setFilter]=useState<Filter>('all'),[refresh,setRefresh]=useState(0),[limit,setLimit]=useState(20)
   const [expanded,setExpanded]=useState<string|null>(null)
+  const [exporting,setExporting]=useState<'word'|'excel'|null>(null),[exportError,setExportError]=useState('')
   const [data,setData]=useState<Coverage|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('')
   useEffect(()=>{
     if(!active)return
@@ -89,9 +90,34 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
   const gaps=data?.gaps
   const hasGaps=!!gaps&&(gaps.unjournaledLines>0||gaps.unidentifiedDispatches>0||gaps.unidentifiedStock>0)
   const filters=coverageFilters
+  async function exportCoverage(format:'word'|'excel'){
+    if(!data?.ok||loading||exporting)return
+    setExporting(format);setExportError('')
+    try{
+      const args={coverage:data,filter,query}
+      let file:Blob
+      if(format==='word'){
+        const {buildStockCoverageDocx}=await import('./warehouseReportDocument')
+        file=await buildStockCoverageDocx(args)
+      }else{
+        const {buildStockCoverageXlsx}=await import('./warehouseReportExcel')
+        file=new Blob([new Uint8Array(buildStockCoverageXlsx(args))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+      }
+      const url=URL.createObjectURL(file)
+      const link=document.createElement('a')
+      link.href=url;link.download='Запасы-и-дефицит-'+(data.source==='warehouse'?'Склад':'Бутик')+'-'+data.start+'-'+data.end+(format==='word'?'.docx':'.xlsx')
+      document.body.appendChild(link);link.click();link.remove()
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+    }catch(e){setExportError(e instanceof Error?e.message:'Не удалось сформировать отчёт.')}
+    finally{setExporting(null)}
+  }
   function chooseFilter(next:Filter){setFilter(next);setLimit(20);setExpanded(null)}
   return <section className="demand-page stock-coverage" aria-label="Запасы и дефицит">
-    <header className="demand-top"><div><h2>Запасы и дефицит</h2><p>Остатки, выдачи и запас по каждой модели.</p></div><button type="button" className="demand-refresh" disabled={loading} onClick={()=>setRefresh(x=>x+1)}>Обновить</button></header>
+    <header className="demand-top"><div><h2>Запасы и дефицит</h2><p>Остатки, выдачи и запас по каждой модели.</p></div><div className="demand-top-actions">
+      <button className="demand-download" type="button" disabled={loading||!data?.ok||!!exporting} onClick={()=>void exportCoverage('word')}>{exporting==='word'?'Готовим документ…':'Отчёт Word'}</button>
+      <button className="demand-refresh" type="button" disabled={loading||!data?.ok||!!exporting} onClick={()=>void exportCoverage('excel')}>{exporting==='excel'?'Формируется…':'Отчёт Excel'}</button>
+      <button type="button" className="demand-refresh" disabled={loading} onClick={()=>setRefresh(x=>x+1)}>Обновить</button>
+    </div></header>
     <div className="coverage-toolbar">
       <div className="coverage-switch" aria-label="Точка">{[['warehouse','Склад'],['boutique','Бутик']].map(([key,label])=><button type="button" key={key} aria-pressed={source===key} className={source===key?'is-active':''} onClick={()=>setSource(key)}>{label}</button>)}</div>
       <div className="coverage-period-control">
@@ -102,6 +128,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
     </div>
     {loading&&<p className="demand-notice" role="status">Загрузка запасов…</p>}
     {error&&<p className="demand-notice" role="alert">{error}</p>}
+    {exportError&&<p className="demand-notice" role="alert">{exportError}</p>}
     {data&&<>
       <div className="coverage-overview">
         <button type="button" className="coverage-overview-total" onClick={()=>chooseFilter('all')}><strong>{allModels.length}</strong><span>моделей · {rows.length} вариантов</span></button>
@@ -119,6 +146,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
         <label className="coverage-filter"><span>Показать</span><select value={filter} onChange={e=>chooseFilter(e.target.value as Filter)}>{filters.map(f=><option key={f.key} value={f.key}>{f.title}</option>)}</select></label>
       </div>
       <div className="coverage-list-caption"><strong>{filters.find(f=>f.key===filter)?.title}</strong><span>{shown.length} моделей · {shown.reduce((n,g)=>n+g.rows.length,0)} вариантов{filter==='all'?' · дефицитные вверху':''}</span></div>
+      <small className="coverage-report-scope">Отчёты включают все варианты выбранной группы и поиска, независимо от раскрытия моделей.</small>
       <div className="coverage-models">
         {shown.slice(0,limit).map(g=>{
           const open=expanded===g.key
