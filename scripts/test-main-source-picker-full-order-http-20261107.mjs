@@ -305,6 +305,59 @@ try{
  assert.equal(editPaymentCount,1,'Existing posted payment changed during mixed item edit')
  console.log('MIXED_ITEMIZED_HTTP_PATCH_PASS: rejected invalid snapshot atomically; accepted 6 to 7, total 195200, retained 8000 payment, correct source and historical snapshot')
 
+
+ // A newly stocked red size-less variant is a legitimate explicit SKU even
+ // when the text resolver refuses the blank size because a sized sibling exists.
+ sql.prepare("INSERT INTO catalog_variants(id,product_id,stock_position_id,gender,color,material,length,size_label,category,is_active) VALUES(98531,98502,?,'ЖЕН','КРАСНЫЙ','КАШЕМИР','СТАНДАРТ','','adult',1)").run(executionId)
+ sql.prepare("INSERT INTO catalog_variants(id,product_id,stock_position_id,gender,color,material,length,size_label,category,is_active) VALUES(98532,98502,?,'ЖЕН','КРАСНЫЙ','КАШЕМИР','СТАНДАРТ','44','adult',1)").run(executionId)
+ for(const [id,size] of [[98531,''],[98532,'44']]){
+  sql.prepare("INSERT INTO inventory_stock(inventory_source,product_id,variant_id,product_name_snapshot,gender_snapshot,color_snapshot,material_snapshot,length_snapshot,size_snapshot,quantity,reserved_quantity) VALUES('boutique',98502,?,'QA SIZE PONCHO','ЖЕН','КРАСНЫЙ','КАШЕМИР','СТАНДАРТ',?,3,0)").run(id,size)
+ }
+ const redSeed=make(98521,'44','qa-red-replacement-create')
+ redSeed.items.push({...redSeed.items[0],catalogVariantId:98522,size:'46'})
+ redSeed.payments=[{paymentDate:'2026-11-07',method:'НАЛИЧКА',amount:20000,paymentKind:'primary'}]
+ const redOrder=await post(redSeed)
+ assert([200,201].includes(redOrder.status),JSON.stringify(redOrder.body))
+ const redId=redOrder.body.orderId
+ const redDetail=(await (await worker.fetch(new Request('https://test-only.invalid/api/orders/'+redId,{headers:{Cookie:'orders_session='+token}}),{DB:db})).json()).order
+ const redExpected=redDetail.items.map(row=>({
+  orderItemId:Number(row.id),catalogVariantId:Number(row.variantId),productName:row.productName,audienceType:row.audienceType,
+  gender:row.gender,color:row.color,material:row.material||'СТАНДАРТ',length:row.length||'СТАНДАРТ',size:row.size,
+  quantity:Number(row.quantity),unitPrice:Number(row.unitPrice),lineTotal:Number(row.lineTotal),
+  catalogPriceSnapshot:row.catalogPriceSnapshot??null,sourceType:row.sourceType,
+  workshopComment:row.workshopComment||null,workshopUrgent:Boolean(row.workshopUrgent),
+  workshopDueDate:row.workshopDueDate||null,workshopDueTime:row.workshopDueTime||null
+ }))
+ const redNext=[redExpected[0],{...redExpected[1],catalogVariantId:98531,color:'КРАСНЫЙ',size:'',shortageAcknowledged:true}]
+ const patchRed=async(requestId,items)=>{
+  const reply=await worker.fetch(new Request('https://test-only.invalid/api/orders/'+redId,{
+   method:'PATCH',headers:{Cookie:'orders_session='+token,'Content-Type':'application/json','X-Idempotency-Key':requestId},
+   body:JSON.stringify({requestId,orderDate:'2026-11-07',managerId,managerName:'QA Picker Manager',
+    customerName:'QA Customer',city:'Алматы',deliveryType:'Самовывоз',paymentCorrections:[],
+    itemContentReplacement:{expectedItems:redExpected,items}})
+  }),{DB:db})
+  return {status:reply.status,body:await reply.json()}
+ }
+ const beforeRed=sql.prepare('SELECT variant_id,quantity FROM order_items WHERE order_id=? AND quantity>0 ORDER BY id').all(redId)
+ const moneyBefore=sql.prepare('SELECT total_amount,received_amount,debt_amount,return_amount FROM orders WHERE id=?').get(redId)
+ const stockBefore=sql.prepare('SELECT variant_id,quantity FROM inventory_stock WHERE product_id=98502 ORDER BY id').all()
+ const wrongRed=await patchRed('qa-red-wrong-attributes', [redNext[0],{...redNext[1],color:'БЕЖЕВЫЙ'}])
+ assert.equal(wrongRed.status,400,'Wrong selected SKU must be rejected: '+JSON.stringify(wrongRed.body))
+ sql.prepare('UPDATE catalog_variants SET is_active=0 WHERE id=98531').run()
+ const retiredRed=await patchRed('qa-red-retired-variant',redNext)
+ assert.equal(retiredRed.status,400,'Inactive selected SKU must be rejected: '+JSON.stringify(retiredRed.body))
+ sql.prepare('UPDATE catalog_variants SET is_active=1 WHERE id=98531').run()
+ assert.deepEqual(sql.prepare('SELECT variant_id,quantity FROM order_items WHERE order_id=? AND quantity>0 ORDER BY id').all(redId),beforeRed)
+ const replacedRed=await patchRed('qa-red-exact-variant-replacement',redNext)
+ assert([200,201].includes(replacedRed.status),'Exact picker red SKU replacement failed: '+JSON.stringify(replacedRed.body))
+ const afterRed=sql.prepare('SELECT variant_id,quantity FROM order_items WHERE order_id=? AND quantity>0 ORDER BY variant_id').all(redId)
+ assert.deepEqual(afterRed.map(r=>[r.variant_id,r.quantity]),[[98521,1],[98531,1]])
+ const reservedRed=sql.prepare("SELECT variant_id,quantity FROM inventory_reservations WHERE order_id=? AND status='active' ORDER BY variant_id").all(redId)
+ assert.deepEqual(reservedRed.map(r=>[r.variant_id,r.quantity]),[[98521,1],[98531,1]])
+ assert.deepEqual(sql.prepare('SELECT total_amount,received_amount,debt_amount,return_amount FROM orders WHERE id=?').get(redId),moneyBefore)
+ assert.deepEqual(sql.prepare('SELECT variant_id,quantity FROM inventory_stock WHERE product_id=98502 ORDER BY id').all(),stockBefore)
+ console.log('EXACT_RED_SKU_EDITOR_HTTP_PASS: exact selected SKU, rejected mismatched and retired SKU, payments and physical stock unchanged')
+
  console.log('NORMAL_ORDER_READ_ONLY_CATALOG_PASS: exact already-known SKU or unresolved; never implicit catalog variant')
  console.log('MANUAL_ALL_SOURCE_HTTP_PASS: external-source SKU reused; new variation unresolved; no-color explicit; direct-HTTP required fields')
  console.log('EXACT_SIZE_HTTP_ORDER_PASS: persisted STANDARD, zero, no-size and safe incomplete Workshop tasks, no invented SKU or stock writes')
