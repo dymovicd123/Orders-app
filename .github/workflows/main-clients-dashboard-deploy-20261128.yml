@@ -1,0 +1,70 @@
+name: Main client cards and dashboard pace deployment
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/main-clients-dashboard-deploy-20261128.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ops-main-clients-dashboard-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-clients-dashboard-deploy-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1741390209564f95116230851c1bd8f826dda579
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Assert exact Main revision and isolated D1 binding
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "1741390209564f95116230851c1bd8f826dda579"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "1741390209564f95116230851c1bd8f826dda579"
+          grep -Eq '"name"[[:space:]]*:[[:space:]]*"orders-app"' wrangler.jsonc
+          grep -q '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+          ! grep -q '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+      - run: npm ci
+      - run: node scripts/test-clients-returns-dashboard-pace-20261128.mjs
+      - run: node scripts/test-historical-return-reconciliation-20261128.mjs
+      - run: npm run build
+      - name: Deploy pinned Main Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const src=readFileSync('wrangler.jsonc','utf8');
+          const safe=src.replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,'');
+          writeFileSync('.main-historical-verified.jsonc',safe);
+          NODE
+          npx --no-install wrangler deploy --config .main-historical-verified.jsonc --name orders-app --keep-vars --strict | tee /tmp/main-historical-deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/main-historical-deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Confirm actual live Main version and dashboard pace
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL" > /tmp/live-worker
+          grep -q 'historicalAggregateOnly' /tmp/live-worker
+          grep -q 'calculateDashboardPace' /tmp/live-worker
+          grep -q 'comparisonCurrent' /tmp/live-worker
+          grep -q 'historicalReconciliation' /tmp/live-worker
+          ! grep -q 'Выбранный вариант товара не совпадает с действующей позицией каталога' /tmp/live-worker
+          curl -fsS https://orders-app.orders-clothes.workers.dev/api/health | jq -e '.ok == true'
+          echo "MAIN_CLIENT_DASHBOARD_LIVE_VERIFIED revision=1741390209564f95116230851c1bd8f826dda579 version=$EXPECTED_VERSION"
