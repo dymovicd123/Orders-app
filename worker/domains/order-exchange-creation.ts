@@ -8,7 +8,7 @@ import type { CriticalOperationHandle } from './critical.ts'
 import { advanceCriticalOperation, beginCriticalOperation, completeCriticalOperation, CriticalOperationConflictError, criticalOperationEntityId, failCriticalOperation, insertCriticalMappedEntity, parseCriticalContext, updateCriticalOperationTargetFromLastInsert } from './critical.ts'
 import { applyCanonicalInventoryLifecycleEvent, canAutoApplyFreshWorkshopInbound, getOrderItemForReturnOrExchange, insertInventoryLifecycleEvent, inventoryLifecyclePendingReason, resolveInventoryLifecycleCandidate } from './lifecycle.ts'
 import { buildPaymentAndMoneyEventStatements, readOrderFinancialLedger, refundMoneyEventStatement, syncOrderFinancialLedger } from './money.ts'
-import { normalizeOrderItems } from './order-core.ts'
+import { assertOrderItemInputs, normalizeOrderItems } from './order-core.ts'
 import { buildItemizedOrderWritePlan, type ItemizedOrderWritePlan } from './order-pricing.ts'
 import { fulfillOrderReservationsV2, releaseOrderReservationV2, resolveCatalogProductAndVariantV2 } from './order-reservations.ts'
 import { getOrder, insertOrderContent } from './orders-write.ts'
@@ -44,6 +44,7 @@ export async function createExchange(
 ) {
   let criticalOperation: CriticalOperationHandle | null = null;
   try {
+  assertOrderItemInputs(input.newItem ? [input.newItem] : []);
   const operationStartedAt = new Date().toISOString();
   criticalOperation = await beginCriticalOperation(db, 'exchange_create', input.requestId, input, { startedAt: operationStartedAt });
   if (criticalOperation.cachedResponse) return criticalOperation.cachedResponse;
