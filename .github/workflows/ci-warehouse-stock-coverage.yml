@@ -10,6 +10,10 @@ on:
       - 'scripts/test-warehouse-stock-coverage-20261128.mjs'
       - 'scripts/test-warehouse-stock-coverage-ui-20261128.mjs'
       - 'src/features/inventory/views/inventory-stock-coverage.css'
+      - 'src/features/inventory/views/stockCoverageReportData.ts'
+      - 'src/features/inventory/views/warehouseReportExcel.ts'
+      - 'src/features/inventory/views/warehouseReportDocument.ts'
+      - 'scripts/test-warehouse-stock-coverage-reports-20261128.mjs'
       - '.github/workflows/ci-warehouse-stock-coverage.yml'
 permissions:
   contents: read
@@ -26,4 +30,7 @@ jobs:
       - run: node --experimental-strip-types scripts/test-warehouse-stock-coverage-20261128.mjs
       - run: node scripts/test-stage05-warehouse-demand.mjs
       - run: node scripts/test-warehouse-stock-coverage-ui-20261128.mjs
+      - run: node --experimental-strip-types scripts/test-warehouse-stock-coverage-reports-20261128.mjs
+      - run: node --experimental-strip-types scripts/test-warehouse-reports-excel-20261110.mjs
+      - run: node --experimental-strip-types scripts/test-warehouse-report-documents-20261111.mjs
       - run: npm run build
