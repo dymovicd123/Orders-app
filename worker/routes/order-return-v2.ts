@@ -9,6 +9,8 @@ import {submitUnifiedReturnV2WithReceiptPrototype,
 import {readVersionedReturnMoney} from '../domains/return-v2-financial-projection.ts'
 import {readOldReturnBaseline} from '../domains/return-v2-legacy-contract-baseline.ts'
 import {hasUnsafeActiveExchange} from '../domains/return-v2-safe-exchange-history.ts'
+import {postUnifiedReturnV2Prototype} from '../domains/return-v2-unified-posting-prototype.ts'
+import {historicalBaselineOnlyPlan} from '../domains/return-v2-historical-reconciliation.ts'
 import {cancelUnifiedReturnV2Prototype} from '../domains/return-v2-unified-cancel-prototype.ts'
 
 const endpoint=/^\/api\/orders\/(\d+)\/returns\/v2(?:\/(preview|\d+\/(?:receipt|cancel)))?$/
@@ -73,7 +75,7 @@ function disabled(message:string,code='return_v2_unavailable',status=409){
 function response(data:unknown,status=200){
  return json(data,{status,headers:{'Cache-Control':'no-store'}})
 }
-async function preview(db:D1Database,orderId:number){
+async function preview(db:D1Database,orderId:number,allowHistorical=false){
  const [lineEvidence,financial,history,baseline,unsafeExchange]=await Promise.all([
    previewUnifiedReturnV2LineEvidence(db,orderId),
    readVersionedReturnMoney(db,orderId),
@@ -97,6 +99,7 @@ async function preview(db:D1Database,orderId:number){
  ])
  const recent=await db.prepare(`SELECT up.id AS posting_id,up.return_id,up.posted_at,
     up.cash_refund,ret.status AS return_status,
+    (SELECT COUNT(*) FROM return_v2_unified_lines ul WHERE ul.posting_id=up.id) AS line_count,
     (SELECT COUNT(*) FROM return_v2_unified_lines ul
       WHERE ul.posting_id=up.id AND ul.action='physical_return_pending') AS shipped_count,
     (SELECT COUNT(*) FROM return_v2_unified_lines ul
@@ -114,7 +117,7 @@ async function preview(db:D1Database,orderId:number){
    WHERE up.order_id=? ORDER BY up.id DESC LIMIT 1`)
    .bind(orderId).first<{
      posting_id:number;return_id:number;posted_at:string;cash_refund:number;
-     return_status:string;shipped_count:number;reserved_count:number;
+     return_status:string;line_count:number;shipped_count:number;reserved_count:number;
      received_count:number;lifecycle_count:number;later_payments:number
    }>()
  const hasUnsupported=toInt(history?.old_v2_count,0)>0
@@ -136,7 +139,9 @@ async function preview(db:D1Database,orderId:number){
    :Math.max(0,paidIn-paidOut)
  const currentSale=financial.kind==='return_v2'
    ?financial.currentSale:Math.max(0,financial.totalAmount-baseline.reduction)
- const cancellationAvailable=Boolean(recent
+ const historicalReconciliation=allowHistorical&&!hasUnsupported&&financial.kind==='legacy'
+   ?await historicalBaselineOnlyPlan(db,orderId,baseline,financial.totalAmount):null
+ const cancellationAvailable=Boolean(recent&&recent.line_count>0
    &&toInt(history?.unified_count,0)===1
    &&toInt(history?.returns_count,0)===1+baseline.alreadyBaselined
    &&!hasUnsupported
@@ -145,8 +150,8 @@ async function preview(db:D1Database,orderId:number){
    &&recent.later_payments===0
    &&financial.kind==='return_v2'
    &&financial.orderVersion===recent.posted_at)
- return {ok:true,enabled:true,eligible,exclusive:financial.kind==='return_v2',
-   cancellation:recent?.return_status==='completed'?{
+ return {ok:true,enabled:true,eligible,exclusive:financial.kind==='return_v2',historicalReconciliation,
+   cancellation:recent?.return_status==='completed'&&recent.line_count>0?{
      postingId:recent.posting_id,returnId:recent.return_id,
      refundAmount:recent.cash_refund,
      hasSent:recent.shipped_count>0,
@@ -191,14 +196,22 @@ export async function handleOrderReturnV2Route(
   if(!await schemaReady(db))
    return disabled('Для Return V2 ещё не применены миграции тестовой базы. Данные не изменены.','return_v2_schema_unavailable',503)
   if(request.method==='GET'&&suffix==='preview'){
-   return response(await preview(db,orderId))
+   return response(await preview(db,orderId,actorRole==='admin'))
   }
   if(request.method==='POST'&&suffix===''){
    const input=await readJson<{
     requestId?:unknown;expectedOrderVersion?:unknown;
     items?:Array<{orderItemId:number;quantity:number;receiptIntent?:'pending'|'warehouse'|'boutique'|'no_stock'}>;
-    refundAmount?:unknown;refundMethod?:unknown
+    refundAmount?:unknown;refundMethod?:unknown;historicalBaselineOnly?:unknown;historicalAggregateOnly?:unknown
    }>(request)
+   if(input.historicalBaselineOnly===true){
+     if(actorRole!=='admin')return disabled('Сверка исторической покупки доступна только администратору.','return_v2_access_denied',403)
+     if(!Array.isArray(input.items)||input.items.length!==0||input.refundAmount!==0||String(input.refundMethod||'').trim())
+       return disabled('Историческая сверка не принимает товары и не выплачивает деньги.','return_v2_bad_history_input',400)
+     const saved=await postUnifiedReturnV2Prototype(db,{requestId:String(input.requestId||''),orderId,
+       expectedOrderVersion:String(input.expectedOrderVersion||''),items:[],refundAmount:0,historicalBaselineOnly:true,historicalAggregateOnly:input.historicalAggregateOnly===true})
+     return response({...saved,contractPosted:true,historicalReconciliation:true},saved.replayed?200:201)
+   }
    // A completed request must be replayable even after the sale is fully
    // terminated and the fresh preview has no selectable items. The domain
    // replay verifies the exact immutable fingerprint and return status.
