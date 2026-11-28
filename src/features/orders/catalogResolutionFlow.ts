@@ -127,12 +127,12 @@ export function initialDraft(source: Partial<Record<Field, string>> & { productN
   return {
     productId: context.product?.id || 0, productName: source.productName, createProduct: false,
     genderScope: context.product?.genderScope || '',
-    category: f?.category || 'adult', gender: f?.gender || '',
+    category: f?.category || 'adult', gender: linkedVariantProven ? (f?.gender || 'БЕЗ ПОЛА') : f?.gender || '',
     material: f?.material || '', length: f?.length || '',
     // Missing dimensions are known only when an already-linked canonical SKU proves them.
     // Never fill them from an unlinked tentative exactVariant: it may be a placeholder.
-    color: linkedVariantProven ? (f?.color || clean(source.color)) : clean(source.color),
-    size: linkedVariantProven ? (f?.size || clean(source.size)) : clean(source.size),
+    color: linkedVariantProven ? (f?.color || clean(source.color) || 'БЕЗ ЦВЕТА') : clean(source.color),
+    size: linkedVariantProven ? (f?.size || clean(source.size) || 'БЕЗ РАЗМЕРА') : clean(source.size),
   }
 }
 
@@ -226,7 +226,7 @@ export function nextQuestion(context: CatalogResolutionContext, draft: Draft, op
       return { kind: 'field', field: 'length' }
     }
     const needsCorrection = (context.unknownFields || []).includes(field) && !options.confirmed[field]
-    const missing = field === 'gender' ? !['ЖЕН', 'МУЖ'].includes(normalize(draft.gender))
+    const missing = field === 'gender' ? !['ЖЕН', 'МУЖ', 'БЕЗ ПОЛА'].includes(normalize(draft.gender))
       : field === 'category' ? needsCorrection
       : !clean(draft[field])
     if (needsCorrection || missing) {
