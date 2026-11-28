@@ -1,0 +1,112 @@
+name: Main legacy return obligations read-only audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-legacy-return-obligations-audit-20261128.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'audit/main-legacy-return-obligations-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Query only the verified production D1 using fixed SELECT statements
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_BASE_REF" = main
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_name": "orders_db_prod"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          ! grep -Fq 'orders_db_branch2' wrangler.jsonc
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          account=os.environ['CLOUDFLARE_ACCOUNT_ID']
+          token=os.environ['CLOUDFLARE_API_TOKEN']
+          assert account and token
+          url='https://api.cloudflare.com/client/v4/accounts/'+account+'/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query'
+          def select(label, sql):
+              sql=sql.strip()
+              assert re.match(r'(?i)^(WITH|SELECT)\b',sql) and not re.search(r'(?i)\b(UPDATE|DELETE|INSERT|REPLACE|DROP|ALTER|CREATE|ATTACH|DETACH|VACUUM|PRAGMA)\b',sql) and ';' not in sql
+              request=urllib.request.Request(url,data=json.dumps({'sql':sql,'params':[]}).encode(),headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},method='POST')
+              try:
+                  with urllib.request.urlopen(request,timeout=90) as response:
+                      payload=json.load(response)
+              except urllib.error.HTTPError as e:
+                  raise RuntimeError(label+' HTTP '+str(e.code)) from None
+              assert payload['success'] and all(x['success'] for x in payload['result']), label
+              rows=payload['result'][0]['results']
+              print(label+' '+json.dumps(rows,ensure_ascii=False,sort_keys=True),flush=True)
+              return rows
+          schema=select('SCHEMA',"""SELECT COUNT(*) AS tables FROM sqlite_master WHERE type='table' AND name IN ('orders','order_items','payments','returns','return_items','exchanges','inventory_reservations','workshop_tasks','return_v2_postings','return_v2_unified_postings','activity_log')""")
+          assert schema[0]['tables']==11
+          select('ALL_ORDERS',"""SELECT order_status,shipping_status,COUNT(*) AS orders,SUM(CASE WHEN debt_amount>0 THEN 1 ELSE 0 END) AS debt_orders FROM orders GROUP BY order_status,shipping_status ORDER BY order_status,shipping_status""")
+          common="""
+          WITH standalone AS MATERIALIZED (
+            SELECT r.id,r.order_id,r.amount,r.created_at,
+              COALESCE((SELECT SUM(ri.quantity) FROM return_items ri WHERE ri.return_id=r.id),0) AS returned_units,
+              COALESCE((SELECT SUM(ri.amount) FROM return_items ri WHERE ri.return_id=r.id),0) AS returned_line_amount,
+              CASE WHEN instr(lower(COALESCE(r.comment,'')),'отмен')>0 OR instr(lower(COALESCE(r.comment,'')),'отказ')>0 OR instr(COALESCE(r.comment,''),'Отмен')>0 OR instr(COALESCE(r.comment,''),'Отказ')>0 THEN 1 ELSE 0 END AS cancellation_hint
+            FROM returns r
+            WHERE COALESCE(r.status,'completed')<>'cancelled'
+              AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')
+          ), target AS MATERIALIZED (
+            SELECT o.id,o.order_status,o.shipping_status,o.total_amount,o.received_amount,o.return_amount,o.debt_amount,
+              CASE WHEN EXISTS(SELECT 1 FROM return_v2_postings p WHERE p.order_id=o.id) OR EXISTS(SELECT 1 FROM return_v2_unified_postings p WHERE p.order_id=o.id) THEN 1 ELSE 0 END AS v2,
+              COALESCE((SELECT SUM(CASE WHEN p.amount>0 THEN p.amount ELSE 0 END) FROM payments p WHERE p.order_id=o.id),0) AS paid,
+              COALESCE((SELECT SUM(CASE WHEN r.amount>0 THEN r.amount ELSE 0 END) FROM returns r WHERE r.order_id=o.id AND COALESCE(r.status,'completed')<>'cancelled'),0) AS refunded,
+              (SELECT COUNT(*) FROM standalone s WHERE s.order_id=o.id) AS standalone_count,
+              COALESCE((SELECT SUM(s.returned_units) FROM standalone s WHERE s.order_id=o.id),0) AS returned_units,
+              COALESCE((SELECT SUM(s.returned_line_amount) FROM standalone s WHERE s.order_id=o.id),0) AS returned_line_amount,
+              COALESCE((SELECT MAX(s.cancellation_hint) FROM standalone s WHERE s.order_id=o.id),0) AS cancellation_hint,
+              (SELECT MAX(s.created_at) FROM standalone s WHERE s.order_id=o.id) AS last_return_at,
+              COALESCE((SELECT SUM(oi.quantity) FROM order_items oi WHERE oi.order_id=o.id AND oi.quantity>0),0) AS order_units,
+              COALESCE((SELECT SUM(oi.line_total) FROM order_items oi WHERE oi.order_id=o.id AND oi.quantity>0),0) AS line_total,
+              (SELECT COUNT(*) FROM inventory_reservations ir WHERE ir.order_id=o.id AND ir.status IN ('active','unresolved')) AS open_reserves,
+              (SELECT COUNT(*) FROM inventory_reservations ir WHERE ir.order_id=o.id AND ir.status='fulfilled') AS fulfilled_reserves,
+              (SELECT COUNT(*) FROM workshop_tasks wt WHERE wt.order_id=o.id AND wt.status IN ('active','ready') AND wt.quantity>0) AS open_workshop,
+              (SELECT COUNT(*) FROM exchanges e WHERE e.order_id=o.id AND COALESCE(e.status,'completed')<>'cancelled') AS active_exchanges
+            FROM orders o
+            WHERE COALESCE(o.return_amount,0)<>0 OR EXISTS(SELECT 1 FROM returns r WHERE r.order_id=o.id)
+          ), evidence AS MATERIALIZED (
+            SELECT t.*,
+              EXISTS(SELECT 1 FROM activity_log a WHERE a.order_id=t.id AND a.created_at>t.last_return_at AND a.event_type IN ('order_updated','order_shipped','payment_created')) AS later_activity,
+              CASE WHEN standalone_count=0 THEN 'exchange_or_inactive_only'
+                WHEN v2=1 THEN 'has_v2_history'
+                WHEN active_exchanges>0 THEN 'legacy_mixed_exchange'
+                WHEN returned_units=0 AND paid>0 AND refunded=paid AND shipping_status='not_sent' AND fulfilled_reserves=0 THEN 'legacy_unsent_all_cash_returned_no_lines'
+                WHEN returned_units=0 AND paid>0 AND refunded=paid THEN 'legacy_all_cash_returned_no_lines_other_shipping'
+                WHEN returned_units=0 THEN 'legacy_no_lines_other_cash'
+                WHEN order_units>0 AND returned_units>=order_units THEN 'legacy_all_units_selected'
+                ELSE 'legacy_partial_units_selected' END AS cohort
+            FROM target t
+          )
+          """
+          select('RETURN_COHORTS',common+"""SELECT cohort,order_status,shipping_status,COUNT(*) AS orders,
+            SUM(CASE WHEN debt_amount>0 THEN 1 ELSE 0 END) AS debt_orders,
+            SUM(CASE WHEN open_reserves>0 THEN 1 ELSE 0 END) AS with_open_reserves,
+            SUM(CASE WHEN open_workshop>0 THEN 1 ELSE 0 END) AS with_open_workshop,
+            SUM(CASE WHEN later_activity=1 THEN 1 ELSE 0 END) AS with_later_activity,
+            SUM(CASE WHEN cancellation_hint=1 THEN 1 ELSE 0 END) AS with_cancellation_text,
+            SUM(CASE WHEN paid<>received_amount OR refunded<>return_amount THEN 1 ELSE 0 END) AS cash_cache_mismatch,
+            SUM(CASE WHEN debt_amount<>MAX(0,total_amount-paid+CASE WHEN v2=1 THEN refunded ELSE 0 END) THEN 1 ELSE 0 END) AS recorded_formula_mismatch
+            FROM evidence GROUP BY cohort,order_status,shipping_status ORDER BY cohort,order_status,shipping_status""")
+          select('LEGACY_SELECTED_LINES_AND_DEBT',common+"""SELECT
+            COUNT(*) AS orders,
+            SUM(CASE WHEN debt_amount>0 THEN 1 ELSE 0 END) AS positive_debt,
+            SUM(CASE WHEN returned_line_amount>0 AND debt_amount>0 THEN 1 ELSE 0 END) AS debt_and_selected_line_value,
+            SUM(CASE WHEN line_total<>total_amount THEN 1 ELSE 0 END) AS line_total_differs,
+            SUM(CASE WHEN paid=refunded AND paid>0 THEN 1 ELSE 0 END) AS fully_refunded_cash,
+            SUM(CASE WHEN open_reserves>0 OR open_workshop>0 THEN 1 ELSE 0 END) AS open_obligations
+            FROM evidence WHERE v2=0 AND standalone_count>0 AND active_exchanges=0 AND order_status<>'deleted'""")
+          select('ALL_ORDER_CASH_CACHE',"""WITH p AS (SELECT order_id,SUM(CASE WHEN amount>0 THEN amount ELSE 0 END) paid FROM payments GROUP BY order_id),r AS (SELECT order_id,SUM(CASE WHEN amount>0 AND COALESCE(status,'completed')<>'cancelled' THEN amount ELSE 0 END) refunded FROM returns GROUP BY order_id) SELECT COUNT(*) AS orders_checked, SUM(CASE WHEN COALESCE(p.paid,0)<>COALESCE(o.received_amount,0) THEN 1 ELSE 0 END) AS received_mismatch,SUM(CASE WHEN COALESCE(r.refunded,0)<>COALESCE(o.return_amount,0) THEN 1 ELSE 0 END) AS refund_mismatch FROM orders o LEFT JOIN p ON p.order_id=o.id LEFT JOIN r ON r.order_id=o.id""")
+          print('MAIN_READ_ONLY_AUDIT_COMPLETE')
+          PY
