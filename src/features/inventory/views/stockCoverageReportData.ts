@@ -1,6 +1,6 @@
 export type Row = {
   variantId:number; productId:number|null; product:string; category:string|null; gender:string|null; color:string|null; material:string|null; length:string|null; size:string|null;
-  active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number;
+  active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number; issueDays:number; forecastState:'unavailable'|'no-evidence'|'empty'|'estimated'|'insufficient';
   free:number|null; rate:number|null; daysLeft:number|null; risk:string
 }
 export type Coverage = {
@@ -8,12 +8,12 @@ export type Coverage = {
   gaps:{unjournaledLines:number;unidentifiedDispatches:number;unidentifiedStock:number}|null; rows:Row[]
 }
 export type Filter='all'|'attention'|'zero'|'check'|'ok'|'unknown'|'archived'
-export const labels:Record<string,string>={empty:'Нет свободных',low:'Риск дефицита',ok:'Есть запас',check:'Нужно сверить',archived:'Архивный вариант','no-evidence':'Нет выдач в журнале','no-stock':'Нет свободных, спрос неизвестен','not-stocked':'Не числится на точке'}
-export const priority:Record<string,number>={empty:0,low:1,check:2,ok:3,'no-evidence':4,'no-stock':5,'not-stocked':6,archived:7}
+export const labels:Record<string,string>={empty:'Нет свободных',low:'Риск дефицита',ok:'Есть запас',check:'Нужно сверить',archived:'Архивный вариант',insufficient:'Мало данных для прогноза','no-evidence':'Нет выдач в журнале','no-stock':'Нет свободных, спрос неизвестен','not-stocked':'Не числится на точке'}
+export const priority:Record<string,number>={empty:0,low:1,check:2,ok:3,insufficient:4,'no-evidence':4,'no-stock':5,'not-stocked':6,archived:7}
 export const fmt=(n:number|null,digits=0)=>n===null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:digits})
 export const isRisk=(r:Row)=>r.risk==='empty'||r.risk==='low'
 export const isZero=(r:Row)=>r.free!==null&&r.free<=0
-export const isUnknown=(r:Row)=>['no-evidence','no-stock','not-stocked'].includes(r.risk)
+export const isUnknown=(r:Row)=>['insufficient','no-evidence','no-stock','not-stocked'].includes(r.risk)
 export const modelKey=(r:Row)=>r.productId===null?'unknown:'+r.variantId:'product:'+r.productId
 export const matchesFilter=(r:Row,f:Filter)=>f==='all'||(f==='attention'?isRisk(r):f==='zero'?isZero(r):f==='unknown'?isUnknown(r):r.risk===f)
 export const compareRows=(a:Row,b:Row)=>(priority[a.risk]??9)-(priority[b.risk]??9)||(a.daysLeft??Infinity)-(b.daysLeft??Infinity)||b.issued-a.issued||a.variantId-b.variantId
@@ -55,7 +55,8 @@ export const metricOrder:FocusMetric[]=['free','issued','daysLeft']
 export const metricText=(r:Row,m:FocusMetric)=>fmt(r[m],m==='daysLeft'?1:0)
 export const colorTitle=(r:Row)=>r.color||'Без цвета'
 export const sizeTitle=(r:Row)=>r.size||'Без размера'
-export const variantState=(r:Row)=>r.free!==null&&r.free<0?'Резерв больше остатка':labels[r.risk]||r.risk
+export const variantState=(r:Row)=>r.free!==null&&r.free<0?'Резерв больше остатка':(labels[r.risk]||r.risk)+(r.forecastState==='insufficient'&&r.risk!=='insufficient'?' · мало данных для прогноза':'')
+export const forecastHint=(r:Row)=>r.forecastState==='insufficient'?'Для прогноза нужно не менее 5 выданных единиц в 3 разных дня. Сейчас: '+r.issued+' шт., '+r.issueDays+' дн.':r.forecastState==='estimated'?'Ориентир по зарегистрированным выдачам; дни наличия товара не учтены.':r.forecastState==='empty'?'Свободного остатка нет.':'Нет данных для расчёта.'
 export const tone=(r:Row)=>r.free!==null&&r.free<0?'negative':r.risk
 export function groupColors(rows:Row[]){
   const groups=new Map<string|null,Row[]>()
@@ -84,8 +85,8 @@ export function coverageReportData(args:CoverageReportArgs){
  const gaps=coverage.gaps
  const notes=[
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
- 'Свободно = остаток − резерв. Скорость = выдачи / дни периода. Дни запаса = max(0, свободно) / скорость. Минимум дней — среди активных вариантов с рассчитанным прогнозом.',
- 'Риск: не более 3 свободных единиц или 7 дней запаса при наличии выдач. Ноль выдач не доказывает отсутствие спроса. Прочерк — неизвестное значение или невозможность расчёта.',
+ 'Свободно = остаток − резерв. Скорость = выдачи / дни периода. Дни запаса = свободно / скорость, только если зарегистрировано не менее 5 единиц в 3 разных дня. При подтверждённом нулевом свободном остатке и наличии выдач — 0 дней. Минимум дней — среди активных вариантов с рассчитанным прогнозом.',
+ 'Риск: не более 3 свободных единиц или 7 дней запаса при наличии выдач. Ноль выдач не доказывает отсутствие спроса. Прочерк — неизвестное значение, недостаточно наблюдений или невозможность расчёта. Пороги предварительные; дни фактического наличия не учитываются.',
  'История старых выдач, возвратов и обменов может быть неполной. '+(gaps?'Без журнала: '+gaps.unjournaledLines+'; выдачи без идентификатора: '+gaps.unidentifiedDispatches+'; остатки без идентификатора: '+gaps.unidentifiedStock+'.':''),
  ...(!coverage.reserveModel?['Учёт резервов не подтверждён; прогноз не рассчитывается.']:[]),
  ]
