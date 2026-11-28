@@ -54,7 +54,18 @@ jobs:
           class Statement{
             constructor(sql,params=[]){this.sql=sql;this.params=params}
             bind(...params){return new Statement(this.sql,params)}
-            payload(){return {sql:this.sql,params:this.params.map(v=>v===null?null:String(v))}}
+            payload(){
+              // D1 REST params are strings; preserve the Worker integer binding
+              // semantics explicitly, including comparisons against SUM().
+              let index=0
+              const sql=this.sql.replace(/\?/g,()=>{
+                const v=this.params[index++]
+                if(typeof v==='number'){assert(Number.isSafeInteger(v));return 'CAST(? AS INTEGER)'}
+                return '?'
+              })
+              assert.equal(index,this.params.length,'Unexpected SQL placeholder count')
+              return {sql,params:this.params.map(v=>v===null?null:String(v))}
+            }
             async all(){assert.match(this.sql.trim(),/^(SELECT|WITH)\b/i);return (await query(this.payload()))[0]}
             async first(column){const r=(await this.all()).results[0]??null;return column&&r?r[column]:r}
             async run(){throw Error('Unexpected non-batch write')}
@@ -68,6 +79,9 @@ jobs:
           const one=async(sql,...p)=>{const x=await all(sql,...p);assert.equal(x.length,1);return x[0]}
           const prior=await all('SELECT id,order_id,return_id,final_total,cash_refund FROM return_v2_unified_postings WHERE request_id=?',requestId)
           if(prior.length){assert.equal(prior.length,1);assert.equal(prior[0].final_total,0);assert.equal(prior[0].cash_refund,0);console.log('ALREADY_POSTED_NO_REPEAT_WRITE');process.exit(0)}
+          const typeProof=await one('SELECT typeof(?) AS type, (SELECT SUM(15))=? AS sum_matches',15,15)
+          assert.deepEqual(typeProof,{type:'integer',sum_matches:1})
+          console.log('D1_INTEGER_BINDING_PROOF_PASS')
           const candidates=await all(`SELECT o.id,oi.id AS item_id,r.id AS return_id,o.updated_at,o.total_amount,o.received_amount,o.return_amount,o.debt_amount,o.pricing_mode,r.comment
               FROM orders o JOIN order_items oi ON oi.order_id=o.id AND oi.quantity=1
               JOIN returns r ON r.order_id=o.id AND COALESCE(r.status,'completed')='completed'
@@ -119,7 +133,7 @@ jobs:
           const after=await stock();assert.equal(after.quantity,sb.quantity);assert.equal(after.reserved_quantity,sb.reserved_quantity-1)
           assert.equal((await reserve()).status,'released');assert.deepEqual(await otherReserves(),ob);assert.deepEqual(await movements(),mb);assert.deepEqual(await financialEvents(),fb)
           const item=await one('SELECT quantity,line_total FROM order_items WHERE id=? AND order_id=?',itemId,id);assert.equal(item.quantity,0);assert.equal(item.line_total,0)
-          const money=await readVersionedReturnMoney(db,id);assert.equal(money.kind,'return_v2');assert.equal(money.currentSale,0);assert.equal(money.netHeld,0);assert.equal(money.debt,0)
+          const money=await readVersionedReturnMoney(db,id);assert.equal(money.kind,'return_v2');assert.equal(money.currentSale,0);assert.equal(money.netHeld,0);assert.equal(money.customerDebt,0)
           const replay=await postUnifiedReturnV2Prototype(db,input);assert.equal(replay.replayed,true);assert.equal(batches,1)
           console.log('BRANCH2_HISTORICAL_CANCELLATION_VERIFIED '+JSON.stringify({fullTermination:true,debtZero:true,cashUnchanged:true,additionalRefund:0,reservationReleased:1,physicalStockDelta:0,otherReservationsUnchanged:true,physicalMovementsUnchanged:true,financialEventsUnchanged:true,replaySafe:true}))
           JS
