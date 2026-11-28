@@ -497,7 +497,7 @@ export async function addInventoryStocktakeCombination(
   const referenceRows: Array<{ field: string; kind: string; value: string }> = [];
   const pushReference = (field: string, kind: string, value: string) => {
     const normalized = upperText(value);
-    if (!normalized || ((kind === 'material' || kind === 'length') && normalized === 'СТАНДАРТ')) return;
+    if (!normalized || (kind === 'color' && normalized === 'БЕЗ ЦВЕТА') || ((kind === 'material' || kind === 'length') && normalized === 'СТАНДАРТ')) return;
     if (!referenceRows.some(row => row.kind === kind && row.value === normalized)) referenceRows.push({ field, kind, value: normalized });
   };
   pushReference('material', 'material', material);
