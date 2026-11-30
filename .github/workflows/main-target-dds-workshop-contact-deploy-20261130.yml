@@ -1,0 +1,111 @@
+name: Main Target DDS Workshop Contact deployment
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-target-dds-workshop-contact-deploy-20261130.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ops-main-target-rnp-release
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-target-dds-workshop-contact-deploy-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 55f60bc1c9818b3149bff2302cca6db716a6dbb0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Assert exact Main revision and isolated D1 binding
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "55f60bc1c9818b3149bff2302cca6db716a6dbb0"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "55f60bc1c9818b3149bff2302cca6db716a6dbb0"
+          grep -Eq '"name"[[:space:]]*:[[:space:]]*"orders-app"' wrangler.jsonc
+          grep -Fq '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+          ! grep -Fq '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          test "$(git hash-object migrations/0143_target_daily_metrics.sql)" = "ad448866d30a596c71c6d7d806231f917d5c1929"
+          test -z "$(git diff d62f3dcdb274f55e0d5b2eafe3f3f3154d30d378 HEAD)"
+      - run: npm ci
+      - run: npm run release:check
+      - run: npm run build
+      - name: Verify actual Main D1 and order read before deploying
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {listOrders} from './worker/domains/orders-read.ts'
+          import {readTargetBusiness} from './worker/domains/target.ts'
+          const endpoint='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query'
+          let reads=0
+          async function read(sql,params=[]){
+            assert.match(sql.trim(),/^(SELECT|WITH|PRAGMA table_info\()/i)
+            assert(!/;\s*\S/.test(sql.trim()))
+            const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params})})
+            const j=await r.json()
+            assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read failed: '+JSON.stringify(j.errors||[]))
+            const x=j.result[0];reads+=Number(x.meta?.rows_read||0)
+            return {results:x.results,meta:x.meta}
+          }
+          const db={prepare(sql){const make=params=>({bind:(...args)=>make(args),all:()=>read(sql,params),first:async()=> (await read(sql,params)).results[0]??null,run:()=>{throw Error('Write forbidden')}});return make([])}}
+          const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+          const start=date.slice(0,7)+'-01'
+          const result=await listOrders(db,new URL('https://orders-app.orders-clothes.workers.dev/api/orders?limit=100&offset=0&status=all&shippingStatus=all&archiveMode=active&managerId=0&includePaymentCount=1&dateFrom='+start+'&dateTo='+date))
+          assert(result.ok&&Array.isArray(result.orders))
+          const summary=await readTargetBusiness(db,[start,date],date)
+          assert(Array.isArray(summary.days))
+          console.log('MAIN_POSTMIGRATION_READ_PASS',result.totalCount,'rows_read',reads)
+          NODE
+      - name: Deploy pinned Main Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "55f60bc1c9818b3149bff2302cca6db716a6dbb0"
+          node --input-type=module - <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const src=readFileSync('wrangler.jsonc','utf8');
+          const safe=src.replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,'');
+          writeFileSync('.main-target-verified.jsonc',safe);
+          NODE
+          npx --no-install wrangler deploy --config .main-target-verified.jsonc --name orders-app --keep-vars --strict | tee /tmp/deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify live Main version, assets and API
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL" > /tmp/live-worker
+          grep -q 'target_daily_metrics' /tmp/live-worker
+          grep -q 'workshop:debt-correction:' /tmp/live-worker
+          grep -q 'DDS_INSUFFICIENT_FUNDS' /tmp/live-worker
+          grep -Fq 'Укажите номер телефона клиента перед созданием заказа.' /tmp/live-worker
+          grep -Fq 'Укажите имя клиента перед созданием заказа.' /tmp/live-worker
+          HOST=https://orders-app.orders-clothes.workers.dev
+          for i in 1 2 3; do curl -fsS "$HOST/api/health" | jq -e '.ok == true'; done
+          for endpoint in '/api/orders?limit=100' '/api/target/month?month=2026-11&type=messages' '/api/target/month?month=2026-11&type=traffic'; do
+            STATUS=$(curl -sS -o /tmp/anonymous.json -w '%{http_code}' "$HOST$endpoint")
+            test "$STATUS" = "401"
+            jq -e '.ok == false' /tmp/anonymous.json
+          done
+          curl -fsS "$HOST/" > /tmp/main-index.html
+          ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/main-index.html | head -1)
+          test -n "$ASSET"
+          curl -fsS "$HOST$ASSET" > /tmp/main-app.js
+          test -s /tmp/main-app.js
+          echo "MAIN_TARGET_DDS_WORKSHOP_CONTACT_LIVE_VERIFIED revision=55f60bc1c9818b3149bff2302cca6db716a6dbb0 version=$EXPECTED_VERSION"
