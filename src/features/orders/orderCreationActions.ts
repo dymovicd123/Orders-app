@@ -231,6 +231,9 @@ export function createOrderCreationActions({
       if (!Number(createDraft.managerId || 0)) {
         throw new Error('Выберите менеджера перед сохранением заказа.')
       }
+      if (!String(createDraft.customerName || '').trim()) {
+        throw new Error('Укажите имя клиента перед сохранением заказа.')
+      }
       const orderPaymentMethod = String(createDraft.orderPaymentMethod || '').trim()
         || String(createDraft.payments.find((payment) => String(payment.method || '').trim())?.method || '').trim()
       const pricingReadiness = evaluateItemizedCreatePricing(createDraft.items, createDraft.payments)
@@ -254,7 +257,7 @@ export function createOrderCreationActions({
         managerId: createDraft.managerId || undefined,
         managerName: createDraft.managerName,
         customerPhone: createDraft.customerPhone,
-        customerName: createDraft.customerName,
+        customerName: String(createDraft.customerName || '').trim(),
         city: createDraft.city,
         deliveryType: createDraft.deliveryType,
         orderPaymentMethod,
