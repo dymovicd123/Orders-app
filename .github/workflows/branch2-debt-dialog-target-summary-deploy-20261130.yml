@@ -1,0 +1,131 @@
+name: Branch2 debt dialog and target summary deployment
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - '.github/workflows/branch2-debt-dialog-target-summary-deploy-20261130.yml'
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-debt-dialog-target-summary-deploy-20261130'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b6efc9bdddc689b6e154d5849e870e4eab6c85c2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Assert exact isolated Branch2 configuration
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b6efc9bdddc689b6e154d5849e870e4eab6c85c2"
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "b6efc9bdddc689b6e154d5849e870e4eab6c85c2"
+          grep -Fq '"name": "orders-app-branch2"' wrangler.jsonc
+          grep -Fq '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          ! grep -Fq '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+      - run: npm ci
+      - run: node scripts/test-simple-dds-ledger-20261110.mjs
+      - run: node scripts/test-dds-edit-pagination-supervisor-20261117.mjs
+      - run: node scripts/test-payment-method-validation-20261116.mjs
+      - run: node --experimental-strip-types scripts/test-stage04-fast-workshop-settlements.mjs
+      - run: node --experimental-strip-types scripts/test-stage04c-workshop-payments.mjs
+      - run: node --experimental-strip-types scripts/test-target-rnp-20261128.mjs
+      - run: npm run build
+      - run: node --experimental-strip-types scripts/test-warehouse-stock-coverage-20261128.mjs
+      - run: node scripts/test-stage05-warehouse-demand.mjs
+      - run: node scripts/test-warehouse-stock-coverage-ui-20261128.mjs
+      - run: node --experimental-strip-types scripts/test-warehouse-stock-coverage-reports-20261128.mjs
+      - run: node --experimental-strip-types scripts/test-warehouse-reports-excel-20261110.mjs
+      - run: node --experimental-strip-types scripts/test-warehouse-report-documents-20261111.mjs
+      - name: Read-only D1 preflight for financial ledgers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query';
+          async function read(sql){
+            assert.match(sql.trim(),/^SELECT\b/i);
+            const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql})});
+            const j=await r.json();
+            if(!r.ok||!j.success||!j.result?.[0]?.success)throw Error('Branch2 financial preflight failed');
+            return j.result[0].results;
+          }
+          const schema=await read("SELECT name FROM sqlite_master WHERE name IN ('dds_entries','dds_entry_edits','dds_edit_cas_guard','dds_edit_audit','workshop_settlement_events','workshop_settlement_capture_control','trg_workshop_settlement_no_update','trg_workshop_settlement_no_delete')");
+          assert.equal(schema.length,8);
+          const dds=await read("SELECT COUNT(*) AS n,COALESCE(SUM(CASE kind WHEN 'funding' THEN amount WHEN 'reversal_expense' THEN amount ELSE -amount END),0) AS balance FROM dds_entries");
+          const workshop=await read("SELECT COUNT(*) AS n,COALESCE(SUM(amount_delta),0) AS balance FROM workshop_settlement_events");
+          const control=await read("SELECT enabled FROM workshop_settlement_capture_control WHERE id=1");
+          assert.equal(control.length,1);
+          assert([0,1].includes(control[0].enabled));
+          console.log('READ_ONLY_FINANCIAL_PREFLIGHT',JSON.stringify({dds,workshop,control}));
+          NODE
+      - name: Read-only target month aggregate on actual Branch2 D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readTargetBusiness} from './worker/domains/target.ts'
+          import {monthDates} from './shared/targetMetrics.ts'
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query'
+          async function read(sql,params){
+            assert.match(sql.trim(),/^(SELECT|WITH)\b/i)
+            const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params})})
+            const j=await r.json()
+            if(!r.ok||!j.success||!j.result?.[0]?.success)throw Error('Branch2 read-only target smoke failed: '+(j.errors||[]).map(e=>e.message).join('; '))
+            return {results:j.result[0].results}
+          }
+          const db={prepare(sql){return {bind(...params){return {all:()=>read(sql,params)}}}}}
+          const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+          const result=await readTargetBusiness(db,monthDates(today.slice(0,7)),today)
+          assert.equal(result.sales.newCustomers,result.days.reduce((sum,d)=>sum+d.newCustomers,0))
+          assert(result.sales.newCustomers<=result.sales.orders)
+          assert.equal(result.expectedBudgets,result.days.length*2)
+          if(!result.complete)assert.equal(result.costPerCustomer,null)
+          assert(!JSON.stringify(result).includes('customer_id'))
+          console.log('TARGET_AGGREGATES_READ_ONLY_PASS',JSON.stringify({days:result.days.length,knownBudgets:result.knownBudgets,expectedBudgets:result.expectedBudgets,newCustomers:result.sales.newCustomers,orders:result.sales.orders}))
+          NODE
+      - name: Deploy pinned Branch2 Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "b6efc9bdddc689b6e154d5849e870e4eab6c85c2"
+          node --input-type=module - <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const src=readFileSync('wrangler.jsonc','utf8');
+          const safe=src.replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,'');
+          writeFileSync('.branch2-explicit-verified.jsonc',safe);
+          NODE
+          npx --no-install wrangler deploy --config .branch2-explicit-verified.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify live Branch2 version and anonymous access protection
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL" > /tmp/live-worker
+          grep -q 'target_daily_metrics' /tmp/live-worker
+          grep -q 'unjournaledLines' /tmp/live-worker
+          grep -q 'workshop:manual-debt:' /tmp/live-worker
+          grep -q 'DDS_INSUFFICIENT_FUNDS' /tmp/live-worker
+          grep -q 'costPerCustomer' /tmp/live-worker
+          curl -fsS https://orders-app-branch2.orders-clothes.workers.dev/api/health | jq -e '.ok == true'
+          STATUS=$(curl -sS -o /tmp/anonymous.json -w '%{http_code}' 'https://orders-app-branch2.orders-clothes.workers.dev/api/target/month?month=2026-11&type=messages')
+          test "$STATUS" = "401"
+          jq -e '.ok == false' /tmp/anonymous.json
+          echo "BRANCH2_DEBT_DIALOG_TARGET_SUMMARY_LIVE_VERIFIED revision=b6efc9bdddc689b6e154d5849e870e4eab6c85c2 version=$EXPECTED_VERSION"
