@@ -23,7 +23,7 @@ type Stock={id:number;inventory_source:string;variant_id:number;quantity:number;
 type PreparedLine={orderItemId:number;quantity:number;originalQty:number;unitPrice:number;
   value:number;action:Exclude<ReturnV2LineAction,'needs_review'>;reservation:Res|null;
   source:string;variant:number|null;oldStatus:string;receiptIntent:ReturnV2ReceiptIntent;
-  fulfilledQty:number;exchangedOldQty:number;legacyUnloggedShipping:boolean;unrestoredCorrection:boolean}
+  fulfilledQty:number;dispatchedQty:number;workshopPhysical:boolean;exchangedOldQty:number;legacyUnloggedShipping:boolean;unrestoredCorrection:boolean}
 export class ReturnV2UnifiedPostingConflict extends Error {
   readonly status=409
   readonly code='return_v2_unified_posting_conflict'
@@ -132,8 +132,10 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
       if(!task?.count)reject('Связанное цеховое задание не найдено.')
     }else if(act==='physical_return_pending'){
       const isLegacy=line.reasonCode==='legacy_sent_fulfilled_without_dispatch'
-      if(result.length!==1||result[0].status!=='fulfilled'
-        ||result[0].quantity!==line.fulfilledQuantity
+      const workshopPhysical=line.sourceType==='workshop'
+      if((workshopPhysical
+          ? result.length!==0||isLegacy||line.fulfilledQuantity!==0
+          : result.length!==1||result[0].status!=='fulfilled'||result[0].quantity!==line.fulfilledQuantity)
         ||(isLegacy?line.dispatchedQuantity!==0
           :line.dispatchedQuantity!==line.contractQuantity+line.postedV2PhysicalQuantity+line.exchangedOldQuantity))
         reject('Выдача позиции перестала соответствовать журналу отправок.')
@@ -150,6 +152,7 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
     ).bind(line.orderItemId,wanted.orderId).first<{quantity:number;unit_price:number;
       stock_writeoff_status:string;source_type:string;variant_id:number|null;is_workshop:number}>()
     if(!actual||actual.quantity!==line.contractQuantity||actual.unit_price!==line.soldUnitPrice
+      ||(act==='physical_return_pending'&&Boolean(Number(actual.is_workshop))!==(line.sourceType==='workshop'))
       ||(act==='cancel_workshop_obligation'&&Number(actual.is_workshop)!==1)
       ||(act==='cancel_unreserved_obligation'&&(Number(actual.is_workshop)!==0
         ||!['pending_reservation','not_reserved','unreserved',''].includes(String(actual.stock_writeoff_status||'')))))
@@ -202,7 +205,8 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
       originalQty:effectiveQty,unitPrice:line.soldUnitPrice,value,action:act,
       reservation,source:actual.source_type,variant:actual.variant_id,
       oldStatus:actual.stock_writeoff_status,receiptIntent:requested.receiptIntent,
-      fulfilledQty:line.fulfilledQuantity,
+      fulfilledQty:line.fulfilledQuantity,dispatchedQty:line.dispatchedQuantity,
+      workshopPhysical:act==='physical_return_pending'&&Number(actual.is_workshop)===1,
       exchangedOldQty:line.exchangedOldQuantity,
       legacyUnloggedShipping:line.reasonCode==='legacy_sent_fulfilled_without_dispatch',
       unrestoredCorrection:line.reasonCode==='reshipped_after_unrestored_correction'})
@@ -434,6 +438,23 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
           AND EXISTS(SELECT 1 FROM workshop_tasks wt
             WHERE wt.order_id=order_items.order_id AND wt.order_item_id=order_items.id
               AND wt.status IN ('active','invoice','ready','done'))`
+      : line.action==='physical_return_pending'&&line.workshopPhysical
+      ? `AND is_workshop=1
+          AND NOT EXISTS(SELECT 1 FROM inventory_reservations r
+            WHERE r.order_item_id=order_items.id)
+          AND (SELECT COALESCE(SUM(di.quantity),0)
+            FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+            WHERE di.order_item_id=order_items.id AND d.order_id=order_items.order_id
+              AND di.source_type='workshop' AND di.cancelled_quantity=0 AND di.movement_id IS NULL)=?
+          AND NOT EXISTS(SELECT 1 FROM order_dispatch_items di
+            LEFT JOIN order_dispatches d ON d.id=di.dispatch_id
+            WHERE di.order_item_id=order_items.id
+              AND (d.id IS NULL OR d.order_id<>order_items.order_id OR di.source_type<>'workshop'
+                OR di.quantity<=0 OR di.cancelled_quantity<>0 OR di.movement_id IS NOT NULL))
+          AND (SELECT COALESCE(SUM(ei.quantity),0)
+            FROM exchange_items ei JOIN exchanges e ON e.id=ei.exchange_id
+            WHERE ei.order_item_id=order_items.id AND ei.role='old'
+              AND e.order_id=order_items.order_id AND e.status='completed')=?`
       : line.action==='physical_return_pending'&&line.legacyUnloggedShipping
       ? `AND EXISTS(SELECT 1 FROM inventory_reservations r
           WHERE r.order_item_id=order_items.id AND r.status='fulfilled' AND r.quantity=?)
@@ -478,7 +499,7 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
          AND ${noUnreversedDispatchSql('order_items.id')}`
     const guardArgs=['cancel_workshop_obligation','cancel_unreserved_obligation'].includes(line.action)
       ? [] : line.action==='physical_return_pending'
-      ? [line.fulfilledQty,...(line.legacyUnloggedShipping?[]:[line.fulfilledQty,line.exchangedOldQty])] : [r!.id,line.quantity===r!.quantity?r!.quantity:r!.quantity-line.quantity,
+      ? (line.workshopPhysical?[line.dispatchedQty,line.exchangedOldQty]:[line.fulfilledQty,...(line.legacyUnloggedShipping?[]:[line.fulfilledQty,line.exchangedOldQty])]) : [r!.id,line.quantity===r!.quantity?r!.quantity:r!.quantity-line.quantity,
         line.quantity===r!.quantity?'released':r!.status]
     const sameItemHistoryGuard=line.action==='cancel_unshipped_reservation'
       ? `AND NOT EXISTS(
