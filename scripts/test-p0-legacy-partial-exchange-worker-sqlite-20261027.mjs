@@ -192,6 +192,14 @@ try {
     items: [{ productName:name, audienceType:'ВЗРОСЛЫЙ', gender:'ЖЕН',color,material:'СТАНДАРТ',length:'СТАНДАРТ',size,sourceType:'warehouse',quantity:2,unitPrice:10000,catalogPriceSnapshot:null }],
     payments:[{paymentDate:'2026-10-20',method:'НАЛИЧКА',paymentKind:'primary',amount:5000}],
   }
+  for(const [suffix,fields] of [['missing-name',{customerName:''}],['blank-name',{customerName:'   '}],['missing-phone',{customerPhone:''}],['invalid-phone',{customerPhone:'нет номера'}]]){
+    const before=count('orders'),customers=count('customers')
+    const requestId='stability-required-contact-'+suffix
+    const rejected=await api('/api/orders','POST',{...orderPayload,...fields,requestId},{expectedStatus:400,requestId})
+    assert.equal(rejected.data.code,'order_input_invalid')
+    assert.equal(count('orders'),before)
+    assert.equal(count('customers'),customers)
+  }
   const created = await api('/api/orders','POST',orderPayload,{expectedStatus:201,requestId:orderPayload.requestId})
   const orderId=Number(created.data.orderId)
   assert(orderId>0,'Created order must have canonical ID')
