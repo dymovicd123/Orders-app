@@ -71,7 +71,7 @@ const post=async (payload)=>{
 }
 const make=(variantId,size,requestId)=>({
  requestId,orderDate:'2026-11-07',
- managerId,managerName:'QA Picker Manager',customerName:'QA Customer',
+ managerId,managerName:'QA Picker Manager',customerPhone:'77010000001',customerName:'QA Customer',
  city:'Алматы',deliveryType:'Самовывоз',sourceType:'boutique',
  workshopStatus:'ready',orderStatus:'active',pricingMode:'itemized_v1',
  items:[{productName:'QA SIZE PONCHO',catalogVariantId:variantId,
@@ -278,7 +278,7 @@ try{
    method:'PATCH',headers:{Cookie:'orders_session='+token,'Content-Type':'application/json','X-Idempotency-Key':requestId},
    body:JSON.stringify({
     requestId,orderDate:'2026-11-07',managerId,managerName:'QA Picker Manager',
-    customerName:'QA Customer',city:'Алматы',deliveryType:'Самовывоз',
+    customerPhone:'77010000001',customerName:'QA Customer',city:'Алматы',deliveryType:'Самовывоз',
     paymentCorrections:[],
     itemContentReplacement:{expectedItems:expected,items},
    })
