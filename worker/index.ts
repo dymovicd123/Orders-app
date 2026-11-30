@@ -82,7 +82,7 @@ import { readTeamAttendance, saveTeamAttendance } from './domains/team-attendanc
 import { listTeamScheduleWeek, saveTeamScheduleWeek, type WeekScheduleInput } from './domains/team-weekly-schedule.ts'
 import { canManageTeamSchedule } from './domains/team-schedule-access.ts'
 import { bulkUpdateWorkshopTasks, listWorkshopTasks, readWorkshopCounts, updateWorkshopTask } from './domains/workshop.ts'
-import { activateWorkshopSettlements, postWorkshopSettlementPayment, readWorkshopSettlementLedger, readWorkshopSettlementSummary, reverseWorkshopSettlementPayment } from './domains/workshop-settlements.ts'
+import { activateWorkshopSettlements, postWorkshopManualDebt, reverseWorkshopManualDebt, postWorkshopSettlementPayment, readWorkshopSettlementLedger, readWorkshopSettlementSummary, reverseWorkshopSettlementPayment } from './domains/workshop-settlements.ts'
 import { countUnpricedWorkshopCompletions, listUnpricedWorkshopCompletions, confirmUnpricedWorkshopCompletionCost } from './domains/workshop-settlement-prices.ts'
 import { getWarehouseAttentionSummary } from './domains/warehouse-attention.ts'
 
@@ -915,6 +915,19 @@ export default {
         const input = await readJson<{ requestId?: unknown; amount?: unknown; method?: unknown; comment?: unknown }>(request);
         input.requestId = cleanText(input.requestId) || cleanText(request.headers.get('X-Idempotency-Key'));
         return json(await postWorkshopSettlementPayment(env.DB, input, (authUser as AuthUser).id), { status: 201 });
+      }
+      if (url.pathname === '/api/workshop/settlements/manual-debt' && request.method === 'POST') {
+        const denied = requireAdminUser(authUser, 'Ручное начисление долга доступно только администратору.');
+        if (denied) return denied;
+        const input = await readJson<{ requestId?: unknown; amount?: unknown; comment?: unknown }>(request);
+        input.requestId = cleanText(input.requestId) || cleanText(request.headers.get('X-Idempotency-Key'));
+        return json(await postWorkshopManualDebt(env.DB, input, (authUser as AuthUser).id), { status: 201 });
+      }
+      const manualDebtReverseMatch = url.pathname.match(/^\/api\/workshop\/settlements\/manual-debt\/(\d+)\/reverse$/);
+      if (manualDebtReverseMatch && request.method === 'POST') {
+        const denied = requireAdminUser(authUser, 'Отмена ручного долга доступна только администратору.');
+        if (denied) return denied;
+        return json(await reverseWorkshopManualDebt(env.DB, Number(manualDebtReverseMatch[1]), await readJson<{ reason?: unknown }>(request), (authUser as AuthUser).id), { status: 201 });
       }
       const workshopSettlementReverseMatch = url.pathname.match(/^\/api\/workshop\/settlements\/payments\/(\d+)\/reverse$/);
       if (workshopSettlementReverseMatch && request.method === 'POST') {
