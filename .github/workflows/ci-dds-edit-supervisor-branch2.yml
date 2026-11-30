@@ -4,6 +4,9 @@ on:
     branches: [branch2]
     paths:
       - 'worker/domains/dds.ts'
+      - 'worker/domains/workshop-settlements.ts'
+      - 'src/features/workshop/WorkshopSettlementsPanel.tsx'
+      - 'scripts/test-stage04-fast-workshop-settlements.mjs'
       - 'worker/domains/dds-directory.ts'
       - 'worker/index.ts'
       - 'migrations/0139_dds_entry_edits_audit.sql'
@@ -30,5 +33,7 @@ jobs:
           node scripts/test-simple-dds-ledger-20261110.mjs
           node scripts/test-dds-edit-pagination-supervisor-20261117.mjs
           node scripts/test-payment-method-validation-20261116.mjs
+          node --experimental-strip-types scripts/test-stage04-fast-workshop-settlements.mjs
+          node --experimental-strip-types scripts/test-stage04c-workshop-payments.mjs
       - name: Complete build
         run: npm run build
