@@ -31,7 +31,7 @@ const match=(regex,description)=>{
 }
 const guard=match(/db\.prepare\(\`(SELECT json\('ORDER_METADATA_STALE'\)[\s\S]*?)\`\)\.bind\(id,m\.orderDate/, 'Real metadata CAS missing')
 const insert=match(/db\.prepare\(\`(INSERT INTO customers[\s\S]*?)\`\)\.bind\(/,'New identity insert missing')
-const update=match(/db\.prepare\(\`(UPDATE orders SET order_date=\?[\s\S]*?)\`\)\.bind\(p\.nextOrderDate/,'Scoped order update missing')
+const update=match(/db\.prepare\(\`(UPDATE orders SET order_date=\?[\s\S]*?)\`\+v1Exclusion\)\.bind\(p\.nextOrderDate/,'Scoped order update missing')
 assert(!/UPDATE customers/.test(worker.slice(worker.indexOf('else if(p.isolatedMetadataRequest && p.metadataBefore)'),worker.indexOf('} else {\n        await orderUpdateStatement.run();'))), 'Shared customer changed in metadata transaction')
 const db=new DatabaseSync(':memory:')
 db.exec(`
