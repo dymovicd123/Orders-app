@@ -842,9 +842,9 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         }
         if (!managerId) throw new OrderInputValidationError('Выберите действующего менеджера перед созданием заказа.');
 
-        const customerPhone = normalizePhone(input.customerPhone);
-        if (cleanText(input.customerPhone) && !customerPhone) {
-          throw new OrderInputValidationError('Телефон клиента должен содержать цифры.');
+        const customerPhone = typeof input.customerPhone === 'string' ? normalizePhone(input.customerPhone) : '';
+        if (!customerPhone) {
+          throw new OrderInputValidationError('Укажите номер телефона клиента перед созданием заказа.');
         }
         const customerName = typeof input.customerName === 'string' ? cleanText(input.customerName) : '';
         if (!customerName) throw new OrderInputValidationError('Укажите имя клиента перед созданием заказа.');
