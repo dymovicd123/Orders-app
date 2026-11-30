@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 import {indicators,summarize,blankMetrics,monthDates,validateMetrics} from '../shared/targetMetrics.ts'
-import {handleTargetRoute,targetAccessDenied} from '../worker/domains/target.ts'
+import {handleTargetRoute,targetAccessDenied,readTargetBusiness} from '../worker/domains/target.ts'
 import {normalizeEmployeeRole} from '../worker/core/text.ts'
 const day={budgetKzt:8639200,budgetUsd:19077,impressions:39665,allClicks:990,linkClicks:472,whatsapp:134}
 const d=indicators(day)
@@ -18,7 +18,13 @@ assert.throws(()=>validateMetrics({...day,budgetKzt:-1}))
 assert.equal(normalizeEmployeeRole('таргетолог'),'Таргетолог')
 const sqlite=new DatabaseSync(':memory:')
 sqlite.exec(readFileSync('migrations/0143_target_daily_metrics.sql','utf8'))
-sqlite.exec("CREATE TABLE lead_records(lead_date TEXT,accepted_count INTEGER,bad_count INTEGER);CREATE TABLE orders(id INTEGER,customer_id INTEGER,order_date TEXT,order_status TEXT,total_amount INTEGER);CREATE TABLE retained_order_summaries(original_order_id INTEGER,customer_id INTEGER,order_date TEXT,total_amount INTEGER);INSERT INTO lead_records VALUES('2026-11-01',8,2);INSERT INTO orders VALUES(1,1,'2026-11-01','active',100),(2,2,'2026-11-01','deleted',100),(3,3,'2026-11-02','active',0),(4,4,'2026-11-02','active',50);INSERT INTO retained_order_summaries VALUES(6,4,'2026-10-01',100)")
+sqlite.exec(`CREATE TABLE lead_records(lead_date TEXT,accepted_count INTEGER,bad_count INTEGER);
+CREATE TABLE orders(id INTEGER,customer_id INTEGER,order_date TEXT,order_status TEXT,total_amount INTEGER,received_amount INTEGER,return_amount INTEGER);
+CREATE TABLE retained_order_summaries(original_order_id INTEGER,customer_id INTEGER,order_date TEXT,total_amount INTEGER,received_amount INTEGER,return_amount INTEGER,order_status TEXT);
+INSERT INTO lead_records VALUES('2026-11-01',8,2);
+INSERT INTO orders VALUES(1,1,'2026-11-01','active',100,100,0),(2,2,'2026-11-01','deleted',100,100,0),(3,3,'2026-11-02','active',0,100,100),(4,4,'2026-11-02','active',50,50,0),(5,1,'2026-11-03','active',100,100,0),(7,5,'2026-11-02','active',100,0,0),(8,6,'2026-11-02','active',100,100,100),(9,7,'2026-11-03','active',100,80,30),(10,NULL,'2026-11-03','active',100,100,0),(11,8,'2026-10-01','active',100,0,0),(12,8,'2026-11-03','active',100,100,0);
+INSERT INTO retained_order_summaries VALUES(6,4,'2026-10-01',100,100,0,'archived'),(1,1,'2026-11-01',100,100,0,'archived'),(13,9,'2026-11-04',100,100,0,'archived'),(14,10,'2026-11-05',100,100,100,'archived')`)
+
 const stmt=(sql,args=[])=>({bind(...a){return stmt(sql,a)},async all(){return{results:sqlite.prepare(sql).all(...args)}},async first(){return sqlite.prepare(sql).get(...args)||null},async run(){return{meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}}}})
 const db={prepare:sql=>stmt(sql)}
 const target={id:1,role:'manager',employeeRole:'Таргетолог'},admin={id:2,role:'admin'},manager={id:3,role:'manager',employeeRole:'Менеджер'},warehouse={id:4,role:'manager',employeeRole:'Завсклад'}
@@ -34,15 +40,30 @@ assert.equal((await request('/api/target/day','PUT',target,payload)).status,200)
 assert.equal((await request('/api/target/day','PUT',target,payload)).status,409)
 assert.equal((await request('/api/target/day','PUT',target,{...payload,type:'traffic',metrics:{...day,whatsapp:0}})).status,200)
 let m=await request('/api/target/month?month='+month+'&type=messages','GET',target)
-assert.equal(m.data.rows.length,1);assert.equal(m.data.rows[0].whatsapp,134);assert.equal(m.data.business,null)
+assert.equal(m.data.rows.length,1);assert.equal(m.data.rows[0].whatsapp,134);assert.equal(m.data.business.sales.newCustomers,4);assert.equal(m.data.business.costPerCustomer,null);assert.equal(m.data.business.lead.qualified,6)
 m=await request('/api/target/month?month='+month+'&type=traffic','GET',target)
 assert.equal(m.data.rows[0].whatsapp,0)
 m=await request('/api/target/month?month='+month+'&type=messages','GET',admin)
-assert.equal(m.data.business.lead.accepted,8);assert.equal(m.data.business.sales.orders,2);assert.equal(m.data.business.sales.newCustomers,1)
+assert.equal(m.data.business.lead.accepted,8);assert.equal(m.data.business.sales.orders,7);assert.equal(m.data.business.sales.newCustomers,4);assert.equal(m.data.business.sales.anonymousOrders,1);assert.equal(m.data.business.budget,2*day.budgetKzt)
 assert.equal((await request('/api/target/day','PUT',target,{...payload,revision:1,metrics:{...day,whatsapp:null}})).status,200)
 assert.equal((await request('/api/target/day','PUT',target,{...payload,revision:1,metrics:day})).status,409)
 assert.equal((await request('/api/target/day','PUT',target,{...payload,date:'2026-11-31'})).status,400)
 assert.equal((await request('/api/target/day','PUT',target,{...payload,date:'2099-01-01'})).status,400)
+// Explicit zeros are valid, unfilled budgets are not zero. Same aggregate response for both allowed roles.
+const short=await readTargetBusiness(db,['2026-11-01'],'2026-11-01')
+assert.equal(short.complete,true)
+assert.equal(short.costPerCustomer,2*day.budgetKzt/100)
+assert.equal(short.costPerQualified,2*day.budgetKzt/100/6)
+assert.equal(short.sales.newCustomers,1)
+assert.equal((await readTargetBusiness(db,monthDates(month),'2026-11-02')).complete,false)
+sqlite.exec("INSERT INTO lead_records VALUES('2026-11-01',1,5)")
+const inconsistent=await readTargetBusiness(db,['2026-11-01'],'2026-11-01')
+assert.equal(inconsistent.lead.qualified,6)
+assert.equal(inconsistent.lead.invalid,1)
+assert.equal(inconsistent.buyerLeadRatio,null)
+const noFuture=await readTargetBusiness(db,monthDates('2099-01'),'2026-11-01')
+assert.equal(noFuture.days.length,0);assert.equal(noFuture.costPerCustomer,null)
+assert(!JSON.stringify(m.data.business).includes('customer_id'))
 const source=readFileSync('worker/index.ts','utf8')
 assert(source.indexOf('targetAccessDenied(authUser,url.pathname,request.method)')<source.indexOf('withAuthenticatedHeaders(request, authUser)'))
 assert(source.includes('if(targetDenied)return targetDenied'))

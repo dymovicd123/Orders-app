@@ -15,6 +15,67 @@ export function targetAccessDenied(user:AuthUser|null,path:string,method:string)
 }
 const selection=`business_date AS date,budget_kzt_minor AS budgetKzt,budget_usd_minor AS budgetUsd,impressions,all_clicks AS allClicks,link_clicks AS linkClicks,whatsapp,revision`
 const campaign=(v:unknown):Campaign=>{if(v!=='messages'&&v!=='traffic')throw Error('Выберите направление рекламы.');return v}
+export const targetPurchaseDaysSql=`WITH history AS (
+ SELECT customer_id,order_date FROM orders
+ WHERE order_status<>'deleted' AND total_amount>0 AND received_amount>return_amount
+ UNION ALL
+ SELECT customer_id,order_date FROM retained_order_summaries s
+ WHERE COALESCE(order_status,'archived')<>'deleted' AND total_amount>0 AND received_amount>return_amount
+ AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)
+ ), firsts AS (
+ SELECT customer_id,MIN(order_date) AS first_date FROM history
+ WHERE customer_id IS NOT NULL AND customer_id>0 GROUP BY customer_id
+ ), sales AS (
+ SELECT order_date AS date,COUNT(*) AS orders,
+ SUM(CASE WHEN customer_id IS NULL OR customer_id<=0 THEN 1 ELSE 0 END) AS anonymousOrders
+ FROM history WHERE order_date BETWEEN ?1 AND ?2 GROUP BY order_date
+ ), new_buyers AS (
+ SELECT first_date AS date,COUNT(*) AS newCustomers FROM firsts
+ WHERE first_date BETWEEN ?1 AND ?2 GROUP BY first_date
+ ), keys AS (SELECT date FROM sales UNION SELECT date FROM new_buyers)
+ SELECT k.date,COALESCE(s.orders,0) AS orders,COALESCE(s.anonymousOrders,0) AS anonymousOrders,
+ COALESCE(n.newCustomers,0) AS newCustomers FROM keys k
+ LEFT JOIN sales s ON s.date=k.date LEFT JOIN new_buyers n ON n.date=k.date`
+export async function readTargetBusiness(db:D1Database,dates:string[],today:string){
+ const start=dates[0],end=dates.at(-1)!
+ const eligible=dates.filter(date=>date<=today)
+ const [leadRows,salesRows,adRows]=await Promise.all([
+  db.prepare(`SELECT lead_date AS date,COUNT(*) AS records,SUM(accepted_count) AS accepted,
+   SUM(bad_count) AS bad,SUM(MAX(0,accepted_count-bad_count)) AS qualified,
+   SUM(CASE WHEN bad_count>accepted_count THEN 1 ELSE 0 END) AS invalid
+   FROM lead_records WHERE lead_date BETWEEN ? AND ? GROUP BY lead_date`).bind(start,end).all<{date:string;records:number;accepted:number;bad:number;qualified:number;invalid:number}>(),
+  db.prepare(targetPurchaseDaysSql).bind(start,end).all<{date:string;orders:number;anonymousOrders:number;newCustomers:number}>(),
+  db.prepare(`SELECT campaign_type AS type,business_date AS date,budget_kzt_minor AS amount,whatsapp
+   FROM target_daily_metrics WHERE business_date BETWEEN ? AND ?`).bind(start,end).all<{type:Campaign;date:string;amount:number|null;whatsapp:number|null}>(),
+ ])
+ const days=eligible.map(date=>{
+  const lead=leadRows.results?.find(r=>r.date===date),sales=salesRows.results?.find(r=>r.date===date)
+  const messages=adRows.results?.find(r=>r.date===date&&r.type==='messages')
+  const traffic=adRows.results?.find(r=>r.date===date&&r.type==='traffic')
+  const values=[messages?.amount??null,traffic?.amount??null]
+  const known=values.filter((v):v is number=>v!==null)
+  const budget=known.length?known.reduce((a,b)=>a+b,0):null
+  const complete=known.length===2
+  return {date,budget,complete,knownBudgets:known.length,messagesBudget:values[0],trafficBudget:values[1],
+    whatsappMessages:messages?.whatsapp??null,whatsappTraffic:traffic?.whatsapp??null,
+    lead:lead||null,orders:sales?.orders||0,newCustomers:sales?.newCustomers||0,anonymousOrders:sales?.anonymousOrders||0}
+ })
+ const sum=(fn:(d:typeof days[number])=>number)=>days.reduce((a,d)=>a+fn(d),0)
+ const knownBudgets=sum(d=>d.knownBudgets),expectedBudgets=days.length*2
+ const budget=knownBudgets?sum(d=>d.budget??0):null
+ const complete=expectedBudgets>0&&knownBudgets===expectedBudgets
+ const leadRecords=sum(d=>d.lead?.records||0),accepted=sum(d=>d.lead?.accepted||0),bad=sum(d=>d.lead?.bad||0),qualified=sum(d=>d.lead?.qualified||0),invalid=sum(d=>d.lead?.invalid||0)
+ const newCustomers=sum(d=>d.newCustomers),anonymousOrders=sum(d=>d.anonymousOrders)
+ const cost=(n:number)=>complete&&budget!==null&&n>0?budget/100/n:null
+ return {days,lead:{records:leadRecords,accepted,bad,qualified,invalid,reportedDays:days.filter(d=>d.lead).length},
+   sales:{orders:sum(d=>d.orders),newCustomers,anonymousOrders},
+   budget,complete,knownBudgets,expectedBudgets,
+   messagesBudget:days.some(d=>d.messagesBudget!==null)?sum(d=>d.messagesBudget??0):null,
+   trafficBudget:days.some(d=>d.trafficBudget!==null)?sum(d=>d.trafficBudget??0):null,
+   costPerCustomer:cost(newCustomers),
+   costPerQualified:leadRecords>0&&invalid===0&&days.every(d=>d.lead!==null)?cost(qualified):null,
+   buyerLeadRatio:qualified>0&&invalid===0?newCustomers/qualified*100:null}
+}
 export async function handleTargetRoute(db:D1Database,request:Request,user:AuthUser|null){
  const url=new URL(request.url)
  if(!url.pathname.startsWith('/api/target/'))return null
@@ -25,22 +86,9 @@ export async function handleTargetRoute(db:D1Database,request:Request,user:AuthU
    const type=campaign(url.searchParams.get('type')),month=url.searchParams.get('month')||'',dates=monthDates(month)
    const result=await db.prepare(`SELECT ${selection} FROM target_daily_metrics WHERE campaign_type=? AND business_date BETWEEN ? AND ? ORDER BY business_date`).bind(type,dates[0],dates.at(-1)).all<Daily>()
    const rows=result.results||[]
-   // Business totals are intentionally visible only to admin. They are not
-   // attributed to either advertising direction.
-   let business=null
-   if(user.role==='admin'){
-    const start=dates[0],end=dates.at(-1)
-    const lead=await db.prepare('SELECT COUNT(*) AS records,COALESCE(SUM(accepted_count),0) AS accepted,COALESCE(SUM(bad_count),0) AS bad FROM lead_records WHERE lead_date BETWEEN ? AND ?').bind(start,end).first<{records:number;accepted:number;bad:number}>()
-    const sales=await db.prepare(`WITH history AS (
-      SELECT customer_id,order_date FROM orders WHERE order_status<>'deleted' AND total_amount>0
-      UNION ALL SELECT customer_id,order_date FROM retained_order_summaries s WHERE total_amount>0
-      AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)
-    ), firsts AS (SELECT customer_id,MIN(order_date) AS first_date FROM history WHERE customer_id IS NOT NULL GROUP BY customer_id)
-    SELECT (SELECT COUNT(*) FROM history WHERE order_date BETWEEN ? AND ?) AS orders,
-     (SELECT COUNT(*) FROM firsts WHERE first_date BETWEEN ? AND ?) AS newCustomers`).bind(start,end,start,end).first<{orders:number;newCustomers:number}>()
-    const budgets=await db.prepare('SELECT campaign_type AS type,COUNT(budget_kzt_minor) AS n,SUM(budget_kzt_minor) AS amount FROM target_daily_metrics WHERE business_date BETWEEN ? AND ? GROUP BY campaign_type').bind(start,end).all<{type:string;n:number;amount:number|null}>()
-    business={lead,sales,budgets:budgets.results||[]}
-   }
+   // Only daily/monthly aggregate counts and entered advertising spend leave this route.
+   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+   const business=await readTargetBusiness(db,dates,today)
    return json({ok:true,month,type,rows,summary:summarize(rows),business})
   }
   if(url.pathname==='/api/target/day'&&request.method==='PUT'){
