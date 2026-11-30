@@ -68,7 +68,7 @@ async function call(url,method='GET',body=null){
 }
 function payload(variant,size,id,quantity=1){
  return{requestId:id,orderDate:'2026-11-08',managerId:actor,managerName:'QA Dispatch Manager',
-  customerName:'QA Customer',city:'Алматы',deliveryType:'Самовывоз',sourceType:'warehouse',
+  customerPhone:'77010000001',customerName:'QA Customer',city:'Алматы',deliveryType:'Самовывоз',sourceType:'warehouse',
   workshopStatus:'ready',orderStatus:'active',pricingMode:'itemized_v1',
   items:[{productName:'QA DISPATCH SHAPAN',catalogVariantId:variant,audienceType:'ВЗРОСЛЫЙ',
    gender:'ЖЕН',color:'БЕЖЕВЫЙ',material:'КАШЕМИР',length:'СТАНДАРТ',
