@@ -67,7 +67,7 @@ try{
  assert(manager?.id>0,'Main test fixture requires an active seeded manager')
  const payload={
   requestId:'resolver-http-order-20261031',orderDate:'2026-10-31',managerId:manager.id,
-  customerPhone:'77019990000',city:'АЛМАТЫ',pricingMode:'itemized_v1',
+  customerPhone:'77019990000',customerName:'Тестовый клиент',city:'АЛМАТЫ',pricingMode:'itemized_v1',
   workshopStatus:'ready',orderStatus:'active',
   items:[{productName:name,audienceType:'ВЗРОСЛЫЙ',gender:'ЖЕН',
    color:'ЧЕРНЫЙ',material:'СТАНДАРТ',length:'СТАНДАРТ',size:'46',

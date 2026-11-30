@@ -842,11 +842,12 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         }
         if (!managerId) throw new OrderInputValidationError('Выберите действующего менеджера перед созданием заказа.');
 
-        const customerPhone = normalizePhone(input.customerPhone);
-        if (cleanText(input.customerPhone) && !customerPhone) {
-          throw new OrderInputValidationError('Телефон клиента должен содержать цифры.');
+        const customerPhone = typeof input.customerPhone === 'string' ? normalizePhone(input.customerPhone) : '';
+        if (!customerPhone) {
+          throw new OrderInputValidationError('Укажите номер телефона клиента перед созданием заказа.');
         }
-        const customerName = cleanText(input.customerName);
+        const customerName = typeof input.customerName === 'string' ? cleanText(input.customerName) : '';
+        if (!customerName) throw new OrderInputValidationError('Укажите имя клиента перед созданием заказа.');
         const city = cleanText(input.city);
         const deliveryType = cleanText(input.deliveryType);
         const orderPaymentMethod = upperText(input.orderPaymentMethod);
@@ -1022,6 +1023,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
           managerId,
           managerName,
           customerId,
+          customerName,
           city,
           deliveryType,
           orderPaymentMethod,
@@ -1072,27 +1074,27 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       const orderStatement = pricingMode === 'itemized_v1'
         ? db.prepare(
           `INSERT INTO orders (
-            external_id, order_date, manager_id, manager_snapshot_name, customer_id, city,
+            external_id, order_date, manager_id, manager_snapshot_name, customer_id, customer_name_override, city,
             delivery_type, order_payment_method, source_type, workshop_status, order_status, pricing_mode, total_amount,
             received_amount, debt_amount, return_amount, comment, shipping_status, created_at, updated_at
-          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'itemized_v1', ?, ?, ?, 0, ?, 'not_sent', ?, ?
+          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'itemized_v1', ?, ?, ?, 0, ?, 'not_sent', ?, ?
           FROM critical_operations
           WHERE request_id = ? AND status = 'started' AND step = 'validated' AND lease_token = ?`
         ).bind(
-          externalId, orderDate, managerId, managerName, customerId, city || null, deliveryType || null, orderPaymentMethod || null,
+          externalId, orderDate, managerId, managerName, customerId, customerId ? null : (cleanText(plan.customerName) || cleanText(input.customerName) || null), city || null, deliveryType || null, orderPaymentMethod || null,
           sourceType, workshopStatus, orderStatus, totals.totalAmount, totals.receivedAmount, totals.debtAmount,
           comment || null, createdAt, createdAt, criticalOperation.requestId, criticalOperation.leaseToken,
         )
         : db.prepare(
           `INSERT INTO orders (
-            external_id, order_date, manager_id, manager_snapshot_name, customer_id, city,
+            external_id, order_date, manager_id, manager_snapshot_name, customer_id, customer_name_override, city,
             delivery_type, order_payment_method, source_type, workshop_status, order_status, total_amount,
             received_amount, debt_amount, return_amount, comment, shipping_status, created_at, updated_at
-          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'not_sent', ?, ?
+          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'not_sent', ?, ?
           FROM critical_operations
           WHERE request_id = ? AND status = 'started' AND step = 'validated' AND lease_token = ?`
         ).bind(
-          externalId, orderDate, managerId, managerName, customerId, city || null, deliveryType || null, orderPaymentMethod || null,
+          externalId, orderDate, managerId, managerName, customerId, customerId ? null : (cleanText(plan.customerName) || cleanText(input.customerName) || null), city || null, deliveryType || null, orderPaymentMethod || null,
           sourceType, workshopStatus, orderStatus, totals.totalAmount, totals.receivedAmount, totals.debtAmount,
           comment || null, createdAt, createdAt, criticalOperation.requestId, criticalOperation.leaseToken,
         );

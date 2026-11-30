@@ -20,7 +20,7 @@ function BusinessOverview({business}:{business:Business}){
   </div>
   <div className="target-business-grid">
    <div className="target-funnel"><h4>Лиды и покупки</h4>{stages.map(([label,n])=><div key={label}><div className="target-funnel-label"><span>{label}</span><strong>{fmt(n)}</strong></div><div className="target-funnel-track"><div style={{width:(n??0)/max*100+'%'}}/></div></div>)}<small>Неквал: {fmt(lead.records?lead.bad:null)} · Лиды внесены за {lead.reportedDays} из {business.days.length} дней</small></div>
-   <div className="target-business-metrics"><div><span>Цена квалифицированного лида</span><strong>{tenge(business.costPerQualified)}</strong></div><div><span>Новые покупатели / квал. лиды</span><strong>{business.buyerLeadRatio===null?'—':fmt(business.buyerLeadRatio,1)+'%'}</strong></div><div><span>Заказы с положительной чистой оплатой</span><strong>{fmt(sales.orders)}</strong></div></div>
+   <div className="target-business-metrics"><div><span>Цена квалифицированного лида</span><strong>{tenge(business.costPerQualified)}</strong></div><div><span>Новые покупатели / квал. лиды</span><strong>{business.buyerLeadRatio===null?'—':fmt(business.buyerLeadRatio,1)+'%'}</strong></div><div><span>Оплаченные заказы (включая частично оплаченные)</span><strong>{fmt(sales.orders)}</strong></div></div>
   </div>
   {!business.complete&&<p className="muted-note">Незаполненный бюджет не считается нулём. Если расходов в день не было, укажите 0 в соответствующем направлении. Цена клиента появится после заполнения обоих бюджетов за прошедшие даты и сегодня.</p>}
   {lead.invalid>0&&<p className="muted-note">Есть записи, в которых неквал больше принятых лидов. Проверьте журнал лидов.</p>}

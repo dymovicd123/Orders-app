@@ -163,6 +163,7 @@ const { createOrderCreationActions } = await import(
 const initialDraft = createEmptyOrderDraft()
 let createDraft = {
   ...initialDraft,
+  customerName:'Тестовый клиент', customerPhone:'77010000001',
   managerId: 7,
   managerName: 'QA MANAGER',
   orderDate: '2026-11-08',
