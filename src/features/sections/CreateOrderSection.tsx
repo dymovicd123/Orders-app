@@ -168,6 +168,12 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                     />
                   </label>
                   <label>
+                    <span>Имя клиента <b className="required-mark">*</b></span>
+                    <input required autoComplete="off" value={createDraft.customerName || ''}
+                      onChange={(event) => updateCreateDraft('customerName', event.target.value)}
+                      placeholder="Введите имя клиента" />
+                  </label>
+                  <label>
                     <span>Телефон клиента</span>
                     <input
                       value={createDraft.customerPhone}
@@ -401,8 +407,8 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   <button
                     className="primary"
                     onClick={createOrderFromDraft}
-                    disabled={orderBusy || !Number(createDraft.managerId || 0) || editingIndex!==null || pickerPending || workshopOpen}
-                    title={!Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : undefined}
+                    disabled={orderBusy || !Number(createDraft.managerId || 0) || !String(createDraft.customerName || '').trim() || editingIndex!==null || pickerPending || workshopOpen}
+                    title={!Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : undefined}
                   >
                     {orderBusy ? 'Создаю...' : 'Сохранить заказ'}
                   </button>
