@@ -33,7 +33,9 @@ const older='2026-10-10'
 const month=today.slice(0,7)
 let seq=0
 const id=()=>('dds-audit-test-'+(++seq).toString().padStart(6,'0'))
-const payment=await addDdsFunds(db,{businessDate:today,amount:100000,requestId:id()},admin)
+const payment=await addDdsFunds(db,{businessDate:today,amount:100000,requestId:id()},supervisor)
+assert.equal(payment.ok,true,'Warehouse supervisor can replenish DDS directly')
+await assert.rejects(addDdsFunds(db,{businessDate:today,amount:100,requestId:id()},manager),/администратор или завсклад/)
 const cost=await addDdsExpense(db,{businessDate:today,amount:20000,category:'Помещение',
  article:'Ремонт и оборудование',comment:'СТУЛЬЧИК',requestId:id()},manager)
 assert.equal((await readDdsMonth(db,month,supervisor)).permissions.canEdit,true)
