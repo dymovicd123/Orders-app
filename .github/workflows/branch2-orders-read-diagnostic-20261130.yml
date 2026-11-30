@@ -1,0 +1,55 @@
+name: Branch2 order-list read-only diagnosis
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-orders-read-diagnostic-20261130.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-orders-read-diagnostic-20261130'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2d2e78eb80a7ece486b96e6d052de7e281553091
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Probe live HTTP and actual Branch2 D1 without writes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readFileSync} from 'node:fs'
+          import {listOrders} from './worker/domains/orders-read.ts'
+          const config=readFileSync('wrangler.jsonc','utf8')
+          assert(config.includes('"name": "orders-app-branch2"')&&config.includes('0904a573-21ff-44d8-93b0-c9200f771702'))
+          const host='https://orders-app-branch2.orders-clothes.workers.dev'
+          for(const path of ['/api/health','/api/orders?limit=100&dateFrom=2026-11-01&dateTo=2026-11-30']){
+            const r=await fetch(host+path)
+            console.log('LIVE_HTTP',path,r.status,r.headers.get('content-type'),r.headers.get('cf-ray'))
+          }
+          const endpoint='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query'
+          let count=0,totalReads=0
+          async function read(sql,params=[]){
+            assert.match(sql.trim(),/^(SELECT|WITH|PRAGMA table_info\()/i)
+            assert(!/;\s*\S/.test(sql.trim()))
+            const id=++count,start=Date.now()
+            const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params})})
+            const j=await r.json()
+            if(!r.ok||!j.success||!j.result?.[0]?.success){console.log('D1_FAIL',id,r.status,JSON.stringify(j.errors||[]),sql.slice(0,500));throw Error('D1 read failed')}
+            const x=j.result[0];totalReads+=Number(x.meta?.rows_read||0)
+            console.log('D1_READ',id,'rows',x.results?.length,'rows_read',x.meta?.rows_read,'ms',Date.now()-start,sql.trim().replace(/\s+/g,' ').slice(0,100))
+            return {results:x.results,meta:x.meta}
+          }
+          const db={prepare(sql){const make=params=>({bind:(...args)=>make(args),all:()=>read(sql,params),first:async()=> (await read(sql,params)).results[0]??null,run:()=>{throw Error('Write forbidden')}});return make([])}}
+          for(const [from,to] of [['2026-11-01','2026-11-30'],['2026-11-30','2026-11-30']]){
+            const url=new URL(host+'/api/orders?limit=100&offset=0&status=all&shippingStatus=all&archiveMode=active&managerId=0&includePaymentCount=1&dateFrom='+from+'&dateTo='+to)
+            const result=await listOrders(db,url)
+            console.log('ORDER_LIST_PASS',from,to,'count',result.orders.length,'total',result.totalCount,'queries',count,'rows_read',totalReads)
+            assert(result.ok&&Array.isArray(result.orders))
+          }
+          NODE
