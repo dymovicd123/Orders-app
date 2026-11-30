@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import {
-  postWorkshopSettlementPayment,reverseWorkshopSettlementPayment,
+  postWorkshopSettlementPayment,reverseWorkshopSettlementPayment,postWorkshopManualDebt,reverseWorkshopManualDebt,correctWorkshopDebt,
   readWorkshopSettlementSummary,readWorkshopSettlementLedger,
 } from '../worker/domains/workshop-settlements.ts'
 
@@ -153,5 +153,54 @@ assert.match(style,/ws-fast-overview/)
 assert.match(style,/workshop-channel-tabs:has\(> \.is-settlements\)/)
 assert.match(worker,/\/api\/workshop\/settlements\/summary/)
 assert.match(worker,/requireAdminUser\(authUser/)
+const manualRequest='00000000-0000-4000-8000-000000000123'
+const manual=await postWorkshopManualDebt(db,{requestId:manualRequest,amount:1200},1)
+assert.equal(manual.replayed,false)
+assert.equal((await postWorkshopManualDebt(db,{requestId:manualRequest,amount:1200,comment:''},1)).replayed,true)
+await assert.rejects(postWorkshopManualDebt(db,{requestId:manualRequest,amount:1300},1),e=>e.code==='idempotency_conflict')
+await assert.rejects(postWorkshopManualDebt(db,{requestId:'00000000-0000-4000-8000-000000000124',amount:0},1),e=>e.code==='invalid_payment_amount')
+summary=await readWorkshopSettlementSummary(db)
+assert.equal(summary.confirmedDebt,8200)
+assert.equal(summary.today.completed,5000)
+assert.equal(summary.today.paid,2500)
+assert.equal(summary.recent[0].event_key,'workshop:manual-debt:'+manualRequest)
+let manualLedger=await readWorkshopSettlementLedger(db,range)
+assert.equal(manualLedger.days.find(row=>row.date===today).manualChange,1200)
+assert.equal(manualLedger.events.find(e=>e.id===manual.id).isReversed,0)
+await assert.rejects(reverseWorkshopManualDebt(db,payment.id,{reason:'Wrong kind'},1),e=>e.code==='manual_debt_not_found')
+const undo=await reverseWorkshopManualDebt(db,manual.id,{reason:'Ошибочный долг'},1)
+assert.equal(undo.replayed,false)
+assert.equal((await reverseWorkshopManualDebt(db,manual.id,{reason:'Ошибочный долг'},1)).replayed,true)
+assert.equal((await readWorkshopSettlementSummary(db)).confirmedDebt,7000)
+manualLedger=await readWorkshopSettlementLedger(db,range)
+assert.equal(manualLedger.days.find(row=>row.date===today).manualChange,0)
+assert.equal(manualLedger.events.find(e=>e.id===manual.id).isReversed,1)
+assert.match(ui,/Добавить долг/)
+assert.match(worker,/Ручное начисление долга доступно только администратору/)
+const corrId=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0')
+const corr={requestId:corrId(201),expectedBalance:7000,newDebt:3000,reason:'Сверка с цехом'}
+await assert.rejects(correctWorkshopDebt(db,{...corr,reason:''},1),e=>e.status===400)
+await assert.rejects(correctWorkshopDebt(db,{...corr,newDebt:-1},1),e=>e.status===400)
+const savedCorrection=await correctWorkshopDebt(db,corr,1)
+assert.equal(savedCorrection.replayed,false)
+assert.equal((await correctWorkshopDebt(db,corr,1)).replayed,true)
+await assert.rejects(correctWorkshopDebt(db,{...corr,expectedBalance:8000,newDebt:4000},1),e=>e.code==='idempotency_conflict')
+await assert.rejects(correctWorkshopDebt(db,{...corr,requestId:corrId(202)},1),e=>e.code==='stale_debt_balance')
+summary=await readWorkshopSettlementSummary(db)
+assert.equal(summary.confirmedDebt,3000)
+assert.equal(summary.today.completed,5000)
+assert.equal(summary.today.paid,2500)
+assert.equal(summary.recent[0].amount_delta,-4000)
+assert.deepEqual(JSON.parse(summary.recent[0].details_snapshot),{expectedBalance:7000,newDebt:3000})
+const attempts=await Promise.allSettled([correctWorkshopDebt(db,{requestId:corrId(203),expectedBalance:3000,newDebt:5000,reason:'Уточнённый долг'},1),correctWorkshopDebt(db,{requestId:corrId(204),expectedBalance:3000,newDebt:0,reason:'Другая сверка'},1)])
+assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1)
+const current=(await readWorkshopSettlementSummary(db)).confirmedDebt
+if(current>0)await correctWorkshopDebt(db,{requestId:corrId(205),expectedBalance:current,newDebt:0,reason:'Обнуление по сверке'},1)
+assert.equal((await readWorkshopSettlementSummary(db)).confirmedDebt,0)
+await correctWorkshopDebt(db,{requestId:corrId(206),expectedBalance:0,newDebt:1500,reason:'Уточнение остатка'},1)
+assert.equal((await readWorkshopSettlementSummary(db)).confirmedDebt,1500)
+assert.equal((await readWorkshopSettlementLedger(db,range)).days.find(r=>r.date===today).manualChange,-5500)
+assert.match(ui,/Скорректировать долг/)
+assert.match(worker,/Корректировка долга доступна только администратору/)
 d.close()
 console.log('STAGE04 FAST SETTLEMENTS PASSED — optional method, no duplicate retries, lazy overview, distinct late pricing, safe full/partial UX and reversals')
