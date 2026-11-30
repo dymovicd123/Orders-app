@@ -1,0 +1,55 @@
+name: Main workshop return read-only diagnosis
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-workshop-return-diagnosis-20261130.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-workshop-return-diagnosis-20261130'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 55f60bc1c9818b3149bff2302cca6db716a6dbb0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check actual order, return and dispatch evidence without writes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readFileSync} from 'node:fs'
+          import {previewUnifiedReturnV2LineEvidence} from './worker/domains/return-v2-unified-line-evidence.ts'
+          const conf=readFileSync('wrangler.jsonc','utf8')
+          assert(conf.includes('17e68a41-1d58-4a36-8a63-47c3e32443c4'))
+          const endpoint='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query'
+          async function read(sql,params=[]){
+            assert.match(sql.trim(),/^(SELECT|WITH|PRAGMA table_info\()/i)
+            assert(!/;\s*\S/.test(sql.trim()))
+            const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params})})
+            const j=await r.json()
+            assert(r.ok&&j.success&&j.result?.[0]?.success,JSON.stringify(j.errors||[]))
+            return {results:j.result[0].results}
+          }
+          const db={prepare(sql){const make=params=>({bind:(...args)=>make(args),all:()=>read(sql,params),first:async()=> (await read(sql,params)).results[0]??null,run:()=>{throw Error('Write forbidden')}});return make([])}}
+          const o=(await read("SELECT id,pricing_mode,total_amount,received_amount,return_amount,debt_amount,shipping_status,order_status FROM orders WHERE external_id=?",['ORD-20261124110343-A0942632'])).results[0]
+          assert(o)
+          console.log('ORDER',JSON.stringify(o))
+          const queries=[
+            ['ITEMS','SELECT id,quantity,unit_price,line_total,is_workshop,source_type,stock_writeoff_status,variant_id FROM order_items WHERE order_id=?'],
+            ['RESERVES','SELECT order_item_id,status,quantity,inventory_source,variant_id FROM inventory_reservations WHERE order_id=?'],
+            ['DISPATCH','SELECT di.order_item_id,di.quantity,di.cancelled_quantity,di.source_type,di.variant_id,di.movement_id,d.status FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id WHERE d.order_id=?'],
+            ['TASKS','SELECT order_item_id,status,quantity FROM workshop_tasks WHERE order_id=?'],
+            ['RETURNS','SELECT id,status,amount FROM returns WHERE order_id=?'],
+            ['V2_POSTS','SELECT id,return_id,cash_refund,final_total FROM return_v2_unified_postings WHERE order_id=?'],
+            ['FINANCIAL_REFUNDS',"SELECT COUNT(*) AS n,COALESCE(SUM(amount_delta),0) AS amount FROM financial_events WHERE order_id=? AND event_type='order_refund'"]
+          ]
+          for(const [label,q] of queries)console.log(label,JSON.stringify((await read(q,[o.id])).results))
+          const p=await previewUnifiedReturnV2LineEvidence(db,o.id)
+          console.log('PREVIEW',JSON.stringify(p.lines.map(l=>({id:l.orderItemId,action:l.proposedAction,reason:l.reasonCode,source:l.sourceType,contract:l.contractQuantity,dispatched:l.dispatchedQuantity,fulfilled:l.fulfilledQuantity,posted:l.postedV2PhysicalQuantity,exchanged:l.exchangedOldQuantity}))))
+          NODE
