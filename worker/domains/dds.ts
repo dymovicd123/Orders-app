@@ -50,6 +50,8 @@ function checkRole(actor: AuthUser | null, adminOnly = false) {
     throw invalid('Доступ к ДДС ограничен сотрудниками.', 403)
   if (adminOnly && !canManageDds(actor)) throw invalid('Исправлять ДДС может только администратор или завсклад.', 403)
 }
+// Same signed ledger arithmetic for serialized write guards and reporting.
+const signedAmount = "CASE kind WHEN 'funding' THEN amount WHEN 'reversal_expense' THEN amount WHEN 'expense' THEN -amount WHEN 'reversal_funding' THEN -amount END"
 const rowSelect = `SELECT id, request_id, kind, amount, business_date, category, article, comment,
   reverses_entry_id, created_by_user_id, created_at FROM dds_entries`
 function sameEntry(old: DdsRow, expected: Omit<DdsRow,'id' | 'created_by_user_id' | 'created_at'>) {
@@ -68,11 +70,21 @@ async function insertEntry(db: D1Database, input: Omit<DdsRow,'id' | 'created_by
   try {
     const result = await db.prepare(`INSERT INTO dds_entries
       (request_id,kind,amount,business_date,category,article,comment,reverses_entry_id,created_by_user_id,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(
+      SELECT ?,?,?,?,?,?,?,?,?,?
+      WHERE ? NOT IN ('expense','reversal_funding')
+        OR (SELECT COALESCE(SUM(${signedAmount}),0) FROM dds_entries) >= ?`).bind(
       input.request_id, input.kind, input.amount, input.business_date,
       input.category, input.article, input.comment, input.reverses_entry_id,
-      actor.id, new Date().toISOString(),
+      actor.id, new Date().toISOString(), input.kind, input.amount,
     ).run()
+    if(Number(result.meta?.changes||0)!==1){
+      const existing=await query.bind(input.request_id).first<DdsRow>()
+      if(existing){
+        if(!sameEntry(existing,input))throw invalid('Операция с таким номером уже существует с другими данными.',409)
+        return {ok:true,id:existing.id,alreadySaved:true}
+      }
+      throw invalid('Недостаточно денег в ДДС. Попросите администратора пополнить остаток.',409)
+    }
     return { ok: true, id: Number(result.meta?.last_row_id || 0), alreadySaved: false }
   } catch (error) {
     const existing = await query.bind(input.request_id).first<DdsRow>()
@@ -283,20 +295,23 @@ export async function editDdsEntry(
   if (correctedAmount===Number(old.amount) && correctedDate===old.business_date
     && correctedCategory===old.category && correctedArticle===old.article && comment===old.comment)
     throw invalid('Данные не изменились.')
+  // Corrections may improve an existing deficit but must never worsen it.
+  const delta=(old.kind==='funding'?1:-1)*(correctedAmount-Number(old.amount))
   const result=await db.prepare(`UPDATE dds_entries
     SET amount=?,business_date=?,category=?,article=?,comment=?,
         edit_version=edit_version+1,last_edit_request_id=?,last_edited_by_user_id=?,
         last_edited_at=?,last_edit_reason=?
     WHERE id=? AND edit_version=? AND kind IN ('expense','funding')
-      AND NOT EXISTS (SELECT 1 FROM dds_entries r WHERE r.reverses_entry_id=dds_entries.id)`
+      AND NOT EXISTS (SELECT 1 FROM dds_entries r WHERE r.reverses_entry_id=dds_entries.id)
+      AND (? >= 0 OR (SELECT COALESCE(SUM(${signedAmount}),0) FROM dds_entries) + ? >= 0)`
   ).bind(correctedAmount,correctedDate,correctedCategory,correctedArticle,comment,
-    id,actor!.id,new Date().toISOString(),reason,entryId,version).run().catch((error:unknown)=>{
+    id,actor!.id,new Date().toISOString(),reason,entryId,version,delta,delta).run().catch((error:unknown)=>{
       const message=String(error)
       if (message.includes('DDS_EDIT_') || /UNIQUE constraint/.test(message))
         throw invalid('Запись была изменена или отменена. Обновите историю.',409)
       throw error
     })
   if (Number(result.meta?.changes||0)!==1)
-    throw invalid('Запись была изменена или отменена. Обновите историю.',409)
+    throw invalid('Недостаточно средств для исправления или запись изменилась. Обновите историю.',409)
   return {ok:true,id:entryId,alreadySaved:false}
 }
