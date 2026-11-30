@@ -170,6 +170,15 @@ export function WorkshopSettlementsPanel({openUnpricedRequest,onUnpricedCountCha
       setError((e instanceof Error?e.message:'Не удалось записать выплату.')+' Если сеть прервалась, повторите без изменения данных.')
     }finally{writeLocked.current=false;setBusy(false)}
   }
+  const manualDialog=useRef<HTMLDialogElement>(null)
+  const manualButton=useRef<HTMLButtonElement>(null)
+  useEffect(()=>{
+    const dialog=manualDialog.current
+    if(!manualOpen||!dialog)return
+    if(!dialog.open)dialog.showModal()
+    return()=>{if(dialog.open)dialog.close();manualButton.current?.focus()}
+  },[manualOpen])
+  const closeManual=()=>{if(writeLocked.current)return;setManualOpen(false);setManualAmount('');setManualComment('')}
   const manualKey='workshop:settlements:manual-debt:pending'
   const manualValue=Number(manualAmount)
   const manualValid=Number.isSafeInteger(manualValue)&&manualValue>0&&manualValue<=1_000_000_000_000
@@ -323,6 +332,7 @@ export function WorkshopSettlementsPanel({openUnpricedRequest,onUnpricedCountCha
           onClick={()=>openPayment('full')}>Выплатили полностью · {money(debt)}</button>
         <button type="button" className="secondary compact" disabled={!debt||summaryLoading||busy||manualOpen}
           onClick={()=>openPayment('partial')}>Выплатили часть</button>
+        {isAdmin&&<button ref={manualButton} type="button" className="secondary compact" disabled={busy||summaryLoading||manualOpen} onClick={()=>{setManualOpen(true);setError('');setNotice('')}}>+ Добавить долг</button>}
       </div>:<form className="ws-fast-pay-form" onSubmit={e=>void submitPayment(e)}>
         <div className="ws-fast-pay-input">
           <label htmlFor="ws-payment-amount">{paymentMode==='full'?'Погашение всего долга':'Сколько выплатили, ₸'}</label>
@@ -344,16 +354,16 @@ export function WorkshopSettlementsPanel({openUnpricedRequest,onUnpricedCountCha
         </div>
       </form>}
     </div>}
-    {activated&&isAdmin&&<div className="ws-fast-pay">
-      <div className="ws-fast-pay-head"><strong>Ручное начисление долга</strong><span>Дополнительная задолженность, не связанная с готовым изделием.</span></div>
-      {!manualOpen?<button className="secondary compact" type="button" disabled={busy||summaryLoading||!!paymentMode} onClick={()=>{setManualOpen(true);setError('');setNotice('')}}>+ Добавить долг</button>:
-      <form className="ws-fast-pay-form" onSubmit={e=>void submitManualDebt(e)}>
+    {activated&&isAdmin&&manualOpen&&<dialog ref={manualDialog} className="ws-manual-dialog" aria-labelledby="ws-manual-title" onCancel={e=>{e.preventDefault();closeManual()}}>
+      <h3 id="ws-manual-title">Добавить долг цеху</h3>
+      <p>Дополнительная задолженность, не связанная с готовым изделием.</p>
+      <form className="ws-fast-pay-form ws-manual-form" onSubmit={e=>void submitManualDebt(e)}>
         <div className="ws-fast-pay-input"><label htmlFor="ws-manual-amount">Сумма долга, ₸</label><input id="ws-manual-amount" type="number" min="1" max="1000000000000" step="1" required autoFocus value={manualAmount} onChange={e=>setManualAmount(e.target.value)}/></div>
         <label className="ws-fast-comment">Комментарий (необязательно)<input maxLength={500} value={manualComment} onChange={e=>setManualComment(e.target.value)}/></label>
         <small>Долг после начисления: {money(Math.max(0,debt-Number(summary?.correctionCredit||0)+(manualValid?manualValue:0)))}</small>
-        <div className="ws-fast-pay-confirm"><button type="button" className="secondary compact" disabled={busy} onClick={()=>{setManualOpen(false);setManualAmount('');setManualComment('')}}>Отмена</button><button type="submit" className="primary compact" disabled={busy||summaryLoading||!manualValid}>{busy?'Сохраняю…':'Добавить долг '+(manualValid?money(manualValue):'')}</button></div>
-      </form>}
-    </div>}
+        {error&&<p className="ws-settlements-error" role="alert">{error}</p>}<div className="ws-fast-pay-confirm"><button type="button" className="secondary compact" disabled={busy} onClick={closeManual}>Отмена</button><button type="submit" className="primary compact" disabled={busy||summaryLoading||!manualValid}>{busy?'Сохраняю…':'Добавить долг '+(manualValid?money(manualValue):'')}</button></div>
+      </form>
+    </dialog>}
     <nav className="ws-fast-nav" aria-label="Подробности расчётов">
       <button type="button" className={view==='home'?'is-active':''} onClick={()=>openView('home')}>Обзор</button>
       <button type="button" className={view==='work'?'is-active':''} onClick={()=>openView('work')}>Начисления</button>
