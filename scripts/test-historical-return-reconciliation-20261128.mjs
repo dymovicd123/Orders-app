@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import {listReturnHistory} from '../worker/domains/activity.ts'
 import {DatabaseSync} from 'node:sqlite'
 import {postUnifiedReturnV2Prototype} from '../worker/domains/return-v2-unified-posting-prototype.ts'
 import {previewUnifiedReturnV2LineEvidence} from '../worker/domains/return-v2-unified-line-evidence.ts'
@@ -182,4 +183,18 @@ run('UPDATE order_items SET unit_price=0,line_total=0 WHERE order_id=98111')
 assert.equal((await api(98111)).body.historicalReconciliation,null)
 assert.equal((await api(98111,'POST',payload(98111,{historicalAggregateOnly:true}))).status,409)
 console.log('HISTORICAL_LEGACY_AGGREGATE_NO_INVENTED_PRICES_PASS')
+
+// Hide only proven historical reconciliation journals from ordinary history,
+// before pagination and counts. Original returns and real zero-cash returns stay visible.
+if(!get("SELECT 1 FROM pragma_table_info('orders') WHERE name='manager_snapshot_name'"))
+ run('ALTER TABLE orders ADD COLUMN manager_snapshot_name TEXT')
+const history=await listReturnHistory(db,new URL('https://test.invalid/api/returns?limit=100'))
+const actualIds=rows("SELECT id FROM returns WHERE id NOT IN (?,?) ORDER BY id",posted.body.returnId,aggregatePosted.body.returnId).map(r=>r.id)
+const historyRows=history.rows ?? history.returns
+assert(Array.isArray(historyRows),JSON.stringify(Object.keys(history)))
+assert.deepEqual(historyRows.map(r=>r.id).sort((a,b)=>a-b),actualIds)
+assert.equal(history.count,actualIds.length)
+assert(historyRows.some(r=>r.id===cancellation.returnId&&r.amount===0))
+assert.equal(get('SELECT COUNT(*) n FROM returns WHERE id IN (?,?)',posted.body.returnId,aggregatePosted.body.returnId).n,2)
+console.log('HISTORICAL_RECONCILIATION_HIDDEN_FROM_RETURN_HISTORY_PASS')
 sql.close()
