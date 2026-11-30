@@ -187,7 +187,7 @@ try {
   assert(managerId > 0)
   const orderPayload = {
     requestId: 'stability-create-one', orderDate: '2026-10-20', managerId,
-    customerPhone: '77010000001', city: 'АЛМАТЫ', pricingMode: 'itemized_v1',
+    customerPhone: '77010000001', customerName:'Тестовый клиент', city: 'АЛМАТЫ', pricingMode: 'itemized_v1',
     workshopStatus: 'ready', orderStatus: 'active',
     items: [{ productName:name, audienceType:'ВЗРОСЛЫЙ', gender:'ЖЕН',color,material:'СТАНДАРТ',length:'СТАНДАРТ',size,sourceType:'warehouse',quantity:2,unitPrice:10000,catalogPriceSnapshot:null }],
     payments:[{paymentDate:'2026-10-20',method:'НАЛИЧКА',paymentKind:'primary',amount:5000}],
@@ -380,7 +380,7 @@ try {
   })
   const legacyCreatePayload={
     requestId:'stability-legacy-order',orderDate:'2026-10-20',managerId,
-    customerPhone:'77010000003',city:'АЛМАТЫ',
+    customerPhone:'77010000003',customerName:'Тестовый клиент',city:'АЛМАТЫ',
     pricingMode:'legacy_manual_total',orderTotal:12000,
     workshopStatus:'ready',orderStatus:'active',
     items:[{productName:name,audienceType:'ВЗРОСЛЫЙ',gender:'ЖЕН',color,
