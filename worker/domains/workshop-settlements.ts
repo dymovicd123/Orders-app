@@ -193,6 +193,40 @@ export async function postWorkshopManualDebt(db:D1Database,input:SettlementInput
   check(saved)
   return {ok:true,id:saved.id,replayed:Number(result.meta?.changes||0)!==1}
 }
+// Set the reconciled debt by appending a signed correction, never a payout.
+export async function correctWorkshopDebt(db:D1Database,input:{requestId?:unknown;expectedBalance?:unknown;newDebt?:unknown;reason?:unknown},actorId:number){
+  requireActor(actorId)
+  const expected=input.expectedBalance,target=input.newDebt
+  if(typeof expected!=='number'||!Number.isSafeInteger(expected)||typeof target!=='number'||!Number.isSafeInteger(target)||target<0||target>1_000_000_000_000)
+    throw new WorkshopSettlementError('Укажите корректную сумму долга в целых тенге.',400,'invalid_correction_amount')
+  const delta=target-expected
+  if(!Number.isSafeInteger(delta)||delta===0)throw new WorkshopSettlementError('Сумма долга не изменилась.',400,'invalid_correction_amount')
+  const reason=validatedText(input.reason,'Укажите причину корректировки (не менее 5 символов).',500,true)
+  if(reason.length<5)throw new WorkshopSettlementError('Укажите причину корректировки (не менее 5 символов).',400,'correction_reason_required')
+  const key='workshop:debt-correction:'+validRequestId(input.requestId)
+  const snapshot=JSON.stringify({expectedBalance:expected,newDebt:target})
+  const read=()=>db.prepare('SELECT id,event_type,amount_delta,comment,actor_user_id,details_snapshot FROM workshop_settlement_events WHERE event_key=?').bind(key).first<PaymentRow & {details_snapshot:string|null}>()
+  const check=(row:PaymentRow & {details_snapshot:string|null})=>{
+    if(row.event_type!=='balance_adjustment'||row.amount_delta!==delta||cleanText(row.comment)!==reason||Number(row.actor_user_id)!==actorId||row.details_snapshot!==snapshot)
+      throw new WorkshopSettlementError('Этот номер уже использован для другой корректировки.',409,'idempotency_conflict')
+  }
+  const enabled=await assertWorkshopSettlementSchema(db)
+  const previous=await read()
+  if(previous){check(previous);return {ok:true,id:previous.id,replayed:true}}
+  if(!enabled)throw new WorkshopSettlementError('Учёт цеха ещё не включён.',409,'settlements_not_active')
+  const result=await db.prepare(`
+    INSERT INTO workshop_settlement_events(event_key,event_type,business_date,occurred_at,amount_delta,comment,actor_user_id,details_snapshot)
+    SELECT ?,'balance_adjustment',date('now','+5 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),?,?,?,?
+    WHERE (SELECT enabled FROM workshop_settlement_capture_control WHERE id=1)=1
+      AND (SELECT COALESCE(SUM(amount_delta),0) FROM workshop_settlement_events)=?
+      AND NOT EXISTS(SELECT 1 FROM workshop_settlement_events WHERE event_key=?)
+  `).bind(key,delta,reason,actorId,snapshot,expected,key).run()
+  const saved=await read()
+  if(!saved)throw new WorkshopSettlementError('Долг изменился или учёт отключён. Закройте форму, обновите расчёты и проверьте сумму.',409,'stale_debt_balance')
+  check(saved)
+  return {ok:true,id:saved.id,replayed:Number(result.meta?.changes||0)!==1}
+}
+
 export async function reverseWorkshopManualDebt(db:D1Database,id:number,input:ReversalInput,actorId:number){
   requireActor(actorId)
   if(!Number.isSafeInteger(id)||id<=0)throw new WorkshopSettlementError('Начисление не найдено.',404,'manual_debt_not_found')
@@ -306,7 +340,7 @@ export async function readWorkshopSettlementSummary(db: D1Database) {
              COALESCE(e.product_name_snapshot,original.product_name_snapshot) AS product_name_snapshot,
              COALESCE(e.quantity,original.quantity) AS quantity,
              COALESCE(e.unit_cost,original.unit_cost) AS unit_cost,
-             e.amount_delta,e.payment_method,e.comment,e.related_event_id,e.event_key,
+             e.amount_delta,e.payment_method,e.comment,e.related_event_id,e.event_key,e.details_snapshot,
              original.business_date AS source_business_date
       FROM workshop_settlement_events e
       LEFT JOIN workshop_settlement_events original ON original.id=e.related_event_id
