@@ -167,6 +167,88 @@ export async function postWorkshopSettlementPayment(
   throw new WorkshopSettlementError('Сумма выплаты больше текущего подтверждённого долга. Обновите расчёты.', 409, 'payment_exceeds_debt')
 }
 
+// Manual debt is not completed production, a payout, or a store cash entry.
+export async function postWorkshopManualDebt(db:D1Database,input:SettlementInput,actorId:number){
+  requireActor(actorId)
+  const amount=validMoney(input.amount), requestId=validRequestId(input.requestId)
+  const comment=validatedText(input.comment,'Комментарий слишком длинный.',500,false)
+  const key='workshop:manual-debt:'+requestId
+  const enabled=await assertWorkshopSettlementSchema(db)
+  const previous=await findPaymentByKey(db,key)
+  const check=(row:PaymentRow)=>{
+    if(row.event_type!=='balance_adjustment'||row.amount_delta!==amount||
+       cleanText(row.comment)!==comment||Number(row.actor_user_id)!==actorId)
+      throw new WorkshopSettlementError('Этот номер уже использован для другого начисления.',409,'idempotency_conflict')
+  }
+  if(previous){check(previous);return {ok:true,id:previous.id,replayed:true}}
+  if(!enabled)throw new WorkshopSettlementError('Учёт цеха ещё не включён.',409,'settlements_not_active')
+  const result=await db.prepare(`
+    INSERT INTO workshop_settlement_events(event_key,event_type,business_date,occurred_at,amount_delta,comment,actor_user_id)
+    SELECT ?,'balance_adjustment',date('now','+5 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),?,?,?
+    WHERE (SELECT enabled FROM workshop_settlement_capture_control WHERE id=1)=1
+    AND NOT EXISTS(SELECT 1 FROM workshop_settlement_events WHERE event_key=?)
+  `).bind(key,amount,comment||null,actorId,key).run()
+  const saved=await findPaymentByKey(db,key)
+  if(!saved)throw new WorkshopSettlementError('Не удалось сохранить долг. Обновите расчёты.',409,'settlements_not_active')
+  check(saved)
+  return {ok:true,id:saved.id,replayed:Number(result.meta?.changes||0)!==1}
+}
+// Set the reconciled debt by appending a signed correction, never a payout.
+export async function correctWorkshopDebt(db:D1Database,input:{requestId?:unknown;expectedBalance?:unknown;newDebt?:unknown;reason?:unknown},actorId:number){
+  requireActor(actorId)
+  const expected=input.expectedBalance,target=input.newDebt
+  if(typeof expected!=='number'||!Number.isSafeInteger(expected)||typeof target!=='number'||!Number.isSafeInteger(target)||target<0||target>1_000_000_000_000)
+    throw new WorkshopSettlementError('Укажите корректную сумму долга в целых тенге.',400,'invalid_correction_amount')
+  const delta=target-expected
+  if(!Number.isSafeInteger(delta)||delta===0)throw new WorkshopSettlementError('Сумма долга не изменилась.',400,'invalid_correction_amount')
+  const reason=validatedText(input.reason,'Укажите причину корректировки (не менее 5 символов).',500,true)
+  if(reason.length<5)throw new WorkshopSettlementError('Укажите причину корректировки (не менее 5 символов).',400,'correction_reason_required')
+  const key='workshop:debt-correction:'+validRequestId(input.requestId)
+  const snapshot=JSON.stringify({expectedBalance:expected,newDebt:target})
+  const read=()=>db.prepare('SELECT id,event_type,amount_delta,comment,actor_user_id,details_snapshot FROM workshop_settlement_events WHERE event_key=?').bind(key).first<PaymentRow & {details_snapshot:string|null}>()
+  const check=(row:PaymentRow & {details_snapshot:string|null})=>{
+    if(row.event_type!=='balance_adjustment'||row.amount_delta!==delta||cleanText(row.comment)!==reason||Number(row.actor_user_id)!==actorId||row.details_snapshot!==snapshot)
+      throw new WorkshopSettlementError('Этот номер уже использован для другой корректировки.',409,'idempotency_conflict')
+  }
+  const enabled=await assertWorkshopSettlementSchema(db)
+  const previous=await read()
+  if(previous){check(previous);return {ok:true,id:previous.id,replayed:true}}
+  if(!enabled)throw new WorkshopSettlementError('Учёт цеха ещё не включён.',409,'settlements_not_active')
+  const result=await db.prepare(`
+    INSERT INTO workshop_settlement_events(event_key,event_type,business_date,occurred_at,amount_delta,comment,actor_user_id,details_snapshot)
+    SELECT ?,'balance_adjustment',date('now','+5 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),?,?,?,?
+    WHERE (SELECT enabled FROM workshop_settlement_capture_control WHERE id=1)=1
+      AND (SELECT COALESCE(SUM(amount_delta),0) FROM workshop_settlement_events)=?
+      AND NOT EXISTS(SELECT 1 FROM workshop_settlement_events WHERE event_key=?)
+  `).bind(key,delta,reason,actorId,snapshot,expected,key).run()
+  const saved=await read()
+  if(!saved)throw new WorkshopSettlementError('Долг изменился или учёт отключён. Закройте форму, обновите расчёты и проверьте сумму.',409,'stale_debt_balance')
+  check(saved)
+  return {ok:true,id:saved.id,replayed:Number(result.meta?.changes||0)!==1}
+}
+
+export async function reverseWorkshopManualDebt(db:D1Database,id:number,input:ReversalInput,actorId:number){
+  requireActor(actorId)
+  if(!Number.isSafeInteger(id)||id<=0)throw new WorkshopSettlementError('Начисление не найдено.',404,'manual_debt_not_found')
+  const reason=validatedText(input.reason,'Укажите причину отмены (не менее 5 символов).',500,true)
+  if(reason.length<5)throw new WorkshopSettlementError('Укажите причину отмены (не менее 5 символов).',400,'reversal_reason_required')
+  const enabled=await assertWorkshopSettlementSchema(db)
+  if(!enabled)throw new WorkshopSettlementError('Учёт цеха ещё не включён.',409,'settlements_not_active')
+  const key='workshop:manual-debt-reversal:'+id
+  const result=await db.prepare(`
+    INSERT INTO workshop_settlement_events(event_key,event_type,business_date,occurred_at,amount_delta,comment,actor_user_id,related_event_id)
+    SELECT ?,'balance_adjustment',date('now','+5 hours'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),-e.amount_delta,?,?,e.id
+    FROM workshop_settlement_events e WHERE e.id=? AND e.event_type='balance_adjustment'
+      AND e.event_key LIKE 'workshop:manual-debt:%' AND e.amount_delta>0
+      AND (SELECT enabled FROM workshop_settlement_capture_control WHERE id=1)=1
+      AND NOT EXISTS(SELECT 1 FROM workshop_settlement_events WHERE event_key=?)
+  `).bind(key,reason,actorId,id,key).run()
+  const saved=await findPaymentByKey(db,key)
+  if(!saved)throw new WorkshopSettlementError('Ручное начисление не найдено.',404,'manual_debt_not_found')
+  if(cleanText(saved.comment)!==reason)throw new WorkshopSettlementError('Начисление уже отменено.',409,'reversal_conflict')
+  return {ok:true,id:saved.id,replayed:Number(result.meta?.changes||0)!==1}
+}
+
 export async function reverseWorkshopSettlementPayment(
   db: D1Database, paymentId: number, input: ReversalInput, actorId: number
 ) {
@@ -258,7 +340,7 @@ export async function readWorkshopSettlementSummary(db: D1Database) {
              COALESCE(e.product_name_snapshot,original.product_name_snapshot) AS product_name_snapshot,
              COALESCE(e.quantity,original.quantity) AS quantity,
              COALESCE(e.unit_cost,original.unit_cost) AS unit_cost,
-             e.amount_delta,e.payment_method,e.comment,e.related_event_id,
+             e.amount_delta,e.payment_method,e.comment,e.related_event_id,e.event_key,e.details_snapshot,
              original.business_date AS source_business_date
       FROM workshop_settlement_events e
       LEFT JOIN workshop_settlement_events original ON original.id=e.related_event_id
@@ -326,6 +408,7 @@ export async function readWorkshopSettlementLedger(db: D1Database, url: URL) {
         COALESCE(SUM(CASE WHEN event_type='completion_reversal' THEN amount_delta ELSE 0 END),0) AS completionCorrections,
         COALESCE(SUM(CASE WHEN event_type='payment' THEN -amount_delta ELSE 0 END),0) AS paid,
         COALESCE(SUM(CASE WHEN event_type='payment_reversal' THEN amount_delta ELSE 0 END),0) AS paymentCorrections,
+        COALESCE(SUM(CASE WHEN event_type IN ('opening_balance','balance_adjustment') THEN amount_delta ELSE 0 END),0) AS manualChange,
         COALESCE(SUM(amount_delta),0) AS netChange,
         SUM(CASE WHEN event_type='completion' AND amount_delta IS NULL THEN 1 ELSE 0 END) AS unpricedNewCount
       FROM workshop_settlement_events WHERE business_date BETWEEN ? AND ?
@@ -337,10 +420,10 @@ export async function readWorkshopSettlementLedger(db: D1Database, url: URL) {
         COALESCE(e.product_name_snapshot,original.product_name_snapshot) AS product_name_snapshot,
         COALESCE(e.quantity,original.quantity) AS quantity,
         COALESCE(e.unit_cost,original.unit_cost) AS unit_cost,
-        e.amount_delta,e.payment_method,e.comment,e.actor_user_id,e.related_event_id,
+        e.amount_delta,e.payment_method,e.comment,e.actor_user_id,e.related_event_id,e.event_key,
         original.business_date AS source_business_date,
         EXISTS(SELECT 1 FROM workshop_settlement_events r
-          WHERE r.event_type='payment_reversal' AND r.related_event_id=e.id) AS isReversed
+          WHERE (r.event_type='payment_reversal' OR r.event_key LIKE 'workshop:manual-debt-reversal:%') AND r.related_event_id=e.id) AS isReversed
       FROM workshop_settlement_events e
       LEFT JOIN workshop_settlement_events original ON original.id=e.related_event_id
       WHERE e.business_date BETWEEN ? AND ? AND e.id < ?

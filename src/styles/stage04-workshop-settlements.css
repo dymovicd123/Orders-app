@@ -143,3 +143,12 @@
   .ws-opening-form>button{width:100%}
   .ws-opening-form>label:not(.ws-opening-confirm){max-width:100%}
 }
+
+.ws-manual-dialog{width:min(440px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;border:1px solid #dce4ef;border-radius:14px;padding:22px;color:#0f172a;background:#fff;box-shadow:0 20px 60px #0f172a33}
+.ws-manual-dialog::backdrop{background:#0f172a66}
+.ws-manual-dialog h3{margin:0 0 7px;font-size:1.1rem}
+.ws-manual-dialog>p{font-size:.84rem;color:#64748b;margin:0 0 15px}
+.ws-manual-form{border:0;padding:0;gap:14px}
+.ws-manual-form .ws-fast-pay-input{display:grid;gap:6px}
+.ws-manual-form .ws-fast-pay-input input,.ws-manual-form .ws-fast-comment input{width:100%;max-width:none;box-sizing:border-box}
+.ws-manual-form .ws-fast-comment{display:grid;gap:6px}

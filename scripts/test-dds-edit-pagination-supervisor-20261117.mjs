@@ -33,7 +33,9 @@ const older='2026-10-10'
 const month=today.slice(0,7)
 let seq=0
 const id=()=>('dds-audit-test-'+(++seq).toString().padStart(6,'0'))
-const payment=await addDdsFunds(db,{businessDate:today,amount:100000,requestId:id()},admin)
+const payment=await addDdsFunds(db,{businessDate:today,amount:100000,requestId:id()},supervisor)
+assert.equal(payment.ok,true,'Warehouse supervisor can replenish DDS directly')
+await assert.rejects(addDdsFunds(db,{businessDate:today,amount:100,requestId:id()},manager),/администратор или завсклад/)
 const cost=await addDdsExpense(db,{businessDate:today,amount:20000,category:'Помещение',
  article:'Ремонт и оборудование',comment:'СТУЛЬЧИК',requestId:id()},manager)
 assert.equal((await readDdsMonth(db,month,supervisor)).permissions.canEdit,true)
@@ -97,6 +99,16 @@ await assert.rejects(editDdsEntry(db,wrong.id,{
  comment:'',reason:'Исправление',expectedVersion:0,requestId:id(),
 },supervisor),/действующую категорию/)
 assert.equal(sqlite.prepare("SELECT amount FROM dds_entries WHERE id=?").get(wrong.id).amount,2000)
+await assert.rejects(editDdsEntry(db,wrong.id,{
+ businessDate:today,amount:101000,category:'Упаковка',article:'Коробки',
+ comment:'',reason:'Слишком много',expectedVersion:0,requestId:id(),
+},supervisor),/Недостаточно/)
+await assert.rejects(editDdsEntry(db,payment.id,{
+ businessDate:today,amount:1000,comment:'',reason:'Слишком мало',expectedVersion:0,requestId:id(),
+},supervisor),/Недостаточно/)
+assert.equal((await readDdsMonth(db,month,manager)).currentBalance,98000)
+assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM dds_entry_edits').get().n,1)
+
 for(let n=0;n<68;n++)await addDdsExpense(db,{businessDate:older,amount:1,
  category:'Упаковка',article:'Коробки',requestId:id()},manager)
 let cursor,found=[],loops=0

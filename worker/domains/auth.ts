@@ -537,7 +537,7 @@ export async function getCurrentAuthUser(db: D1Database, request: Request): Prom
       AND trim(u.login) <> ''
     LIMIT 1
   `).bind(tokenHash, now).first<any>();
-  if (!row) return null;
+  if (!row || (row.employee_role==='Таргетолог' && toInt(row.employee_is_active,0)!==1)) return null;
   const login = normalizeAuthLogin(row.login);
   return {
     id: toInt(row.id, 0),
@@ -683,7 +683,7 @@ export async function handleAuthLogin(db: D1Database, request: Request) {
     WHERE lower(u.login) = lower(?)
     LIMIT 1
   `).bind(login).first<any>();
-  if (!row || !toInt(row.is_active, 0)) {
+  if (!row || !toInt(row.is_active, 0) || (row.employee_role==='Таргетолог' && toInt(row.employee_is_active,0)!==1)) {
     await recordAuthLoginFailure(db, throttle.keyHash);
     return json({ ok: false, message: 'Неверный логин или пароль.', code: 'AUTH_INVALID_CREDENTIALS' }, { status: 401 });
   }

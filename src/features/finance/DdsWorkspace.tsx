@@ -204,7 +204,8 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
   const editCategory=accurate?.directory.find(group=>group.name===editDraft.category)
   const category=accurate?.directory.find(group=>group.name===expense.category&&group.active)
   const needsComment=expense.category.startsWith('Зарплата')||expense.article==='Прочее'
-  const canSaveExpense=Boolean(expense.date&&integerAmount(expense.amount)&&category&&
+  const insufficientFunds=Boolean(accurate&&integerAmount(expense.amount)&&Number(expense.amount)>accurate.currentBalance)
+  const canSaveExpense=Boolean(accurate&&!insufficientFunds&&expense.date&&integerAmount(expense.amount)&&category&&
     category.articles.some(article=>article.active&&article.name===expense.article)&&(!needsComment||expense.comment.trim()))
   const shownCategories=useMemo(()=>accurate?.categories.filter(group=>group.total!==0)||[],[accurate])
   const maxCategory=Math.max(1,...shownCategories.map(x=>Math.abs(x.total)))
@@ -305,7 +306,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
     </div>
     <div className="dds-wallet">
       <div><span>Доступный остаток</span><strong>{data?ddsMoney(data.currentBalance):'—'}</strong>
-        <small>Общие средства для расходов</small></div>
+        <small>{data&&data.currentBalance<0?'Накопленный минус. Пополните ДДС, чтобы записывать новые расходы.':'Общие средства для расходов'}</small></div>
       {canManage&&<button type="button" className="secondary dds-add-funds" onClick={()=>setView('funds')}>+ Пополнить баланс</button>}
     </div>
 
@@ -345,6 +346,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
             value={expense.comment} placeholder="Например, упаковка 20 заказов"
             onChange={e=>setExpense(s=>({...s,comment:e.target.value}))}/></label>
         </div>
+        {insufficientFunds&&<p className="dds-alert is-error" role="status">Недостаточно денег в ДДС. Пополните остаток перед расходом.</p>}
         <div className="dds-form-footer">
           <span>После расхода останется: <strong>{data&&expense.amount?ddsMoney(data.currentBalance-Number(expense.amount)):data?ddsMoney(data.currentBalance):'—'}</strong></span>
           <button type="submit" className="primary" disabled={!canSaveExpense||saving||loading}>{saving?'Сохраняю…':'Сохранить расход'}</button>

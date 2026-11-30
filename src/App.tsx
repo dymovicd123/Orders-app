@@ -1,3 +1,4 @@
+import {TargetSection} from './features/sections/TargetSection'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import './styles/00-foundation.css'
 import './styles/10-workshop-reports-team.css'
@@ -230,7 +231,8 @@ function App() {
   const canManageWarehouse = isAdmin || authUser?.employeeRole === 'Завсклад'
   const canManageFinance = isAdmin || authUser?.employeeRole === 'Завсклад'
   const canManageOrderEdit = isAdmin || authUser?.employeeRole === 'Завсклад'
-  const authReady = !authChecking
+  const isTargetOnly = authUser?.role !== 'admin' && authUser?.employeeRole === 'Таргетолог'
+  const authReady = !authChecking && !isTargetOnly
   const handleAuthInvalid = useCallback((reason: 'unauthorized' | 'password_change_required') => {
     setError(null)
     setAuthUsersOpen(false)
@@ -245,6 +247,7 @@ function App() {
   }, [])
   const { apiFetch, prepareCriticalRequest, completeCriticalRequest } = useApiClient({
     accessRole,
+    targetOnly: isTargetOnly,
     setError,
     setMessage,
     onAuthInvalid: handleAuthInvalid,
@@ -742,6 +745,7 @@ function App() {
   useEffect(() => {
     if (!authUser || authUser.mustChangePassword) return
     const syncSectorFromHash = () => {
+      if(isTargetOnly){if(window.location.hash!=='#target')window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search+'#target');setActiveSector('target');return}
       const rawHash = window.location.hash.replace('#', '').toLowerCase()
       const nextSector = sectorFromHash(window.location.hash)
       if (!canOpenWorkspaceSector(authUser.role, nextSector)) {
@@ -775,7 +779,7 @@ function App() {
     syncSectorFromHash()
     window.addEventListener('hashchange', syncSectorFromHash)
     return () => window.removeEventListener('hashchange', syncSectorFromHash)
-  }, [authUser?.id, authUser?.role, authUser?.mustChangePassword])
+  }, [authUser?.id, authUser?.role, authUser?.mustChangePassword,isTargetOnly])
 
 
   useEffect(() => {
@@ -3470,6 +3474,8 @@ function removeDebtPayment(index: number) {
   if (!authUser) return <AuthGate stage="login" {...authGateProps} />
   if (authUser.mustChangePassword) return <AuthGate stage="change-password" {...authGateProps} />
 
+  if(isTargetOnly&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
+  if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch}/></main>
   if (!canOpenWorkspaceSector(accessRole, activeSector)) {
     return <main className="auth-shell" role="status">Открываем раздел «Заказы»…</main>
   }
@@ -3882,6 +3888,11 @@ function removeDebtPayment(index: number) {
           </div>
         </header>
 
+        <DeferredSection active={activeSector === 'target'} label="Таргет">
+          <div style={sectorStyle('target')}>
+            <TargetSection apiFetch={apiFetch}/>
+          </div>
+        </DeferredSection>
         <DeferredSection active={activeSector === 'overview'} label="Инфопанель">
         <DashboardSection ctx={{ busy, dashboardInsights, dashboardLowStock, dashboardSummary, dashboardWorkshopWarnings, formatMoney, formatPercent, isAdmin, loadOverviewDashboard, openDashboardStockItem, openDashboardWorkshopItem, openInventoryPanel, sectorStyle, setInventoryDraft, setOrderPanel, summary, workshopData }} />
         </DeferredSection>

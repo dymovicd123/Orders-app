@@ -2,6 +2,13 @@
 // No byte-pinned historical release diff, no writes to Cloudflare, no moving Main assets.
 import {spawnSync} from 'node:child_process'
 const tests=[
+ 'scripts/test-target-rnp-20261128.mjs',
+ 'scripts/test-required-order-customer-name-20261130.mjs',
+ 'scripts/test-simple-dds-ledger-20261110.mjs',
+ 'scripts/test-dds-edit-pagination-supervisor-20261117.mjs',
+ 'scripts/test-stage04-fast-workshop-settlements.mjs',
+ 'scripts/test-stage04c-workshop-payments.mjs',
+ 'scripts/test-main-source-picker-full-order-http-20261107.mjs',
  'scripts/verify-database-safety.mjs',
  'scripts/test-ci-historical-workflow-archive-20261108.mjs',
  'scripts/test-main-manager-three-workspaces-20261022.mjs',
