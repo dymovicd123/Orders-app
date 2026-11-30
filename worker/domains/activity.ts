@@ -123,7 +123,16 @@ export async function listReturnHistory(db: D1Database, url: URL) {
   const dateFrom = cleanText(url.searchParams.get('dateFrom'));
   const dateTo = cleanText(url.searchParams.get('dateTo'));
   const status = cleanText(url.searchParams.get('status')).toLowerCase();
-  const where: string[] = [];
+  const where: string[] = [`NOT EXISTS (
+    SELECT 1 FROM return_v2_unified_postings reconciliation
+    JOIN return_v2_legacy_baselines baseline ON baseline.posting_id=reconciliation.id
+    WHERE reconciliation.return_id=r.id AND reconciliation.order_id=r.order_id
+      AND reconciliation.cash_refund=0 AND r.amount=0
+      AND CASE WHEN json_valid(reconciliation.intent_fingerprint)
+        THEN json_extract(reconciliation.intent_fingerprint,'$.historicalBaselineOnly') ELSE 0 END=1
+      AND NOT EXISTS(SELECT 1 FROM return_v2_unified_lines ul WHERE ul.posting_id=reconciliation.id)
+      AND NOT EXISTS(SELECT 1 FROM return_items ri WHERE ri.return_id=r.id)
+  )`];
   const bindings: unknown[] = [];
   // Work #733: a LIVE receipt inbox is never filtered by the History search.
   // The oldest unreceived physical item must remain discoverable even if it
