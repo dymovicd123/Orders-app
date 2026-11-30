@@ -306,10 +306,11 @@ export async function previewUnifiedReturnV2LineEvidence(db:D1Database,rawOrderI
       reasonCode='partial_dispatch_not_split'
       message='Часть этой строки отправлена без безопасного разделения. Требуется сверка.'
     }else if(dispatched===contractQuantity+(postedV2Physical??0)+(exchangedOld??0)&&qty>0){
-      const validDispatch=ds.every(d=>Number(d.movement_valid)===1||isWorkshop||(
-        d.movement_id===null&&priorIssued))
-      const badReservation=activeQty>0||unresolvedQty>0
-        ||(!isWorkshop&&(fulfilled.length!==1||fulfilledQty!==contractQuantity+(postedV2Physical??0)+(exchangedOld??0)))
+      const validDispatch=ds.every(d=>isWorkshop
+        ? d.source_type==='workshop'&&d.movement_id===null&&d.cancelled_quantity===0
+        : Number(d.movement_valid)===1||(d.movement_id===null&&priorIssued))
+      const badReservation=isWorkshop ? rs.length!==0 : activeQty>0||unresolvedQty>0
+        ||fulfilled.length!==1||fulfilledQty!==contractQuantity+(postedV2Physical??0)+(exchangedOld??0)
       if(validDispatch&&!badReservation){
         action='physical_return_pending'
         reasonCode='dispatch_confirmed'
