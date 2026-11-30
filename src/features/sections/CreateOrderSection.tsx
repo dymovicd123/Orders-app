@@ -174,9 +174,9 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       placeholder="Введите имя клиента" />
                   </label>
                   <label>
-                    <span>Телефон клиента</span>
+                    <span>Телефон клиента <b className="required-mark">*</b></span>
                     <input
-                      value={createDraft.customerPhone}
+                      type="tel" required value={createDraft.customerPhone}
                       onChange={(event) => updateCreateDraft('customerPhone', event.target.value)}
                       placeholder="Например: +7 777 123 45 67"
                     />
@@ -407,8 +407,8 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   <button
                     className="primary"
                     onClick={createOrderFromDraft}
-                    disabled={orderBusy || !Number(createDraft.managerId || 0) || !String(createDraft.customerName || '').trim() || editingIndex!==null || pickerPending || workshopOpen}
-                    title={!Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : undefined}
+                    disabled={orderBusy || !Number(createDraft.managerId || 0) || !String(createDraft.customerName || '').trim() || !/\d/.test(String(createDraft.customerPhone || '')) || editingIndex!==null || pickerPending || workshopOpen}
+                    title={!Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : !/\d/.test(String(createDraft.customerPhone || '')) ? 'Укажите номер телефона клиента' : undefined}
                   >
                     {orderBusy ? 'Создаю...' : 'Сохранить заказ'}
                   </button>
