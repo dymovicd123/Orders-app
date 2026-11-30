@@ -117,7 +117,7 @@ const item=(source='warehouse')=>({
 })
 const payload=(requestId,items=[item()])=>({
  requestId,externalId:'P0-'+requestId,orderDate:'2026-10-30',managerId:9001,
- managerName:'HTTP Manager',customerPhone:'',customerName:'HTTP Test',
+ managerName:'HTTP Manager',customerPhone:'77010000001',customerName:'HTTP Test',
  city:'',deliveryType:'',orderPaymentMethod:'',sourceType:'warehouse',
  workshopStatus:'in_workshop',orderStatus:'active',pricingMode:'itemized_v1',
  items,payments:[],
