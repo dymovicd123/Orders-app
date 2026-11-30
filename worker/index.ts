@@ -82,7 +82,7 @@ import { readTeamAttendance, saveTeamAttendance } from './domains/team-attendanc
 import { listTeamScheduleWeek, saveTeamScheduleWeek, type WeekScheduleInput } from './domains/team-weekly-schedule.ts'
 import { canManageTeamSchedule } from './domains/team-schedule-access.ts'
 import { bulkUpdateWorkshopTasks, listWorkshopTasks, readWorkshopCounts, updateWorkshopTask } from './domains/workshop.ts'
-import { activateWorkshopSettlements, postWorkshopManualDebt, reverseWorkshopManualDebt, postWorkshopSettlementPayment, readWorkshopSettlementLedger, readWorkshopSettlementSummary, reverseWorkshopSettlementPayment } from './domains/workshop-settlements.ts'
+import { activateWorkshopSettlements, correctWorkshopDebt, postWorkshopManualDebt, reverseWorkshopManualDebt, postWorkshopSettlementPayment, readWorkshopSettlementLedger, readWorkshopSettlementSummary, reverseWorkshopSettlementPayment } from './domains/workshop-settlements.ts'
 import { countUnpricedWorkshopCompletions, listUnpricedWorkshopCompletions, confirmUnpricedWorkshopCompletionCost } from './domains/workshop-settlement-prices.ts'
 import { getWarehouseAttentionSummary } from './domains/warehouse-attention.ts'
 
@@ -922,6 +922,13 @@ export default {
         const input = await readJson<{ requestId?: unknown; amount?: unknown; comment?: unknown }>(request);
         input.requestId = cleanText(input.requestId) || cleanText(request.headers.get('X-Idempotency-Key'));
         return json(await postWorkshopManualDebt(env.DB, input, (authUser as AuthUser).id), { status: 201 });
+      }
+      if (url.pathname === '/api/workshop/settlements/debt-correction' && request.method === 'POST') {
+        const denied = requireAdminUser(authUser, 'Корректировка долга доступна только администратору.');
+        if (denied) return denied;
+        const input = await readJson<{requestId?:unknown;expectedBalance?:unknown;newDebt?:unknown;reason?:unknown}>(request);
+        input.requestId = cleanText(input.requestId) || cleanText(request.headers.get('X-Idempotency-Key'));
+        return json(await correctWorkshopDebt(env.DB,input,(authUser as AuthUser).id), {status:201});
       }
       const manualDebtReverseMatch = url.pathname.match(/^\/api\/workshop\/settlements\/manual-debt\/(\d+)\/reverse$/);
       if (manualDebtReverseMatch && request.method === 'POST') {
