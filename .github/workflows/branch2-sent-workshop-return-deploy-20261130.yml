@@ -1,0 +1,64 @@
+name: Branch2 sent workshop Return V2 deployment
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-sent-workshop-return-deploy-20261130.yml']
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-sent-workshop-return-deploy-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cbe567ffd50d1e1de338ae738cb212c7795c3310
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Pin Branch2 revision and configuration
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "cbe567ffd50d1e1de338ae738cb212c7795c3310"
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "cbe567ffd50d1e1de338ae738cb212c7795c3310"
+          grep -Eq '"name"[[:space:]]*:[[:space:]]*"orders-app-branch2"' wrangler.jsonc
+          grep -Fq '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          ! grep -Fq '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+          test "$(git hash-object worker/domains/return-v2-unified-posting-prototype.ts)" = "725bebdcadadc147896dfed0bd7306a0cabb9678"
+          test "$(git hash-object worker/domains/return-v2-unified-line-evidence.ts)" = "97a6d1bcdb65408b3ab9f13df0a6c7a9d22efb64"
+          test "$(git hash-object scripts/test-return-v2-unified-posting-prototype-20261114.mjs)" = "5551b84427c6384ad021f83d1bbd026c440fba3a"
+      - run: npm ci
+      - run: node scripts/test-return-v2-unified-posting-prototype-20261114.mjs
+      - run: npm run build
+      - name: Deploy exact Branch2 Worker without migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "cbe567ffd50d1e1de338ae738cb212c7795c3310"
+          node --input-type=module - <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs'
+          const src=readFileSync('wrangler.jsonc','utf8')
+          writeFileSync('.branch2-workshop-return-verified.jsonc',src.replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,''))
+          NODE
+          npx --no-install wrangler deploy --config .branch2-workshop-return-verified.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify active Branch2 version and live API
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL" > /tmp/live-worker
+          grep -q 'workshopPhysical' /tmp/live-worker
+          curl -fsS https://orders-app-branch2.orders-clothes.workers.dev/api/health | jq -e '.ok == true'
+          echo "BRANCH2_WORKSHOP_RETURN_LIVE_VERIFIED revision=cbe567ffd50d1e1de338ae738cb212c7795c3310 version=$EXPECTED_VERSION"
