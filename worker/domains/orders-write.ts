@@ -846,7 +846,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         if (cleanText(input.customerPhone) && !customerPhone) {
           throw new OrderInputValidationError('Телефон клиента должен содержать цифры.');
         }
-        const customerName = cleanText(input.customerName);
+        const customerName = typeof input.customerName === 'string' ? cleanText(input.customerName) : '';
         if (!customerName) throw new OrderInputValidationError('Укажите имя клиента перед созданием заказа.');
         const city = cleanText(input.city);
         const deliveryType = cleanText(input.deliveryType);
