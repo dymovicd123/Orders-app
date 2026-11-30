@@ -193,7 +193,7 @@ const actualIds=rows("SELECT id FROM returns WHERE id NOT IN (?,?) ORDER BY id",
 const historyRows=history.rows ?? history.returns
 assert(Array.isArray(historyRows),JSON.stringify(Object.keys(history)))
 assert.deepEqual(historyRows.map(r=>r.id).sort((a,b)=>a-b),actualIds)
-assert.equal(history.totalCount,actualIds.length)
+assert.equal(history.count,actualIds.length)
 assert(historyRows.some(r=>r.id===cancellation.returnId&&r.amount===0))
 assert.equal(get('SELECT COUNT(*) n FROM returns WHERE id IN (?,?)',posted.body.returnId,aggregatePosted.body.returnId).n,2)
 console.log('HISTORICAL_RECONCILIATION_HIDDEN_FROM_RETURN_HISTORY_PASS')
