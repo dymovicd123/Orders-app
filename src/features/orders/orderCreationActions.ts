@@ -234,6 +234,9 @@ export function createOrderCreationActions({
       if (!String(createDraft.customerName || '').trim()) {
         throw new Error('Укажите имя клиента перед сохранением заказа.')
       }
+      if (!/\d/.test(String(createDraft.customerPhone || ''))) {
+        throw new Error('Укажите номер телефона клиента перед сохранением заказа.')
+      }
       const orderPaymentMethod = String(createDraft.orderPaymentMethod || '').trim()
         || String(createDraft.payments.find((payment) => String(payment.method || '').trim())?.method || '').trim()
       const pricingReadiness = evaluateItemizedCreatePricing(createDraft.items, createDraft.payments)
