@@ -264,4 +264,43 @@ assert.equal(afterFault.fullTermination,true)
 assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM returns WHERE order_id=9853').get().n,1)
 
 console.log('RETURN_V2_UNIFIED_ATOMIC_SQLITE_PASS: full selected mixed send+reserved and real Worker send/plan, no phantom stock, refund and all line writes atomic, idempotency, partial reservation, unresolved reservation, stale version and injected rollback')
+
+// A directly dispatched workshop item has no warehouse reserve or sale movement.
+// Reproduce the production failure: pending return of a paid workshop garment.
+const workshopStockBefore=sql.prepare('SELECT id,quantity,reserved_quantity FROM inventory_stock ORDER BY id').all()
+const workshopAt='2026-11-24T10:00:00Z'
+sql.prepare("INSERT INTO orders(id,external_id,order_date,manager_id,order_status,source_type,workshop_status,shipping_status,pricing_mode,total_amount,received_amount,created_at,updated_at) VALUES(9871,'V2-WORKSHOP-PHYSICAL','2026-11-24',9501,'active','warehouse','ready','not_sent','itemized_v1',25000,25000,?,?)").run(workshopAt,workshopAt)
+sql.prepare("INSERT INTO order_items(id,order_id,product_id,variant_id,product_name_snapshot,gender_snapshot,color_snapshot,material_snapshot,length_snapshot,size_snapshot,quantity,unit_price,line_total,is_workshop,source_type,stock_writeoff_status,created_at,inventory_obligation_key,inventory_obligation_origin_at) VALUES(9872,9871,9521,NULL,'WORKSHOP RETURN','ЖЕН','БОРДОВЫЙ','ДЖИНСА','СТАНДАРТ','44',1,25000,25000,1,'warehouse','workshop',?,'v2-workshop-physical',?)").run(workshopAt,workshopAt)
+sql.prepare("INSERT INTO workshop_tasks(order_id,external_order_id,order_item_id,product_name_snapshot,quantity,status,created_at,updated_at) VALUES(9871,'V2-WORKSHOP-PHYSICAL',9872,'WORKSHOP RETURN',1,'done',?,?)").run(workshopAt,workshopAt)
+sql.prepare("INSERT INTO payments(order_id,payment_date,method,amount,payment_kind) VALUES(9871,'2026-11-24','KASPI',25000,'primary')").run()
+const workshopShip=await api('POST','/api/orders/9871/shipping/dispatches',{requestId:'v2-workshop-direct-shipping-001',items:[{orderItemId:9872,quantity:1}]})
+assert.equal(workshopShip.shippedQuantity,1)
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM inventory_reservations WHERE order_item_id=9872').get().n,0)
+assert.equal(sql.prepare('SELECT source_type FROM order_dispatch_items WHERE order_item_id=9872').get().source_type,'workshop')
+const workshopPreview=await previewUnifiedReturnV2LineEvidence(DB,9871)
+assert.equal(workshopPreview.lines[0].proposedAction,'physical_return_pending')
+const workshopRequest={requestId:'v2-workshop-direct-return-001',orderId:9871,expectedOrderVersion:workshopPreview.orderVersion,items:[{orderItemId:9872,quantity:1,receiptIntent:'pending'}],refundAmount:25000,refundMethod:'KASPI'}
+// Race: a changed dispatch quantity must roll back even if preview already passed.
+const workshopBatch=DB.batch.bind(DB)
+DB.batch=async statements=>{
+ sql.prepare('UPDATE order_dispatch_items SET cancelled_quantity=quantity WHERE order_item_id=9872').run()
+ return workshopBatch(statements)
+}
+await assert.rejects(postUnifiedReturnV2Prototype(DB,workshopRequest),/изменились/)
+DB.batch=workshopBatch
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM returns WHERE order_id=9871').get().n,0)
+assert.equal(sql.prepare('SELECT quantity FROM order_items WHERE id=9872').get().quantity,1)
+sql.prepare('UPDATE order_dispatch_items SET cancelled_quantity=0 WHERE order_item_id=9872').run()
+const workshopReturn=await postUnifiedReturnV2Prototype(DB,workshopRequest)
+assert.equal(workshopReturn.remainingSale,0)
+assert.equal(workshopReturn.cashRefund,25000)
+assert.equal((await postUnifiedReturnV2Prototype(DB,workshopRequest)).replayed,true)
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM returns WHERE order_id=9871').get().n,1)
+assert.equal(sql.prepare("SELECT SUM(amount_delta) n FROM financial_events WHERE order_id=9871 AND event_type='order_refund'").get().n,-25000)
+const pendingWorkshop=sql.prepare('SELECT quantity,restocked,physical_tracking,physical_received_at FROM return_items WHERE return_id=?').get(workshopReturn.returnId)
+assert.deepEqual({...pendingWorkshop},{quantity:1,restocked:0,physical_tracking:1,physical_received_at:null})
+assert.equal(sql.prepare('SELECT status FROM workshop_tasks WHERE order_item_id=9872').get().status,'done')
+assert.deepEqual(sql.prepare('SELECT id,quantity,reserved_quantity FROM inventory_stock ORDER BY id').all(),workshopStockBefore)
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM inventory_reservations WHERE order_item_id=9872').get().n,0)
+console.log('SENT_WORKSHOP_RETURN_V2_PASS: real dispatch, atomic stale dispatch rollback, pending receipt, exact refund and replay, no stock or reservation mutation')
 sql.close()
