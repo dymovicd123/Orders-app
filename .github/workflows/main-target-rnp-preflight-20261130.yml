@@ -1,0 +1,87 @@
+name: Main target RNP schema preflight
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-target-rnp-preflight-20261130.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ops-main-target-rnp-release
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-target-rnp-preflight-20261130'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d62f3dcdb274f55e0d5b2eafe3f3f3154d30d378
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Verify candidate and production binding
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "d62f3dcdb274f55e0d5b2eafe3f3f3154d30d378"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "1741390209564f95116230851c1bd8f826dda579"
+          grep -Eq '"name"[[:space:]]*:[[:space:]]*"orders-app"' wrangler.jsonc
+          grep -Fq '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+          ! grep -Fq '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          test "$(git hash-object migrations/0143_target_daily_metrics.sql)" = "ad448866d30a596c71c6d7d806231f917d5c1929"
+      - run: npm ci
+      - name: Read-only actual Main order list and dependent schema
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {listOrders} from './worker/domains/orders-read.ts'
+          import {targetPurchaseDaysSql} from './worker/domains/target.ts'
+          const endpoint='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query'
+          let reads=0
+          async function read(sql,params=[]){
+            assert.match(sql.trim(),/^(SELECT|WITH|PRAGMA table_info\()/i)
+            assert(!/;\s*\S/.test(sql.trim()))
+            const r=await fetch(endpoint,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params})})
+            const j=await r.json()
+            assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read failed: '+JSON.stringify(j.errors||[]))
+            const x=j.result[0];reads+=Number(x.meta?.rows_read||0)
+            return {results:x.results,meta:x.meta}
+          }
+          const db={prepare(sql){const make=params=>({bind:(...args)=>make(args),all:()=>read(sql,params),first:async()=> (await read(sql,params)).results[0]??null,run:()=>{throw Error('Write forbidden')}});return make([])}}
+          for(const sql of [
+            'SELECT lead_date,accepted_count,bad_count FROM lead_records LIMIT 0',
+            'SELECT id,customer_id,customer_name_override,order_date,order_status,total_amount,received_amount,return_amount FROM orders LIMIT 0',
+            'SELECT original_order_id,customer_id,order_date,total_amount,received_amount,return_amount,order_status FROM retained_order_summaries LIMIT 0',
+            'SELECT id,event_key,event_type,amount_delta,comment,actor_user_id,details_snapshot FROM workshop_settlement_events LIMIT 0',
+            'SELECT id,request_id,edit_version,last_edit_request_id,reverses_entry_id FROM dds_entries LIMIT 0'
+          ]) await read(sql)
+          const existing=await read("SELECT name,sql FROM sqlite_master WHERE type='table' AND name='target_daily_metrics'")
+          assert.equal(existing.results.length,0,'Target table unexpectedly exists; inspect before migrating')
+          const events=await read("SELECT sql FROM sqlite_master WHERE type='table' AND name='workshop_settlement_events'")
+          assert(events.results[0]?.sql.includes('balance_adjustment'),'Existing workshop event schema must allow adjustments')
+          const date=new Date().toISOString().slice(0,10)
+          const start=date.slice(0,7)+'-01'
+          for(const [from,to] of [[start,date],[date,date]]){
+            const url=new URL('https://orders-app.orders-clothes.workers.dev/api/orders?limit=100&offset=0&status=all&shippingStatus=all&archiveMode=active&managerId=0&includePaymentCount=1&dateFrom='+from+'&dateTo='+to)
+            const result=await listOrders(db,url)
+            assert(result.ok&&Array.isArray(result.orders))
+            console.log('MAIN_ORDER_LIST_READONLY_PASS',from,to,'count',result.orders.length,'total',result.totalCount)
+          }
+          await read(targetPurchaseDaysSql,[start,date])
+          console.log('MAIN_TARGET_DEPENDENT_SCHEMA_PASS rows_read='+reads)
+          NODE
+      - name: Apply only isolated additive migration 0143
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "1741390209564f95116230851c1bd8f826dda579"
+          npx --no-install wrangler d1 execute orders_db_prod --remote --config wrangler.jsonc --file migrations/0143_target_daily_metrics.sql
+          npx --no-install wrangler d1 execute orders_db_prod --remote --config wrangler.jsonc --command 'SELECT business_date,campaign_type,budget_kzt_minor,budget_usd_minor,impressions,all_clicks,link_clicks,whatsapp,revision,updated_at,updated_by FROM target_daily_metrics LIMIT 0;'
+          echo MAIN_TARGET_MIGRATION_0143_PASS
