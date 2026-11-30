@@ -110,6 +110,23 @@ try{
   assert([200,201].includes(replay.status),'Idempotent retry failed')
   assert.equal(replay.body.orderId,response.body.orderId,'Duplicate order from retry')
  }
+ // Authenticated production-path order list: actual Worker routing and database SQL.
+ const listUrl='https://test-only.invalid/api/orders?limit=100&offset=0&status=all&shippingStatus=all&archiveMode=active&managerId=0&includePaymentCount=1&dateFrom=2026-11-01&dateTo=2026-11-30'
+ for(let attempt=0;attempt<3;attempt++){
+  const response=await worker.fetch(new Request(listUrl,{headers:{Cookie:'orders_session='+token}}),{DB:db})
+  assert.equal(response.status,200,'Authorized order list must return HTTP 200')
+  const body=await response.json()
+  assert.equal(body.ok,true)
+  assert(Array.isArray(body.orders)&&body.orders.length>=3,'New orders must be visible in authorized list')
+ }
+ const anonymous=await worker.fetch(new Request(listUrl),{DB:db})
+ assert.equal(anonymous.status,401)
+ for(const type of ['messages','traffic']){
+  const response=await worker.fetch(new Request('https://test-only.invalid/api/target/month?month=2026-11&type='+type,{headers:{Cookie:'orders_session='+token}}),{DB:db})
+  assert.equal(response.status,200,'Authorized target month must return HTTP 200')
+  assert.equal((await response.json()).ok,true)
+ }
+ console.log('AUTHENTICATED_ORDERS_AND_TARGET_HTTP_PASS')
  assert.equal(itemCount(),3)
  assert.deepEqual(reservations().map(r=>[r.variant_id,r.inventory_source,r.quantity]),
   [[98511,'boutique',1],[98512,'boutique',1],[98513,'boutique',1]])
