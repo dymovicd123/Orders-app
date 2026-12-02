@@ -62,7 +62,7 @@ function DdsTransactions({entries,isAdmin,saving,onReverse,onEdit,onViewEdits,sh
       <div className="dds-day-label">{ddsDateLabel(date)}</div>
       {items.map(entry=>{
         const signed=ddsSignedAmount(entry)
-        const name=entry.article || (entry.kind==='funding'?'Пополнение средств':'Исправление записи')
+        const name=entry.article || (entry.kind==='funding'?'Пополнение средств':entry.kind.startsWith('balance_adjustment_')?'Корректировка остатка':'Исправление записи')
         return <div className="dds-transaction" key={entry.id}>
           <div className={'dds-transaction-icon '+(signed>=0?'is-in':'is-out')} aria-hidden="true">{signed>=0?'+':'−'}</div>
           <div className="dds-transaction-title">
@@ -72,6 +72,7 @@ function DdsTransactions({entries,isAdmin,saving,onReverse,onEdit,onViewEdits,sh
               <span>{entry.kind==='funding'?'Кому / назначение:':'Комментарий:'}</span>
               <strong>{entry.comment}</strong>
             </div>}
+            {entry.kind.startsWith('balance_adjustment_')&&typeof entry.balanceBefore==='number'&&typeof entry.balanceAfter==='number'&&<small>{ddsMoney(entry.balanceBefore)} → {ddsMoney(entry.balanceAfter)}</small>}
             {Boolean(entry.reversed)&&<small className="dds-reversed">Исходная запись отменена</small>}
             {Boolean(entry.editedAt)&&<button type="button" className="dds-text-button dds-edit-history-link" onClick={()=>onViewEdits(entry)}>Исправлено · история изменений ({entry.editVersion})</button>}
           </div>
@@ -99,6 +100,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
   const [notice,setNotice]=useState('')
   const [expense,setExpense]=useState(freshExpense)
   const [funds,setFunds]=useState(freshFunds)
+  const [adjustment,setAdjustment]=useState<{expected:number;actual:string;reason:string}|null>(null)
   const [reverseId,setReverseId]=useState<number|null>(null)
   const [reverseReason,setReverseReason]=useState('')
   const [editEntry,setEditEntry]=useState<DdsEntry|null>(null)
@@ -201,6 +203,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
 
   const accurate=data?.month===month?data:null
   const canManage=isAdmin||Boolean(accurate?.permissions?.canEdit)
+  const closeAdjustment=useCallback(()=>{if(!savingRef.current)setAdjustment(null)},[])
   const editCategory=accurate?.directory.find(group=>group.name===editDraft.category)
   const category=accurate?.directory.find(group=>group.name===expense.category&&group.active)
   const needsComment=expense.category.startsWith('Зарплата')||expense.article==='Прочее'
@@ -255,6 +258,15 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
       setNotice('Пополнение сохранено.')
     }
   }
+  async function saveAdjustment(event:FormEvent){
+    event.preventDefault()
+    if(!adjustment||!canManage||savingRef.current||!adjustment.actual.trim())return
+    const actual=Number(adjustment.actual)
+    if(!Number.isSafeInteger(actual)||actual<0||actual===adjustment.expected||Math.abs(actual-adjustment.expected)>1000000000||adjustment.reason.trim().length<3)return
+    if(await post('/api/dds/balance-adjustments',{expectedBalance:adjustment.expected,actualBalance:actual,reason:adjustment.reason.trim()})){
+      setAdjustment(null);setNotice('Остаток скорректирован.')
+    }
+  }
   async function reverseEntry(){
     if(!canManage||!reverseId||reverseReason.trim().length<3)return
     if(await post('/api/dds/entries/'+reverseId+'/reverse',{comment:reverseReason.trim()})){
@@ -307,7 +319,10 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
     <div className="dds-wallet">
       <div><span>Доступный остаток</span><strong>{data?ddsMoney(data.currentBalance):'—'}</strong>
         <small>{data&&data.currentBalance<0?'Накопленный минус. Пополните ДДС, чтобы записывать новые расходы.':'Общие средства для расходов'}</small></div>
-      {canManage&&<button type="button" className="secondary dds-add-funds" onClick={()=>setView('funds')}>+ Пополнить баланс</button>}
+      {canManage&&<div className="dds-section-tools">
+        <button type="button" className="secondary dds-add-funds" onClick={()=>setView('funds')}>+ Пополнить баланс</button>
+        <button type="button" className="secondary" disabled={!accurate||saving||loading} onClick={()=>{if(accurate){setError('');setNotice('');setAdjustment({expected:accurate.currentBalance,actual:'',reason:''})}}}>Корректировка остатка</button>
+      </div>}
     </div>
 
     {error&&<div className="dds-alert is-error" role="alert">{error}</div>}
@@ -372,7 +387,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
       </section>
     </>}
 
-    {isAdmin&&view==='funds'&&<div className="dds-funding-page">
+    {canManage&&view==='funds'&&<div className="dds-funding-page">
       <form className="dds-primary-form dds-funding-form" onSubmit={event=>void saveFunds(event)}>
         <div className="dds-section-title"><div>
           <h3>Пополнить баланс</h3>
@@ -429,8 +444,9 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
             {label:'На начало месяца',value:accurate?.openingBalance},
             {label:'Пополнено',value:accurate?.monthAdded},
             {label:'Израсходовано',value:accurate?.monthSpent},
+            ...(accurate?.monthAdjusted?[{label:'Корректировки',value:accurate.monthAdjusted}]:[]),
             {label:'На конец месяца',value:accurate?.closingBalance},
-          ].map((item,i)=><div className={'dds-kpi '+(i===3?'is-closing':'')} key={item.label}>
+          ].map((item)=><div className={'dds-kpi '+(item.label==='На конец месяца'?'is-closing':'')} key={item.label}>
             <span>{item.label}</span><strong>{typeof item.value==='number'?ddsMoney(item.value):'—'}</strong>
           </div>)}
         </div>
@@ -462,6 +478,21 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
       </>}
     </div>}
 
+    {canManage&&adjustment!==null&&<DdsDialog title="Корректировка остатка" description="Укажите фактическую сумму денег в ДДС." onClose={closeAdjustment}>
+      <form className="dds-modal-form" onSubmit={event=>void saveAdjustment(event)}>
+        <div className="dds-modal-preview"><span>Текущий остаток</span><strong>{ddsMoney(adjustment.expected)}</strong></div>
+        <label>Фактический остаток, ₸<input required type="number" min="0" step="1" value={adjustment.actual}
+          onChange={e=>setAdjustment(v=>v?{...v,actual:e.target.value}:v)}/></label>
+        <label>Причина корректировки<input required minLength={3} maxLength={500} value={adjustment.reason}
+          onChange={e=>setAdjustment(v=>v?{...v,reason:e.target.value}:v)}/></label>
+        {adjustment.actual.trim()&&Number.isSafeInteger(Number(adjustment.actual))&&<div className="dds-modal-preview"><span>Изменение остатка</span><strong>{Number(adjustment.actual)-adjustment.expected>0?'+':''}{ddsMoney(Number(adjustment.actual)-adjustment.expected)}</strong></div>}
+        {error&&<div className="dds-alert is-error" role="alert">{error}</div>}
+        <div className="dds-modal-actions">
+          <button type="button" className="secondary" disabled={saving} onClick={()=>setAdjustment(null)}>Назад</button>
+          <button type="submit" className="primary" disabled={saving||!adjustment.actual.trim()||!Number.isSafeInteger(Number(adjustment.actual))||Number(adjustment.actual)<0||Number(adjustment.actual)===adjustment.expected||Math.abs(Number(adjustment.actual)-adjustment.expected)>1000000000||adjustment.reason.trim().length<3}>Сохранить</button>
+        </div>
+      </form>
+    </DdsDialog>}
     {canManage&&editAudit!==null&&<DdsDialog title={'История исправлений · запись №'+editAudit.entryId}
       description="Предыдущие значения не удаляются. Каждое исправление сохраняется отдельно."
       onClose={()=>setEditAudit(null)}>
