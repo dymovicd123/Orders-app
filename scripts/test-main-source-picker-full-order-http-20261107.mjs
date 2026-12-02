@@ -95,9 +95,16 @@ try{
  for(const variant of variants){
   const requestId='qa-size-order-'+variant.id
   const payload=make(variant.id,variant.size,requestId)
+  if(variant.id===98512)payload.deliveryExpenses=[{date:'2026-11-07',method:'',amount:0}]
+  if(variant.id===98513)payload.deliveryExpenses=[{date:'2026-11-07',method:'НАЛИЧКА',amount:0},{date:'',method:'',amount:null}]
   const response=await post(payload)
   assert([200,201].includes(response.status),'Creating '+variant.size+' HTTP order failed '+JSON.stringify(response.body))
   assert(response.body.orderId>0)
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_delivery_expense_versions WHERE order_id=?').get(response.body.orderId).n,0,'Empty or zero delivery fields must never create a ledger record')
+  const emptyExpenseResponse=await worker.fetch(new Request('https://test-only.invalid/api/orders/'+response.body.orderId+'/delivery-expenses',{method:'PUT',headers:{Cookie:'orders_session='+token,'Content-Type':'application/json'},body:JSON.stringify({requestId:'qa-empty-delivery-'+variant.id,expectedRevision:0,entries:[{date:'2026-11-07',method:'',amount:0}]})}),{DB:db})
+  assert.equal(emptyExpenseResponse.status,200)
+  assert.equal((await emptyExpenseResponse.json()).revision,0)
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_delivery_expense_versions WHERE order_id=?').get(response.body.orderId).n,0)
   const item=sql.prepare("SELECT variant_id,size_snapshot,source_type FROM order_items WHERE order_id=?").get(response.body.orderId)
   assert.equal(item?.variant_id,variant.id,'Saved order linked wrong SKU')
   assert.equal(item?.size_snapshot??'',variant.size,'Persisted human size not equal to actual SKU size')
@@ -110,6 +117,7 @@ try{
   assert([200,201].includes(replay.status),'Idempotent retry failed')
   assert.equal(replay.body.orderId,response.body.orderId,'Duplicate order from retry')
  }
+ console.log('EMPTY_DELIVERY_EXPENSE_NO_RECORD_PASS: absent, zero, method-only, blank amount and no-op update')
  assert.equal(itemCount(),3)
  assert.deepEqual(reservations().map(r=>[r.variant_id,r.inventory_source,r.quantity]),
   [[98511,'boutique',1],[98512,'boutique',1],[98513,'boutique',1]])

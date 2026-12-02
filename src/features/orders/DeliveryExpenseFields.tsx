@@ -1,24 +1,31 @@
 import { useEffect,useRef,useState,type FormEvent } from 'react'
 import type { DeliveryExpense,OrderRecord } from '../../app/types'
 import { formatLocalDateInput,formatMoney } from '../../app/utils'
+import './DeliveryExpenseFields.css'
 
-type FieldsProps={entries:DeliveryExpense[];methods:string[];defaultDate:string;disabled?:boolean;onChange:(entries:DeliveryExpense[])=>void}
-export function DeliveryExpenseFields({entries,methods,defaultDate,disabled,onChange}:FieldsProps){
-  const change=(index:number,patch:Partial<DeliveryExpense>)=>onChange(entries.map((row,i)=>i===index?{...row,...patch}:row))
+type FieldsProps={entries:DeliveryExpense[];methods:string[];defaultDate:string;disabled?:boolean;step?:number;onChange:(entries:DeliveryExpense[])=>void}
+export function DeliveryExpenseFields({entries,methods,defaultDate,disabled,step,onChange}:FieldsProps){
+  const blank=()=>({date:defaultDate,method:'',amount:0})
+  const visible=entries.length?entries:[blank()]
+  const total=entries.reduce((sum,row)=>sum+(Number(row.amount)||0),0)
+  const change=(index:number,patch:Partial<DeliveryExpense>)=>onChange(visible.map((row,i)=>i===index?{...row,...patch}:row))
   return <div className="stack">
     <div className="order-step-head order-step-head-split">
-      <div><h3>Расход на доставку</h3>{entries.length>0&&<span className="muted">Итого: {formatMoney(entries.reduce((sum,row)=>sum+(Number(row.amount)||0),0))} ₸</span>}</div>
-      <button className="secondary compact" type="button" disabled={disabled||entries.length>=20} onClick={()=>onChange([...entries,{date:defaultDate,method:'',amount:0}])}>+ Добавить расход</button>
+      <div className="order-step-head-main">
+        {step!==undefined&&<div className="order-step-index">{step}</div>}
+        <div><h3>Расход на доставку</h3><span className="muted">Необязательно · Итого: {formatMoney(total)} ₸</span></div>
+      </div>
+      <button className="secondary compact" type="button" disabled={disabled||visible.length>=20} onClick={()=>onChange([...visible,blank()])}>+ Добавить способ оплаты</button>
     </div>
-    {entries.map((row,index)=><div className="mini-item order-payment-card" key={index}>
-      <div className="mini-item-head"><strong>Расход {index+1}</strong><button type="button" className="ghost danger compact" disabled={disabled} onClick={()=>onChange(entries.filter((_,i)=>i!==index))}>Удалить</button></div>
+    {visible.map((row,index)=><div className="mini-item order-payment-card delivery-expense-card" key={index}>
+      <div className="mini-item-head"><strong>Расход {index+1}</strong>{entries.length>0&&<button type="button" className="ghost danger compact" disabled={disabled} onClick={()=>onChange(entries.filter((_,i)=>i!==index))}>Удалить</button>}</div>
       <div className="subgrid order-payment-grid">
         <label><span>Дата</span><input type="date" max={formatLocalDateInput()} value={row.date} disabled={disabled} onChange={e=>change(index,{date:e.target.value})}/></label>
         <label><span>Способ оплаты</span><select value={row.method} disabled={disabled} onChange={e=>change(index,{method:e.target.value})}>
           <option value="">Выберите способ</option>
           {[...new Set([...methods,...(row.method?[row.method]:[])])].map(method=><option key={method} value={method}>{method}</option>)}
         </select></label>
-        <label><span>Сумма, ₸</span><input type="number" min="0" max="1000000000" step="1" value={row.amount||''} disabled={disabled} onChange={e=>change(index,{amount:Number(e.target.value)})}/></label>
+        <label><span>Сумма, ₸</span><input type="number" min="0" max="1000000000" step="1" placeholder="0" value={row.amount||''} disabled={disabled} onChange={e=>change(index,{amount:Number(e.target.value)})}/></label>
       </div>
     </div>)}
   </div>
