@@ -27,8 +27,8 @@ export async function normalizeDeliveryExpenses(db:D1Database,input:unknown,fall
   for(const row of input){
     if(!row||typeof row!=='object')throw new OrderInputValidationError('Проверьте расход на доставку.')
     if(row.amount===''||row.amount===undefined||row.amount===null||row.amount===0)continue
-    const amount=Number(row.amount)
-    if(!Number.isSafeInteger(amount)||amount<=0||amount>1000000000)
+    const amount=row.amount
+    if(typeof amount!=='number'||!Number.isSafeInteger(amount)||amount<=0||amount>1000000000)
       throw new OrderInputValidationError('Расход на доставку должен быть целым числом больше нуля.')
     const date=validateDate(row.date,fallback)
     let method=String(row.method||'').trim().toUpperCase()

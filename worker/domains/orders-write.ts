@@ -864,7 +864,10 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         await assertActivePaymentMethods(db, payments.filter(payment => Number(payment?.amount || 0) > 0).map(payment => payment.method));
         if (orderPaymentMethod) await assertActivePaymentMethod(db, orderPaymentMethod, 'Способ оплаты заказа');
         const deliveryExpenses = await normalizeDeliveryExpenses(db,input.deliveryExpenses,orderDate);
-        if(deliveryExpenses.length)await requireDeliveryExpenseSchema(db);
+        if(deliveryExpenses.length){
+          if(orderStatus==='deleted'||orderStatus==='archived')throw new OrderInputValidationError('Расход нельзя добавить в архивный или удалённый заказ.');
+          await requireDeliveryExpenseSchema(db);
+        }
         const requestedPricingMode = cleanText(input.pricingMode);
         if (requestedPricingMode && requestedPricingMode !== 'legacy_manual_total' && requestedPricingMode !== 'itemized_v1') {
           throw new OrderInputValidationError('Неизвестный режим расчёта заказа.');

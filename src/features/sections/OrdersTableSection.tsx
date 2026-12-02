@@ -75,6 +75,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     askActionConfirmation,
     askStockResolution,
     onShipmentChange,
+    onDeliveryExpenseChange,
     setMessage,
     setOrderCatalogResolutionOrder,
     openOrderStockHandover,
@@ -1036,7 +1037,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
               ) : null}
               {deliveryExpenseOrder && <DeliveryExpenseModal key={deliveryExpenseOrder.id}
                 order={deliveryExpenseOrder} methods={suggestionValues.paymentMethods} apiFetch={apiFetch}
-                onClose={()=>setDeliveryExpenseOrder(null)} onSaved={()=>{setDeliveryExpenseOrder(null);setMessage('Расход на доставку сохранён.');void onShipmentChange()}}/>}
+                onClose={()=>setDeliveryExpenseOrder(null)} onSaved={()=>{setDeliveryExpenseOrder(null);setMessage('Расход на доставку сохранён.');onDeliveryExpenseChange?.()}}/>}
               {linkedPaymentDraft ? (
                 <div className="modal-backdrop" role="presentation"
                   onMouseDown={event=>{if(event.target===event.currentTarget&&!savingOrder)setLinkedPaymentDraft(null)}}>

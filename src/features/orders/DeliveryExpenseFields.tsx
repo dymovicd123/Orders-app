@@ -65,13 +65,13 @@ export function DeliveryExpenseModal({order,methods,apiFetch,onClose,onSaved}:Mo
     }catch(err){setError(err instanceof Error?err.message:'Не удалось сохранить расходы.')}
     finally{savingRef.current=false;setSaving(false)}
   }
-  return <div className="dds-modal-shade" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!savingRef.current)onClose()}}>
-    <div className="dds-modal" role="dialog" aria-modal="true" aria-label="Расход на доставку">
-      <div className="dds-modal-heading"><div><h3>{order.external_id}</h3></div><button type="button" className="secondary compact" disabled={saving} onClick={onClose}>Закрыть</button></div>
-      {loading?<p>Загрузка…</p>:<form onSubmit={save} className="dds-modal-form">
+  return <div className="modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!savingRef.current)onClose()}}>
+    <div className="modal-card" style={{maxWidth:660,maxHeight:"88vh",overflowY:"auto"}} role="dialog" aria-modal="true" aria-label="Расход на доставку">
+      <div className="modal-head"><div><h3>{order.external_id}</h3></div><button type="button" className="secondary compact" disabled={saving} onClick={onClose}>Закрыть</button></div>
+      {loading?<p>Загрузка…</p>:<form onSubmit={save} className="stack">
         {loaded&&<DeliveryExpenseFields entries={entries} methods={methods} defaultDate={formatLocalDateInput()} disabled={saving} onChange={setEntries}/>}
         {error&&<p className="error" role="alert">{error}</p>}
-        <div className="dds-modal-actions"><button type="button" className="secondary" disabled={saving} onClick={onClose}>Отмена</button><button type="submit" className="primary" disabled={!loaded||saving}>Сохранить</button></div>
+        <div className="modal-actions"><button type="button" className="secondary" disabled={saving} onClick={onClose}>Отмена</button><button type="submit" className="primary" disabled={!loaded||saving}>Сохранить</button></div>
       </form>}
     </div>
   </div>
