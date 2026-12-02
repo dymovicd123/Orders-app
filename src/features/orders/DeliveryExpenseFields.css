@@ -1,0 +1,9 @@
+.order-payment-card.delivery-expense-card {
+  border: 1px solid #e9cda4;
+  border-inline-start: 3px solid #d39a45;
+  background: linear-gradient(110deg, rgba(217, 151, 57, .10), rgba(217, 151, 57, .025));
+}
+.delivery-expense-summary {
+  border-inline-start: 3px solid #d39a45;
+  padding-inline-start: 12px;
+}

@@ -1,3 +1,4 @@
+import { readOrderDeliveryExpenses, updateOrderDeliveryExpenses } from './domains/delivery-expenses.ts'
 import {handleTargetRoute,targetAccessDenied} from './domains/target.ts'
 // Step 190.6A: Worker composition root. Domain logic lives under worker/core and worker/domains.
 import { json, measuredJsonRead, measuredResponseRead, publicApiError, readJson } from './core/http.ts'
@@ -2250,6 +2251,13 @@ export default {
         }
       }
 
+      const deliveryExpenseMatch=url.pathname.match(/^\/api\/orders\/(\d+)\/delivery-expenses$/);
+      if(deliveryExpenseMatch&&request.method==='GET'){
+        return json(await readOrderDeliveryExpenses(env.DB,Number(deliveryExpenseMatch[1]),authUser));
+      }
+      if(deliveryExpenseMatch&&request.method==='PUT'){
+        return json(await updateOrderDeliveryExpenses(env.DB,Number(deliveryExpenseMatch[1]),await readJson(request),authUser));
+      }
       const orderMatch = url.pathname.match(/^\/api\/orders\/(\d+)$/);
       if (orderMatch) {
         const id = toInt(orderMatch[1], 0);

@@ -1,3 +1,4 @@
+import { normalizeDeliveryExpenses, requireDeliveryExpenseSchema, saveCreatedOrderDeliveryExpenses, type DeliveryExpense } from './delivery-expenses.ts'
 import { assertActivePaymentMethod, assertActivePaymentMethods } from './payment-method-validation.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
@@ -862,6 +863,11 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         assertOrderPaymentInputs(payments);
         await assertActivePaymentMethods(db, payments.filter(payment => Number(payment?.amount || 0) > 0).map(payment => payment.method));
         if (orderPaymentMethod) await assertActivePaymentMethod(db, orderPaymentMethod, 'Способ оплаты заказа');
+        const deliveryExpenses = await normalizeDeliveryExpenses(db,input.deliveryExpenses,orderDate);
+        if(deliveryExpenses.length){
+          if(orderStatus==='deleted'||orderStatus==='archived')throw new OrderInputValidationError('Расход нельзя добавить в архивный или удалённый заказ.');
+          await requireDeliveryExpenseSchema(db);
+        }
         const requestedPricingMode = cleanText(input.pricingMode);
         if (requestedPricingMode && requestedPricingMode !== 'legacy_manual_total' && requestedPricingMode !== 'itemized_v1') {
           throw new OrderInputValidationError('Неизвестный режим расчёта заказа.');
@@ -1033,6 +1039,8 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
           comment,
           normalizedItems,
           normalizedPayments,
+          deliveryExpenses,
+          deliveryExpenseActorId:actor?.id??null,
           pricingMode,
           itemizedWritePlan,
           totals,
@@ -1135,6 +1143,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       throw new CriticalOperationConflictError('Безопасное создание заказа остановилось до записи содержимого. Нажмите «Сохранить заказ» ещё раз.');
     }
 
+    await saveCreatedOrderDeliveryExpenses(db,orderId,(plan.deliveryExpenses||[]) as DeliveryExpense[],plan.deliveryExpenseActorId??null,criticalOperation);
     const stockResults = Array.isArray(insertedContent?.stockResults) ? insertedContent.stockResults : [];
     const workshopCount = Math.max(0, toInt(insertedContent?.workshopCount, normalizedItems.filter(item => item.isWorkshop).length));
     const response = {

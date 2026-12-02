@@ -512,6 +512,7 @@ export type PaymentMethodReconciliationRow = {
   exchangeExtras: number
   grossInflow: number
   refunds: number
+  deliveryExpenses?: number
   netMovement: number
 }
 
@@ -522,6 +523,7 @@ export type PaymentReconciliationDay = {
   exchangeExtras: number
   grossInflow: number
   refunds: number
+  deliveryExpenses?: number
   netMovement: number
 }
 
@@ -701,6 +703,7 @@ export type FinanceReportResponse = {
     totalReceived: number
     totalReturns: number
     netCash: number
+    deliveryExpensesTotal?: number
     periodDebt: number
     avgCheck: number
     paymentCount: number
@@ -1706,7 +1709,10 @@ export type WorkspaceModule = {
 
 
 
+export type DeliveryExpense = { date:string; method:string; amount:number }
+
 export type EditorDraft = {
+  deliveryExpenses?: DeliveryExpense[]
   orderDate: string
   managerId: number
   managerName: string
