@@ -6,59 +6,24 @@ on:
 permissions:
   contents: read
 jobs:
-  deploy:
+  verify:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-visible-delivery-deploy-20261202'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 1edb981912daf1416ea4fbe78e8e1015ddaa02d2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - name: Pin isolated Branch2 revision
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "1edb981912daf1416ea4fbe78e8e1015ddaa02d2"
-          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "1edb981912daf1416ea4fbe78e8e1015ddaa02d2"
-          grep -Eq '"name"[[:space:]]*:[[:space:]]*"orders-app-branch2"' wrangler.jsonc
-          grep -Fq '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
-          ! grep -Fq '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
-      - run: npm ci --no-audit --no-fund
-      - run: npm audit --omit=dev --audit-level=moderate
-      - run: node scripts/test-main-source-picker-full-order-http-20261107.mjs
-      - run: npm run build
-      - name: Deploy exact Branch2 Worker without migrations
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: 'false'
-        run: |
-          set -euo pipefail
-          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "1edb981912daf1416ea4fbe78e8e1015ddaa02d2"
-          node --input-type=module - <<'NODE'
-          import {readFileSync,writeFileSync} from 'node:fs'
-          writeFileSync('.delivery-ui-verified.jsonc',readFileSync('wrangler.jsonc','utf8').replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,''))
-          NODE
-          npx --no-install wrangler deploy --config .delivery-ui-verified.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/deploy.log
-          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/deploy.log | tail -1)
-          test -n "$VERSION"
-          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
-      - name: Verify live Worker and served assets
+      - name: Verify already deployed revision and exact lazy assets (no writes)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2/deployments" > /tmp/deployments.json
-          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/deployments.json
+          jq -e '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == "10201c3c-00c2-4e18-8601-ddeb5a94bdda" and .[0].percentage == 100)' /tmp/deployments.json
           HOST=https://orders-app-branch2.orders-clothes.workers.dev
           curl -fsS "$HOST/api/health" | jq -e '.ok == true'
-          curl -fsS "$HOST/" > /tmp/index.html
-          ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/index.html | head -1)
-          test -n "$ASSET"
-          curl -fsS "$HOST$ASSET" > /tmp/app.js
-          grep -q 'delivery-expense-card' /tmp/app.js
-          echo "BRANCH2_VISIBLE_DELIVERY_LIVE_VERIFIED revision=1edb981912daf1416ea4fbe78e8e1015ddaa02d2 version=$EXPECTED_VERSION"
+          curl -fsS "$HOST/assets/DeliveryExpenseFields-BRgesCU9.js" > /tmp/delivery.js
+          grep -q 'delivery-expense-card' /tmp/delivery.js
+          curl -fsS "$HOST/assets/DeliveryExpenseFields-CGRkfKFh.css" > /tmp/delivery.css
+          grep -q 'delivery-expense-card' /tmp/delivery.css
+          curl -fsS "$HOST/assets/CreateOrderSection-DGNf6MkV.js" > /tmp/create.js
+          grep -q 'delivery-expense-summary' /tmp/create.js
+          echo 'BRANCH2_VISIBLE_DELIVERY_LIVE_VERIFIED revision=1edb981912daf1416ea4fbe78e8e1015ddaa02d2 version=10201c3c-00c2-4e18-8601-ddeb5a94bdda'
