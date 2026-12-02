@@ -38,8 +38,9 @@ export function FinanceReportContentRenderer(ctx: RendererContext) {
       exchangeExtras: acc.exchangeExtras + Number(row.exchangeExtras || 0),
       grossInflow: acc.grossInflow + Number(row.grossInflow || 0),
       refunds: acc.refunds + Number(row.refunds || 0),
+      deliveryExpenses: acc.deliveryExpenses + Number(row.deliveryExpenses || 0),
       netMovement: acc.netMovement + Number(row.netMovement || 0),
-    }), { orderPayments: 0, debtClosures: 0, exchangeExtras: 0, grossInflow: 0, refunds: 0, netMovement: 0 })
+    }), { orderPayments: 0, debtClosures: 0, exchangeExtras: 0, grossInflow: 0, refunds: 0, deliveryExpenses: 0, netMovement: 0 })
     const managerDays = financeReport.reports.managerDays || []
     const productDays = financeReport.reports.productDays || []
     const cityDays = financeReport.reports.cityDays || []
@@ -87,22 +88,23 @@ export function FinanceReportContentRenderer(ctx: RendererContext) {
           { label: 'Закрыли долг', value: formatMoney(reconciliationTotals.debtClosures) },
           { label: 'Доплата по обмену', value: formatMoney(reconciliationTotals.exchangeExtras) },
           { label: 'Возврат', value: formatMoney(reconciliationTotals.refunds || activeReturnTotal) },
-          { label: 'Чистое движение', value: formatMoney(reconciliationTotals.netMovement || ((reconciliationTotals.grossInflow || paymentTotal) - activeReturnTotal)) },
+          { label: 'Расход на доставку', value: formatMoney(reconciliationTotals.deliveryExpenses) },
+          { label: 'Чистое движение', value: formatMoney(paymentMethodReconciliation.length ? reconciliationTotals.netMovement : paymentTotal - activeReturnTotal) },
         ], 'Сверка денег за период')}
         <section className="report-table-card">
           <div className="strict-section-head"><h3>Сверка по способам оплаты</h3><span className="soft-badge">без двойного счёта</span></div>
-          <p className="strict-report-note">Все поступления = оплаты заказов + закрытие долга + доплаты по обменам. Чистое движение = все поступления − возвраты.</p>
-          <div className="table-shell"><table className="data-table strict-report-table"><thead><tr><th>Способ оплаты</th><th className="num">Оплаты заказов</th><th className="num">Закрыли долг</th><th className="num">Доплата</th><th className="num">Все поступления</th><th className="num">Возврат</th><th className="num">Чистое движение</th></tr></thead><tbody>
-            {paymentMethodReconciliation.map((row) => <tr key={`payment-reconciliation-${row.method}`}><td>{row.method || '—'}</td><td className="num">{formatMoney(row.orderPayments)}</td><td className="num">{formatMoney(row.debtClosures)}</td><td className="num">{formatMoney(row.exchangeExtras)}</td><td className="num"><strong>{formatMoney(row.grossInflow)}</strong></td><td className="num">{formatMoney(row.refunds)}</td><td className="num"><strong>{formatMoney(row.netMovement)}</strong></td></tr>)}
-            {!paymentMethodReconciliation.length ? <tr><td colSpan={7} className="empty-state">Нет денежных операций за выбранный период.</td></tr> : null}
-            {paymentMethodReconciliation.length ? <tr className="total-row"><td>ИТОГО</td><td className="num">{formatMoney(reconciliationTotals.orderPayments)}</td><td className="num">{formatMoney(reconciliationTotals.debtClosures)}</td><td className="num">{formatMoney(reconciliationTotals.exchangeExtras)}</td><td className="num">{formatMoney(reconciliationTotals.grossInflow)}</td><td className="num">{formatMoney(reconciliationTotals.refunds)}</td><td className="num">{formatMoney(reconciliationTotals.netMovement)}</td></tr> : null}
+          <p className="strict-report-note">Все поступления = оплаты заказов + закрытие долга + доплаты по обменам. Чистое движение = все поступления − возвраты − расходы на доставку.</p>
+          <div className="table-shell"><table className="data-table strict-report-table"><thead><tr><th>Способ оплаты</th><th className="num">Оплаты заказов</th><th className="num">Закрыли долг</th><th className="num">Доплата</th><th className="num">Все поступления</th><th className="num">Возврат</th><th className="num">Расход на доставку</th><th className="num">Чистое движение</th></tr></thead><tbody>
+            {paymentMethodReconciliation.map((row) => <tr key={`payment-reconciliation-${row.method}`}><td>{row.method || '—'}</td><td className="num">{formatMoney(row.orderPayments)}</td><td className="num">{formatMoney(row.debtClosures)}</td><td className="num">{formatMoney(row.exchangeExtras)}</td><td className="num"><strong>{formatMoney(row.grossInflow)}</strong></td><td className="num">{formatMoney(row.refunds)}</td><td className="num">{formatMoney(row.deliveryExpenses||0)}</td><td className="num"><strong>{formatMoney(row.netMovement)}</strong></td></tr>)}
+            {!paymentMethodReconciliation.length ? <tr><td colSpan={8} className="empty-state">Нет денежных операций за выбранный период.</td></tr> : null}
+            {paymentMethodReconciliation.length ? <tr className="total-row"><td>ИТОГО</td><td className="num">{formatMoney(reconciliationTotals.orderPayments)}</td><td className="num">{formatMoney(reconciliationTotals.debtClosures)}</td><td className="num">{formatMoney(reconciliationTotals.exchangeExtras)}</td><td className="num">{formatMoney(reconciliationTotals.grossInflow)}</td><td className="num">{formatMoney(reconciliationTotals.refunds)}</td><td className="num">{formatMoney(reconciliationTotals.deliveryExpenses)}</td><td className="num">{formatMoney(reconciliationTotals.netMovement)}</td></tr> : null}
           </tbody></table></div>
         </section>
         <section className="report-table-card">
           <div className="strict-section-head"><h3>Сверка по дням</h3><span className="soft-badge">фактические даты операций</span></div>
-          <div className="table-shell"><table className="data-table strict-report-table"><thead><tr><th>Дата</th><th className="num">Оплаты заказов</th><th className="num">Закрыли долг</th><th className="num">Доплата</th><th className="num">Поступления</th><th className="num">Возврат</th><th className="num">Чистое</th></tr></thead><tbody>
-            {paymentReconciliationByDay.map((row) => <tr key={`payment-reconciliation-day-${row.date}`}><td>{formatDateShort(row.date)}</td><td className="num">{formatMoney(row.orderPayments)}</td><td className="num">{formatMoney(row.debtClosures)}</td><td className="num">{formatMoney(row.exchangeExtras)}</td><td className="num">{formatMoney(row.grossInflow)}</td><td className="num">{formatMoney(row.refunds)}</td><td className="num"><strong>{formatMoney(row.netMovement)}</strong></td></tr>)}
-            {!paymentReconciliationByDay.length ? <tr><td colSpan={7} className="empty-state">Нет денежных операций за выбранный период.</td></tr> : null}
+          <div className="table-shell"><table className="data-table strict-report-table"><thead><tr><th>Дата</th><th className="num">Оплаты заказов</th><th className="num">Закрыли долг</th><th className="num">Доплата</th><th className="num">Поступления</th><th className="num">Возврат</th><th className="num">Расход на доставку</th><th className="num">Чистое</th></tr></thead><tbody>
+            {paymentReconciliationByDay.map((row) => <tr key={`payment-reconciliation-day-${row.date}`}><td>{formatDateShort(row.date)}</td><td className="num">{formatMoney(row.orderPayments)}</td><td className="num">{formatMoney(row.debtClosures)}</td><td className="num">{formatMoney(row.exchangeExtras)}</td><td className="num">{formatMoney(row.grossInflow)}</td><td className="num">{formatMoney(row.refunds)}</td><td className="num">{formatMoney(row.deliveryExpenses||0)}</td><td className="num"><strong>{formatMoney(row.netMovement)}</strong></td></tr>)}
+            {!paymentReconciliationByDay.length ? <tr><td colSpan={8} className="empty-state">Нет денежных операций за выбранный период.</td></tr> : null}
           </tbody></table></div>
         </section>
         <section className="report-table-card">

@@ -52,6 +52,7 @@ export type OrderInput = {
     observedPhysicalQuantity?: number | null;
     shortageAcknowledged?: boolean;
   }>;
+  deliveryExpenses?: Array<{date?:string;method?:string;amount?:number}>;
   payments?: Array<{
     paymentDate?: string;
     method?: string;
