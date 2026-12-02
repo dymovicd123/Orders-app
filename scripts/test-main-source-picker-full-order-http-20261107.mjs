@@ -95,9 +95,16 @@ try{
  for(const variant of variants){
   const requestId='qa-size-order-'+variant.id
   const payload=make(variant.id,variant.size,requestId)
+  if(variant.id===98512)payload.deliveryExpenses=[{date:'2026-11-07',method:'',amount:0}]
+  if(variant.id===98513)payload.deliveryExpenses=[{date:'2026-11-07',method:'НАЛИЧКА',amount:0},{date:'',method:'',amount:null}]
   const response=await post(payload)
   assert([200,201].includes(response.status),'Creating '+variant.size+' HTTP order failed '+JSON.stringify(response.body))
   assert(response.body.orderId>0)
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_delivery_expense_versions WHERE order_id=?').get(response.body.orderId).n,0,'Empty or zero delivery fields must never create a ledger record')
+  const emptyExpenseResponse=await worker.fetch(new Request('https://test-only.invalid/api/orders/'+response.body.orderId+'/delivery-expenses',{method:'PUT',headers:{Cookie:'orders_session='+token,'Content-Type':'application/json'},body:JSON.stringify({requestId:'qa-empty-delivery-'+variant.id,expectedRevision:0,entries:[{date:'2026-11-07',method:'',amount:0}]})}),{DB:db})
+  assert.equal(emptyExpenseResponse.status,200)
+  assert.equal((await emptyExpenseResponse.json()).revision,0)
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_delivery_expense_versions WHERE order_id=?').get(response.body.orderId).n,0)
   const item=sql.prepare("SELECT variant_id,size_snapshot,source_type FROM order_items WHERE order_id=?").get(response.body.orderId)
   assert.equal(item?.variant_id,variant.id,'Saved order linked wrong SKU')
   assert.equal(item?.size_snapshot??'',variant.size,'Persisted human size not equal to actual SKU size')
@@ -127,6 +134,7 @@ try{
   assert.equal((await response.json()).ok,true)
  }
  console.log('AUTHENTICATED_ORDERS_AND_TARGET_HTTP_PASS')
+ console.log('EMPTY_DELIVERY_EXPENSE_NO_RECORD_PASS: absent, zero, method-only, blank amount and no-op update')
  assert.equal(itemCount(),3)
  assert.deepEqual(reservations().map(r=>[r.variant_id,r.inventory_source,r.quantity]),
   [[98511,'boutique',1],[98512,'boutique',1],[98513,'boutique',1]])
@@ -252,6 +260,7 @@ try{
   quantity:1,unitPrice:prices[index],catalogPriceSnapshot:snapshots[index]
  }))
  seed.payments=[{paymentDate:'2026-11-07',method:'НАЛИЧКА',amount:8000,paymentKind:'primary'}]
+ seed.deliveryExpenses=[{date:'2026-11-07',method:'НАЛИЧКА',amount:1000},{date:'2026-11-08',method:'ТЕРМИНАЛ',amount:500}]
  const created=await post(seed)
  assert([200,201].includes(created.status),'Mixed edit base order creation rejected: '+JSON.stringify(created.body))
  const editOrderId=created.body.orderId
@@ -265,6 +274,45 @@ try{
  assert.equal(detail.items.length,6)
  assert.equal(detail.total_amount,145000)
  assert.equal(detail.received_amount,8000)
+ assert.equal(detail.debt_amount,137000)
+ const expensesUrl='https://test-only.invalid/api/orders/'+editOrderId+'/delivery-expenses'
+ const expenseApi=async(method,payload,authenticated=true)=>{
+  const response=await worker.fetch(new Request(expensesUrl,{method,headers:{...(authenticated?{Cookie:'orders_session='+token}:{}),'Content-Type':'application/json'},...(payload?{body:JSON.stringify(payload)}:{})}),{DB:db})
+  return {status:response.status,body:await response.json()}
+ }
+ const initialExpenses=await expenseApi('GET')
+ assert.equal(initialExpenses.status,200,JSON.stringify(initialExpenses.body))
+ assert.equal(initialExpenses.body.revision,1)
+ assert.deepEqual(initialExpenses.body.entries,seed.deliveryExpenses)
+ assert.equal((await post(seed)).body.orderId,editOrderId)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_delivery_expense_versions WHERE order_id=?').get(editOrderId).n,1)
+ assert.equal((await expenseApi('GET',undefined,false)).status,401)
+ const editedExpenses={expectedRevision:1,requestId:'qa-edit-delivery-cost-001',entries:[{date:'2026-11-07',method:'НАЛИЧКА',amount:1200},{date:'2026-11-08',method:'ТЕРМИНАЛ',amount:800}]}
+ const savedExpenses=await expenseApi('PUT',editedExpenses)
+ assert.equal(savedExpenses.status,200,JSON.stringify(savedExpenses.body))
+ assert.equal(savedExpenses.body.revision,2)
+ assert.equal((await expenseApi('PUT',editedExpenses)).body.alreadySaved,true)
+ assert.equal((await expenseApi('PUT',{...editedExpenses,requestId:'qa-stale-delivery-cost-001'})).status,409)
+ assert.equal((await expenseApi('PUT',{expectedRevision:2,requestId:'qa-invalid-delivery-cost-001',entries:[{date:'2026-11-07',method:'UNKNOWN TEST',amount:100}]})).status,400)
+ assert.equal((await expenseApi('PUT',{expectedRevision:2,requestId:'qa-invalid-delivery-cost-002',entries:[{date:'2026-11-07',method:'НАЛИЧКА',amount:-1}]})).status,400)
+ const reportResponse=await worker.fetch(new Request('https://test-only.invalid/api/reports/finance?reportType=payments&startDate=2026-11-07&endDate=2026-11-08',{headers:{Cookie:'orders_session='+token}}),{DB:db})
+ const finance=await reportResponse.json()
+ assert.equal(reportResponse.status,200,JSON.stringify(finance))
+ assert.equal(finance.overview.deliveryExpensesTotal,2000)
+ const methodRows=finance.reports.paymentMethodReconciliation
+ assert.equal(methodRows.find(r=>r.method==='НАЛИЧКА').deliveryExpenses,1200)
+ assert.equal(methodRows.find(r=>r.method==='ТЕРМИНАЛ').deliveryExpenses,800)
+ for(const row of methodRows)assert.equal(row.netMovement,row.grossInflow-row.refunds-row.deliveryExpenses)
+ assert.equal(finance.reports.paymentReconciliationByDay.find(r=>r.date==='2026-11-08').deliveryExpenses,800)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM payments WHERE order_id=?').get(editOrderId).n,1)
+ assert.equal(sql.prepare('SELECT debt_amount FROM orders WHERE id=?').get(editOrderId).debt_amount,137000)
+ const removedExpenses=await expenseApi('PUT',{expectedRevision:2,requestId:'qa-clear-delivery-cost-001',entries:[]})
+ assert.equal(removedExpenses.status,200,JSON.stringify(removedExpenses.body))
+ assert.equal(removedExpenses.body.revision,3)
+ const emptyReport=await worker.fetch(new Request('https://test-only.invalid/api/reports/finance?reportType=payments&startDate=2026-11-07&endDate=2026-11-08',{headers:{Cookie:'orders_session='+token}}),{DB:db})
+ assert.equal((await emptyReport.json()).overview.deliveryExpensesTotal,0)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_delivery_expense_versions WHERE order_id=?').get(editOrderId).n,3)
+ console.log('DELIVERY_EXPENSE_SPLIT_HTTP_PASS: creation, method split, revision CAS, replay, clear and separate net movement; unchanged customer debt')
  const expected=detail.items.map(row=>({
   orderItemId:Number(row.id),productName:row.productName,audienceType:row.audienceType,
   gender:row.gender,color:row.color,material:row.material||'СТАНДАРТ',

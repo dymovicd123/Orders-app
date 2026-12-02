@@ -1,5 +1,6 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import {useEffect,useState} from 'react'
+import { DeliveryExpenseFields } from '../orders/DeliveryExpenseFields'
 import {pickerKey,type OrderPickerChoice,type SourceKey} from '../orders/MainOrderSourcePicker'
 import {MainClothingSourcePicker} from '../orders/MainClothingSourcePicker'
 import {findExactExistingManualVariant} from '../orders/manualOrderCatalogPreview'
@@ -56,6 +57,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     return ()=>clearTimeout(timer)
   },[notice])
   const notify=(message:string)=>setNotice({message,id:Date.now()})
+  const deliveryTotal=(createDraft.deliveryExpenses||[]).reduce((sum:number,row:any)=>sum+(Number(row.amount)||0),0)
   const actualItems=createDraft.items.filter((item:any)=>item.catalogVariantId||String(item.productName||'').trim())
   const [editingIndex,setEditingIndex]=useState<number|null>(null)
   const [pickerPending,setPickerPending]=useState(false)
@@ -324,10 +326,15 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       </div>
                     ))}
                   </div>
-              </section>    
+              </section>
+              <section className="order-step-card">
+                <DeliveryExpenseFields step={4} entries={createDraft.deliveryExpenses||[]} methods={suggestionValues.paymentMethods}
+                  defaultDate={createDraft.orderDate} disabled={orderBusy}
+                  onChange={entries=>updateCreateDraft('deliveryExpenses',entries)}/>
+              </section>
               <section className="order-step-card">
                 <div className="order-step-head">
-                  <div className="order-step-index">4</div>
+                  <div className="order-step-index">5</div>
                   <div>
                     <h3>Проверка заказа</h3>
                     <p>Перед сохранением сверьте цены позиций и оплаты. Итог заказа и долг рассчитываются автоматически.</p>
@@ -359,6 +366,10 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                     <div>
                       <span>Позиции</span>
                       <strong>{actualItems.length}</strong>
+                    </div>
+                    <div className="delivery-expense-summary">
+                      <span>Расход на доставку</span>
+                      <strong>{deliveryTotal>0?formatMoney(deliveryTotal):'Не указан'}</strong>
                     </div>
                   </div>
                 </div>
