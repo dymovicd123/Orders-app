@@ -1,0 +1,72 @@
+name: Branch2 DDS balance adjustment deployment
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-dds-balance-deploy-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-dds-balance-deploy-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f277c3f04c66e3b154cecbe24f55db55835e98c
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Pin exact isolated Branch2 revision
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5f277c3f04c66e3b154cecbe24f55db55835e98c"
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "5f277c3f04c66e3b154cecbe24f55db55835e98c"
+          grep -Eq '"name"[[:space:]]*:[[:space:]]*"orders-app-branch2"' wrangler.jsonc
+          grep -Fq '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          ! grep -Fq '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+          test "$(git hash-object worker/domains/dds.ts)" = "0ff6c4aae0798136f08704aa400562ee049e1dc1"
+          test "$(git hash-object worker/index.ts)" = "32b34ac2512e2b121761c3d8944198610c2a18da"
+          test "$(git hash-object src/features/finance/DdsWorkspace.tsx)" = "d3c39ffe14ecf401c25e181ad42f8f7d74f7f38c"
+          test "$(git hash-object src/features/finance/ddsTypes.ts)" = "c17d97287dd5135baaeb5c0071872990648dbf89"
+          test "$(git hash-object src/features/finance/ddsExcel.ts)" = "52d479c6b6fcab1c6d1e327864ed53a99d319cf9"
+          test "$(git hash-object scripts/test-dds-edit-pagination-supervisor-20261117.mjs)" = "0f8ca239940b1757d1f59d35e3b43b20241e9cdf"
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=moderate
+      - run: node scripts/test-dds-edit-pagination-supervisor-20261117.mjs
+      - run: npm run build
+      - name: Deploy verified Branch2 only, no migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "5f277c3f04c66e3b154cecbe24f55db55835e98c"
+          node --input-type=module - <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs'
+          const src=readFileSync('wrangler.jsonc','utf8')
+          writeFileSync('.dds-verified.jsonc',src.replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,''))
+          NODE
+          npx --no-install wrangler deploy --config .dds-verified.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify active version and live API authentication
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL" > /tmp/live-worker
+          grep -q '/api/dds/balance-adjustments' /tmp/live-worker
+          grep -q '__dds_balance_adjustment_v1__' /tmp/live-worker
+          HOST=https://orders-app-branch2.orders-clothes.workers.dev
+          curl -fsS "$HOST/api/health" | jq -e '.ok == true'
+          STATUS=$(curl -sS -o /tmp/anonymous.json -w '%{http_code}' -X POST "$HOST/api/dds/balance-adjustments" -H 'Content-Type: application/json' -d '{}')
+          test "$STATUS" = "401"
+          echo "DDS_BALANCE_BRANCH2_LIVE_VERIFIED revision=5f277c3f04c66e3b154cecbe24f55db55835e98c version=$EXPECTED_VERSION"
