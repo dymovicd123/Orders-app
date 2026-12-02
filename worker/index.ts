@@ -6,7 +6,7 @@ import type { AuthUser, Env, InventoryItemInput, OrderInput, ReferenceKind } fro
 import { listActivityLog, listOrdersFinanceSummary, listReturnHistory, writeActivityLog } from './domains/activity.ts'
 import { finalizeEthnoSize52History, previewEthnoSize52HistoryFinalization } from './domains/catalog-manual-history-finalization.ts'
 import { authUserPayload, createAuthUser, deleteAuthUser, getCurrentAuthUser, handleAuthChangePassword, handleAuthLogin, handleAuthLogout, handleAuthSetup, handleAuthStatus, isDiagnosticsEnabled, listAuthUsers, normalizeAccessRole, passwordChangeOnlyPath, publicAuthPath, requireAdminAccess, requireAdminUser, updateAuthUser, withAuthenticatedHeaders } from './domains/auth.ts'
-import { addDdsExpense, addDdsFunds, editDdsEntry, readDdsEntryEdits, readDdsHistoryPage, readDdsMonth, reverseDdsEntry } from './domains/dds.ts'
+import { adjustDdsBalance, addDdsExpense, addDdsFunds, editDdsEntry, readDdsEntryEdits, readDdsHistoryPage, readDdsMonth, reverseDdsEntry } from './domains/dds.ts'
 import { addDdsCategory, addDdsArticle, setDdsCategoryActive, setDdsArticleActive } from './domains/dds-directory.ts'
 import { activateCashRegister, addManualCashRegisterMovement, getCashRegisterState, listCashRegisterCycles, listFinancialHistory, reconcileCashRegister, resetCashRegisterCycle, reverseManualCashRegisterMovement, setCashAutoTracking, setupCashRegister } from './domains/cash.ts'
 import { createCatalogProduct, createCatalogVariant, isHumanInventoryModelEnabled, listCatalog, saveCatalogExecutionPrice, updateCatalogProduct, updateCatalogVariant } from './domains/catalog.ts'
@@ -651,6 +651,10 @@ export default {
       if (ddsArticleActive && request.method === 'POST') {
         const input = await readJson<{active?:unknown}>(request)
         return json(await setDdsArticleActive(env.DB,Number(ddsArticleActive[1]),input.active,authUser))
+      }
+      if (url.pathname === '/api/dds/balance-adjustments' && request.method === 'POST') {
+        const input = await readJson(request)
+        return json(await adjustDdsBalance(env.DB,input,authUser),{status:201})
       }
       if (url.pathname === '/api/dds/funds' && request.method === 'POST') {
         const input = await readJson(request)
