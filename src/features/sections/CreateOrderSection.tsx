@@ -1,5 +1,6 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import {useEffect,useState} from 'react'
+import { DeliveryExpenseFields } from '../orders/DeliveryExpenseFields'
 import {pickerKey,type OrderPickerChoice,type SourceKey} from '../orders/MainOrderSourcePicker'
 import {MainClothingSourcePicker} from '../orders/MainClothingSourcePicker'
 import {findExactExistingManualVariant} from '../orders/manualOrderCatalogPreview'
@@ -324,7 +325,12 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       </div>
                     ))}
                   </div>
-              </section>    
+              </section>
+              <section className="order-step-card">
+                <DeliveryExpenseFields entries={createDraft.deliveryExpenses||[]} methods={suggestionValues.paymentMethods}
+                  defaultDate={createDraft.orderDate} disabled={orderBusy}
+                  onChange={entries=>updateCreateDraft('deliveryExpenses',entries)}/>
+              </section>
               <section className="order-step-card">
                 <div className="order-step-head">
                   <div className="order-step-index">4</div>

@@ -390,7 +390,8 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
   const regularReturnsTotal = Number(financeReport.overview.regularReturnsTotal ?? financeReport.overview.totalReturns ?? 0)
   const exchangeRefundsTotal = Number(financeReport.overview.exchangeRefundsTotal || 0)
   const totalReturned = Number(financeReport.overview.totalReturned ?? financeReport.overview.totalReturns ?? 0)
-  const netCash = paymentTotal - totalReturned
+  const deliveryExpensesTotal=Number(financeReport.overview.deliveryExpensesTotal||0)
+  const netCash = paymentTotal - totalReturned - deliveryExpensesTotal
   const paymentMethodsByDay = financeReport.reports.paymentMethodsByDay || []
   const paymentMethodNames = financeReport.reports.paymentMethods.map((row) => row.method || '—')
   const refundExchangeTotal = activeExchanges
@@ -413,6 +414,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
       regularReturns: 0,
       exchangeRefunds: 0,
       returned: 0,
+      deliveryExpenses: 0,
       net: 0,
       reviewCount: 0,
       infoCount: 0,
@@ -439,8 +441,11 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
     else bucket.regularReturns += Number(row.amount || 0)
     bucket.returned += Number(row.amount || 0)
   })
+  for(const row of financeReport.reports.paymentReconciliationByDay||[]){
+    if(row.deliveryExpenses)ensureCashDay(row.date).deliveryExpenses=Number(row.deliveryExpenses)
+  }
   const cashDays = Array.from(cashDayMap.values())
-    .map((row) => ({ ...row, net: row.received - row.returned }))
+    .map((row) => ({ ...row, net: row.received - row.returned - row.deliveryExpenses }))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
 
   const humanOperations = [
@@ -523,11 +528,12 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
               </article>
 
               <article className="finance-truth-card is-net">
-                <div className="finance-truth-card-head"><span>Чистое движение</span><small>поступило минус возвращено</small></div>
+                <div className="finance-truth-card-head"><span>Чистое движение</span><small>поступления минус возвраты и доставка</small></div>
                 <div className="finance-truth-main">{formatMoney(netCash)}</div>
                 <div className="finance-truth-lines">
                   <div><span>Поступило</span><strong>{formatMoney(paymentTotal)}</strong></div>
                   <div><span>Возвращено</span><strong>{formatMoney(totalReturned)}</strong></div>
+                  <div><span>Расход на доставку</span><strong>{formatMoney(deliveryExpensesTotal)}</strong></div>
                 </div>
               </article>
             </div>
@@ -542,17 +548,18 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
             </div>
             <div className="table-shell">
               <table className="data-table finance-days-truth-table">
-                <thead><tr><th>Дата</th><th className="num">Поступило</th><th className="num">Возвращено</th><th className="num">Чистое движение</th><th className="num">Продажи</th><th>Состояние</th></tr></thead>
+                <thead><tr><th>Дата</th><th className="num">Поступило</th><th className="num">Возвращено</th><th className="num">Расход на доставку</th><th className="num">Чистое движение</th><th className="num">Продажи</th><th>Состояние</th></tr></thead>
                 <tbody>
                   {cashDays.map((row) => <tr key={`finance-cash-day-${row.date}`}>
                     <td><strong>{formatDateShort(row.date)}</strong></td>
                     <td className="num"><strong>{formatMoney(row.received)}</strong></td>
                     <td className="num">{formatMoney(row.returned)}</td>
+                    <td className="num">{formatMoney(row.deliveryExpenses)}</td>
                     <td className="num"><strong>{formatMoney(row.net)}</strong></td>
                     <td className="num">{formatMoney(row.sales)}</td>
                     <td>{row.reviewCount ? <span className="soft-badge warning-soft">Проверить: {row.reviewCount}</span> : row.infoCount ? <span className="soft-badge">Пояснение: {row.infoCount}</span> : <span className="soft-badge">Без замечаний</span>}</td>
                   </tr>)}
-                  {!cashDays.length ? <tr><td colSpan={6} className="empty-state">За выбранный период нет заказов и денежных операций.</td></tr> : null}
+                  {!cashDays.length ? <tr><td colSpan={7} className="empty-state">За выбранный период нет заказов и денежных операций.</td></tr> : null}
                 </tbody>
               </table>
             </div>
