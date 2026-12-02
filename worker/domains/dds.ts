@@ -113,7 +113,7 @@ export async function adjustDdsBalance(db:D1Database,input:{expectedBalance?:unk
     throw invalid('Остаток должен отличаться от текущего не более чем на 1 000 000 000 ₸.')
   const id=requestId(input.requestId)
   const reason=text(input.reason)
-  if(reason.length<3||reason.length>500)throw invalid('Укажите причину корректировки (от 3 до 500 символов).')
+  if(reason.length>500)throw invalid('Комментарий слишком длинный.')
   const kind:DdsKind=delta>0?'funding':'reversal_funding'
   const article=JSON.stringify({expected,actual})
   const query=db.prepare(rowSelect+' WHERE request_id=?')

@@ -262,7 +262,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
     event.preventDefault()
     if(!adjustment||!canManage||savingRef.current||!adjustment.actual.trim())return
     const actual=Number(adjustment.actual)
-    if(!Number.isSafeInteger(actual)||actual<0||actual===adjustment.expected||Math.abs(actual-adjustment.expected)>1000000000||adjustment.reason.trim().length<3)return
+    if(!Number.isSafeInteger(actual)||actual<0||actual===adjustment.expected||Math.abs(actual-adjustment.expected)>1000000000)return
     if(await post('/api/dds/balance-adjustments',{expectedBalance:adjustment.expected,actualBalance:actual,reason:adjustment.reason.trim()})){
       setAdjustment(null);setNotice('Остаток скорректирован.')
     }
@@ -483,13 +483,13 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
         <div className="dds-modal-preview"><span>Текущий остаток</span><strong>{ddsMoney(adjustment.expected)}</strong></div>
         <label>Фактический остаток, ₸<input required type="number" min="0" step="1" value={adjustment.actual}
           onChange={e=>setAdjustment(v=>v?{...v,actual:e.target.value}:v)}/></label>
-        <label>Причина корректировки<input required minLength={3} maxLength={500} value={adjustment.reason}
+        <label>Комментарий (необязательно)<input maxLength={500} value={adjustment.reason}
           onChange={e=>setAdjustment(v=>v?{...v,reason:e.target.value}:v)}/></label>
         {adjustment.actual.trim()&&Number.isSafeInteger(Number(adjustment.actual))&&<div className="dds-modal-preview"><span>Изменение остатка</span><strong>{Number(adjustment.actual)-adjustment.expected>0?'+':''}{ddsMoney(Number(adjustment.actual)-adjustment.expected)}</strong></div>}
         {error&&<div className="dds-alert is-error" role="alert">{error}</div>}
         <div className="dds-modal-actions">
           <button type="button" className="secondary" disabled={saving} onClick={()=>setAdjustment(null)}>Назад</button>
-          <button type="submit" className="primary" disabled={saving||!adjustment.actual.trim()||!Number.isSafeInteger(Number(adjustment.actual))||Number(adjustment.actual)<0||Number(adjustment.actual)===adjustment.expected||Math.abs(Number(adjustment.actual)-adjustment.expected)>1000000000||adjustment.reason.trim().length<3}>Сохранить</button>
+          <button type="submit" className="primary" disabled={saving||!adjustment.actual.trim()||!Number.isSafeInteger(Number(adjustment.actual))||Number(adjustment.actual)<0||Number(adjustment.actual)===adjustment.expected||Math.abs(Number(adjustment.actual)-adjustment.expected)>1000000000}>Сохранить</button>
         </div>
       </form>
     </DdsDialog>}
