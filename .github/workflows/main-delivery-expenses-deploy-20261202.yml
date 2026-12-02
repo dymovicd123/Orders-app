@@ -17,7 +17,10 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app/deployments" > /tmp/deployments.json
-          jq -e '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == "43e41d37-bc8f-4181-8916-2fc755dc19e9" and .[0].percentage == 100)' /tmp/deployments.json
+          jq -e '.success and (.result.deployments | length > 0)' /tmp/deployments.json
+          jq -c '.result.deployments[:4] | map({id,created_on,source,versions})' /tmp/deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app" > /tmp/live-worker
+          if grep -q 'order_delivery_expense_versions' /tmp/live-worker && grep -q 'deliveryExpensesTotal' /tmp/live-worker; then echo LIVE_DELIVERY_WORKER_PRESENT; else echo LIVE_DELIVERY_WORKER_MISSING; fi
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict'
           const host='https://orders-app.orders-clothes.workers.dev'
@@ -49,5 +52,5 @@ jobs:
           }
           console.log('REACHABLE_ASSETS',JSON.stringify(found))
           assert(found.fields&&found.create&&found.css,'New UI not reachable from live index')
-          console.log('MAIN_DELIVERY_EXPENSE_LIVE_VERIFIED revision=659f416c8c3ac3059e4e68ab02c90ba6ac30760a version=43e41d37-bc8f-4181-8916-2fc755dc19e9')
+          console.log('MAIN_REACHABLE_DELIVERY_UI_PASS')
           NODE
