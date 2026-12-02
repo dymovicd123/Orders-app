@@ -111,7 +111,7 @@ function makeSheets(data:DdsReport):Sheet[]{
   for(const entry of [...data.entries].reverse()){
     const sum=ddsSignedAmount(entry)
     operations.push([{value:entry.businessDate,style:9,date:true},C(ddsKindLabel[entry.kind]),C(entry.category||''),
-      C(entry.article||''),C(entry.comment||''),M(sum,sum>=0?6:7),C(entry.reversed?'Отменено':'Проведено'),C(entry.id)])
+      C(entry.article||''),C(entry.kind.startsWith('balance_adjustment_')&&typeof entry.balanceBefore==='number'&&typeof entry.balanceAfter==='number' ? `${entry.comment||''} (${entry.balanceBefore} → ${entry.balanceAfter} ₸)` : entry.comment||''),M(sum,sum>=0?6:7),C(entry.reversed?'Отменено':'Проведено'),C(entry.id)])
   }
   if(!data.entries.length)operations.push([C('За выбранный месяц операций нет',2)])
   return [

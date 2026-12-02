@@ -52,6 +52,8 @@ function checkRole(actor: AuthUser | null, adminOnly = false) {
 }
 // Same signed ledger arithmetic for serialized write guards and reporting.
 const adjustmentCategory = '__dds_balance_adjustment_v1__'
+const isAdjustment = (row:DdsRow) => row.category===adjustmentCategory && row.reverses_entry_id===null && ['funding','reversal_funding'].includes(row.kind)
+const adjustmentPredicate = (prefix='') => `${prefix}category='${adjustmentCategory}' AND ${prefix}reverses_entry_id IS NULL AND ${prefix}kind IN ('funding','reversal_funding')`
 const signedAmount = "CASE kind WHEN 'funding' THEN amount WHEN 'reversal_expense' THEN amount WHEN 'expense' THEN -amount WHEN 'reversal_funding' THEN -amount END"
 const rowSelect = `SELECT id, request_id, kind, amount, business_date, category, article, comment,
   reverses_entry_id, created_by_user_id, created_at FROM dds_entries`
@@ -171,7 +173,7 @@ export async function reverseDdsEntry(db: D1Database, originId: number, input: {
   checkRole(actor, true)
   if (!Number.isSafeInteger(originId) || originId <= 0) throw invalid('Неверный номер записи.')
   const origin = await db.prepare(rowSelect + ' WHERE id = ?').bind(originId).first<DdsRow>()
-  if (!origin || origin.category===adjustmentCategory || !['funding','expense'].includes(origin.kind)) throw invalid('Исходная операция не найдена.', 404)
+  if (!origin || isAdjustment(origin) || !['funding','expense'].includes(origin.kind)) throw invalid('Исходная операция не найдена.', 404)
   const id = requestId(input.requestId)
   const note = text(input.comment).slice(0, 500)
   if (note.length < 3) throw invalid('Укажите причину отмены не короче трёх символов.')
@@ -198,11 +200,11 @@ export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: A
   const totals = await db.prepare(`SELECT
     COALESCE(SUM(${signed}),0) AS current_balance,
     COALESCE(SUM(CASE WHEN business_date < ? THEN ${signed} ELSE 0 END),0) AS opening_balance,
-    COALESCE(SUM(CASE WHEN business_date >= ? AND business_date < ? AND kind = 'funding' AND category <> '${adjustmentCategory}' THEN amount
-      WHEN business_date >= ? AND business_date < ? AND kind = 'reversal_funding' AND category <> '${adjustmentCategory}' THEN -amount ELSE 0 END),0) AS month_added,
+    COALESCE(SUM(CASE WHEN business_date >= ? AND business_date < ? AND kind = 'funding' AND NOT (${adjustmentPredicate()}) THEN amount
+      WHEN business_date >= ? AND business_date < ? AND kind = 'reversal_funding' AND NOT (${adjustmentPredicate()}) THEN -amount ELSE 0 END),0) AS month_added,
     COALESCE(SUM(CASE WHEN business_date >= ? AND business_date < ? AND kind = 'expense' THEN amount
       WHEN business_date >= ? AND business_date < ? AND kind = 'reversal_expense' THEN -amount ELSE 0 END),0) AS month_spent,
-    COALESCE(SUM(CASE WHEN business_date >= ? AND business_date < ? AND category='${adjustmentCategory}' THEN ${signed} ELSE 0 END),0) AS month_adjusted
+    COALESCE(SUM(CASE WHEN business_date >= ? AND business_date < ? AND (${adjustmentPredicate()}) THEN ${signed} ELSE 0 END),0) AS month_adjusted
     FROM dds_entries`).bind(from,from,until,from,until,from,until,from,until,from,until).first<{
       current_balance:number;opening_balance:number;month_added:number;month_spent:number;month_adjusted:number
     }>()
@@ -214,13 +216,13 @@ export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: A
     WHERE e.business_date >= ? AND e.business_date < ? AND e.kind IN ('expense','reversal_expense')
     GROUP BY 1,2 HAVING SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) != 0 ORDER BY SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) DESC,1,2`)
     .bind(from,until).all<{category:string;article:string;amount:number}>()
-  const lines = await db.prepare(`SELECT e.id,CASE WHEN e.category='${adjustmentCategory}' THEN
+  const lines = await db.prepare(`SELECT e.id,CASE WHEN (${adjustmentPredicate('e.')}) THEN
       CASE WHEN e.kind='funding' THEN 'balance_adjustment_up' ELSE 'balance_adjustment_down' END ELSE e.kind END AS kind,
     e.amount,e.business_date AS businessDate,
-    CASE WHEN e.category='${adjustmentCategory}' THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.category ELSE e.category END AS category,
-    CASE WHEN e.category='${adjustmentCategory}' THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.article ELSE e.article END AS article,
-    CASE WHEN e.category='${adjustmentCategory}' AND json_valid(e.article) THEN json_extract(e.article,'$.expected') END AS balanceBefore,
-    CASE WHEN e.category='${adjustmentCategory}' AND json_valid(e.article) THEN json_extract(e.article,'$.actual') END AS balanceAfter,
+    CASE WHEN (${adjustmentPredicate('e.')}) THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.category ELSE e.category END AS category,
+    CASE WHEN (${adjustmentPredicate('e.')}) THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.article ELSE e.article END AS article,
+    CASE WHEN (${adjustmentPredicate('e.')}) AND json_valid(e.article) THEN json_extract(e.article,'$.expected') END AS balanceBefore,
+    CASE WHEN (${adjustmentPredicate('e.')}) AND json_valid(e.article) THEN json_extract(e.article,'$.actual') END AS balanceAfter,
     e.created_by_user_id AS createdByUserId,e.comment,e.created_at AS createdAt,e.reverses_entry_id AS reversesEntryId,
     e.edit_version AS editVersion,e.last_edited_at AS editedAt,
     EXISTS (SELECT 1 FROM dds_entries r WHERE r.reverses_entry_id=e.id) AS reversed
@@ -266,13 +268,13 @@ export async function readDdsHistoryPage(
     params.push(through)
   }
   const pageSize = 30
-  const result = await db.prepare(`SELECT e.id,CASE WHEN e.category='${adjustmentCategory}' THEN
+  const result = await db.prepare(`SELECT e.id,CASE WHEN (${adjustmentPredicate('e.')}) THEN
       CASE WHEN e.kind='funding' THEN 'balance_adjustment_up' ELSE 'balance_adjustment_down' END ELSE e.kind END AS kind,
     e.amount,e.business_date AS businessDate,
-    CASE WHEN e.category='${adjustmentCategory}' THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.category ELSE e.category END AS category,
-    CASE WHEN e.category='${adjustmentCategory}' THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.article ELSE e.article END AS article,
-    CASE WHEN e.category='${adjustmentCategory}' AND json_valid(e.article) THEN json_extract(e.article,'$.expected') END AS balanceBefore,
-    CASE WHEN e.category='${adjustmentCategory}' AND json_valid(e.article) THEN json_extract(e.article,'$.actual') END AS balanceAfter,
+    CASE WHEN (${adjustmentPredicate('e.')}) THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.category ELSE e.category END AS category,
+    CASE WHEN (${adjustmentPredicate('e.')}) THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.article ELSE e.article END AS article,
+    CASE WHEN (${adjustmentPredicate('e.')}) AND json_valid(e.article) THEN json_extract(e.article,'$.expected') END AS balanceBefore,
+    CASE WHEN (${adjustmentPredicate('e.')}) AND json_valid(e.article) THEN json_extract(e.article,'$.actual') END AS balanceAfter,
     e.created_by_user_id AS createdByUserId,e.comment,e.created_at AS createdAt,e.reverses_entry_id AS reversesEntryId,
     e.edit_version AS editVersion,e.last_edited_at AS editedAt,
     EXISTS (SELECT 1 FROM dds_entries r WHERE r.reverses_entry_id=e.id) AS reversed
@@ -316,7 +318,7 @@ export async function editDdsEntry(
     edit_version:number; last_edit_request_id:string|null
   }>()
   if (!old) throw invalid('Запись не найдена.',404)
-  if(old.category===adjustmentCategory)throw invalid('Корректировку остатка нельзя редактировать. Создайте новую корректировку.',409)
+  if(isAdjustment(old))throw invalid('Корректировку остатка нельзя редактировать. Создайте новую корректировку.',409)
   if (old.last_edit_request_id===id) return {ok:true,id:entryId,alreadySaved:true}
   const pastRequest=await db.prepare(
     'SELECT entry_id FROM dds_entry_edits WHERE edit_request_id=? LIMIT 1'

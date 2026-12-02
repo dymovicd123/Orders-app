@@ -203,6 +203,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
 
   const accurate=data?.month===month?data:null
   const canManage=isAdmin||Boolean(accurate?.permissions?.canEdit)
+  const closeAdjustment=useCallback(()=>{if(!savingRef.current)setAdjustment(null)},[])
   const editCategory=accurate?.directory.find(group=>group.name===editDraft.category)
   const category=accurate?.directory.find(group=>group.name===expense.category&&group.active)
   const needsComment=expense.category.startsWith('Зарплата')||expense.article==='Прочее'
@@ -477,7 +478,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
       </>}
     </div>}
 
-    {canManage&&adjustment!==null&&<DdsDialog title="Корректировка остатка" description="Укажите фактическую сумму денег в ДДС." onClose={()=>{if(!saving)setAdjustment(null)}}>
+    {canManage&&adjustment!==null&&<DdsDialog title="Корректировка остатка" description="Укажите фактическую сумму денег в ДДС." onClose={closeAdjustment}>
       <form className="dds-modal-form" onSubmit={event=>void saveAdjustment(event)}>
         <div className="dds-modal-preview"><span>Текущий остаток</span><strong>{ddsMoney(adjustment.expected)}</strong></div>
         <label>Фактический остаток, ₸<input required type="number" min="0" step="1" value={adjustment.actual}
