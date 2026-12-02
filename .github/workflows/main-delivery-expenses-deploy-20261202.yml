@@ -10,17 +10,19 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-delivery-expenses-deploy-20261202'
     runs-on: ubuntu-latest
     steps:
-      - name: Verify active Main and actual reachable lazy UI (read only)
+      - name: Verify current production Worker and exact UI references (read only)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app/deployments" > /tmp/deployments.json
-          jq -e '.success and (.result.deployments | length > 0)' /tmp/deployments.json
-          jq -c '.result.deployments[:4] | map({id,created_on,source,versions})' /tmp/deployments.json
-          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app" > /tmp/live-worker
-          if grep -q 'order_delivery_expense_versions' /tmp/live-worker && grep -q 'deliveryExpensesTotal' /tmp/live-worker; then echo LIVE_DELIVERY_WORKER_PRESENT; else echo LIVE_DELIVERY_WORKER_MISSING; fi
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/deployments.json
+          jq -e '.success and (.result.deployments[0].versions | length == 1 and .[0].percentage == 100)' /tmp/deployments.json
+          VERSION=$(jq -r '.result.deployments[0].versions[0].version_id' /tmp/deployments.json)
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL" > /tmp/live-worker
+          grep -q 'order_delivery_expense_versions' /tmp/live-worker
+          grep -q 'deliveryExpensesTotal' /tmp/live-worker
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict'
           const host='https://orders-app.orders-clothes.workers.dev'
@@ -31,26 +33,25 @@ jobs:
           }
           assert(JSON.parse((await get('/api/health')).text).ok)
           const html=await get('/?verify=delivery-659f416')
-          const initial=[...html.text.matchAll(/(?:src|href)="(\/assets\/[^"]+\.js)"/g)].map(m=>m[1])
-          assert(initial.length,'No scripts in index')
-          const seen=new Set(),queue=[...initial], found={}
-          while(queue.length&&seen.size<65){
-            const path=queue.shift()
-            if(seen.has(path))continue
-            seen.add(path)
-            const r=await get(path)
-            assert(!/text\/html/.test(r.type),'HTML fallback instead of JS '+path)
-            if(r.text.includes('delivery-expense-card'))found.fields=path
-            if(r.text.includes('delivery-expense-summary'))found.create=path
-            for(const m of r.text.matchAll(/(?:\.\/|\/assets\/)([\w.-]+\.(?:js|css))/g)){
-              const next='/assets/'+m[1]
-              if(m[1].endsWith('.css')){
-                if(m[1].includes('DeliveryExpenseFields')){const css=await get(next);assert(css.text.includes('delivery-expense-card'));found.css=next}
-              }else if(!seen.has(next))queue.push(next)
-            }
-            if(found.fields&&found.create&&found.css)break
+          const entry='/assets/index-CKUMS6jM.js'
+          assert(html.text.includes(entry),'Unexpected live index entry')
+          const root=await get(entry)
+          const paths={fields:'/assets/DeliveryExpenseFields-BeJAz136.js',create:'/assets/CreateOrderSection-Bv-6tG3T.js',css:'/assets/DeliveryExpenseFields-CGRkfKFh.css'}
+          assert(root.text.includes(paths.create.split('/').at(-1)),'Create form is not referenced by entry bundle')
+          assert(root.text.includes(paths.css.split('/').at(-1)),'Delivery CSS is not referenced by entry bundle')
+          const form=await get(paths.create)
+          assert(!/text\/html/.test(form.type)&&form.text.includes('delivery-expense-summary'))
+          assert(form.text.includes(paths.fields.split('/').at(-1))||root.text.includes(paths.fields.split('/').at(-1)))
+          const fields=await get(paths.fields)
+          assert(!/text\/html/.test(fields.type)&&fields.text.includes('delivery-expense-card'))
+          const css=await get(paths.css)
+          assert(/text\/css/.test(css.type)&&css.text.includes('delivery-expense-card'))
+          for(const method of ['GET','PUT']){
+            const r=await fetch(host+'/api/orders/1/delivery-expenses',{method})
+            assert.equal(r.status,401)
           }
-          console.log('REACHABLE_ASSETS',JSON.stringify(found))
-          assert(found.fields&&found.create&&found.css,'New UI not reachable from live index')
-          console.log('MAIN_REACHABLE_DELIVERY_UI_PASS')
+          console.log('MAIN_REACHABLE_DELIVERY_UI_PASS',JSON.stringify(paths))
           NODE
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/after.json
+          jq -e --arg v "$VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/after.json
+          echo "MAIN_DELIVERY_EXPENSE_LIVE_VERIFIED version=$VERSION"
