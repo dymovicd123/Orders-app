@@ -9,10 +9,12 @@ import { projectOrderOperationalState } from '../../app/orderOperationalProjecti
 import { isOrderShipmentCompleteForActions, projectOrderShipmentDisplay } from '../../app/orderShipmentProjection'
 import { createOrderTableDispatchActions, type OrderTableDispatchDraft } from '../orders/orderTableDispatchActions'
 import { OrderTableDispatchModal } from '../orders/OrderTableDispatchModal'
+import { DeliveryExpenseModal } from '../orders/DeliveryExpenseFields'
 import './OrderShipmentStatus.css'
 type SectionContext = OrderTableSectionContext
 
 export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
+  const [deliveryExpenseOrder,setDeliveryExpenseOrder]=useState<OrderRecord|null>(null)
   const [expandedOrderPaymentCounts, setExpandedOrderPaymentCounts] = useState<Record<number, number>>({})
   const [extraActionsOrderId, setExtraActionsOrderId] = useState<number | null>(null)
   const [metadataDraft,setMetadataDraft]=useState<{
@@ -73,6 +75,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     askActionConfirmation,
     askStockResolution,
     onShipmentChange,
+    onDeliveryExpenseChange,
     setMessage,
     setOrderCatalogResolutionOrder,
     openOrderStockHandover,
@@ -575,6 +578,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                                   onClick={(event) => { event.stopPropagation(); setExtraActionsOrderId((current) => current === order.id ? null : order.id) }}>
                                   Доп. действия
                                 </button>
+                                {extraActionsOrderId === order.id ? <button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();setDeliveryExpenseOrder(order)}}>Расход на доставку</button> : null}
                                 {extraActionsOrderId === order.id && fullyShipped ? (
                                   <button className="secondary compact" type="button" onClick={(event)=>{
                                     event.stopPropagation()
@@ -1031,6 +1035,9 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                 </div>
               ) : null}
+              {deliveryExpenseOrder && <DeliveryExpenseModal key={deliveryExpenseOrder.id}
+                order={deliveryExpenseOrder} methods={suggestionValues.paymentMethods} apiFetch={apiFetch}
+                onClose={()=>setDeliveryExpenseOrder(null)} onSaved={()=>{setDeliveryExpenseOrder(null);setMessage('Расход на доставку сохранён.');onDeliveryExpenseChange?.()}}/>}
               {linkedPaymentDraft ? (
                 <div className="modal-backdrop" role="presentation"
                   onMouseDown={event=>{if(event.target===event.currentTarget&&!savingOrder)setLinkedPaymentDraft(null)}}>

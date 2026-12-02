@@ -255,7 +255,10 @@ export function createOrderCreationActions({
       }
       const pricedLineByInputIndex = new Map(pricingReadiness.lines.map((line) => [line.itemIndex, line]))
 
+      const deliveryExpenses = (createDraft.deliveryExpenses || []).filter(row => row.amount !== 0)
+      if(deliveryExpenses.some(row=>!row.method.trim()||!row.date||!Number.isSafeInteger(row.amount)||row.amount<=0||row.amount>1000000000))throw new Error('Проверьте сумму, дату и способ оплаты доставки.')
       const payload = {
+        ...(deliveryExpenses.length ? {deliveryExpenses} : {}),
         orderDate: createDraft.orderDate,
         managerId: createDraft.managerId || undefined,
         managerName: createDraft.managerName,
