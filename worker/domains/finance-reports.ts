@@ -1,3 +1,4 @@
+import { readDeliveryExpensesForPeriod } from './delivery-expenses.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
 import { mapSqlRows } from '../core/sql.ts'
@@ -951,6 +952,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
     exchangeExtras: 0,
     grossInflow: 0,
     refunds: 0,
+    deliveryExpenses: 0,
     netMovement: 0,
   });
   const paymentMethodReconciliationMap = new Map<string, ReturnType<typeof emptyReconciliation>>();
@@ -958,7 +960,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
   const touchDay = (date: string) => {
     const key = cleanText(date);
     const current = paymentReconciliationDayMap.get(key) || {
-      date: key, orderPayments: 0, debtClosures: 0, exchangeExtras: 0, grossInflow: 0, refunds: 0, netMovement: 0,
+      date: key, orderPayments: 0, debtClosures: 0, exchangeExtras: 0, grossInflow: 0, refunds: 0, deliveryExpenses: 0, netMovement: 0,
     };
     paymentReconciliationDayMap.set(key, current);
     return current;
@@ -998,11 +1000,22 @@ export async function listFinanceReports(db: D1Database, url: URL) {
       paymentMethodReconciliationMap.set(method, current);
     }
   }
+  const deliveryExpenseRows = needsReport('payments') ? await readDeliveryExpensesForPeriod(db,startDate,endDate) : [];
+  let deliveryExpensesTotal=0;
+  for(const row of deliveryExpenseRows){
+    const method=canonicalPaymentMethodName(row.method);
+    const current=paymentMethodReconciliationMap.get(method)||emptyReconciliation(method);
+    const amount=Number(row.amount||0);
+    current.deliveryExpenses+=amount;
+    touchDay(row.date).deliveryExpenses+=amount;
+    deliveryExpensesTotal+=amount;
+    paymentMethodReconciliationMap.set(method,current);
+  }
   const paymentMethodReconciliation = Array.from(paymentMethodReconciliationMap.values())
-    .map((row) => ({ ...row, netMovement: row.grossInflow - row.refunds }))
+    .map((row) => ({ ...row, netMovement: row.grossInflow - row.refunds - row.deliveryExpenses }))
     .sort((a, b) => b.grossInflow - a.grossInflow || a.method.localeCompare(b.method, 'ru'));
   const paymentReconciliationByDay = Array.from(paymentReconciliationDayMap.values())
-    .map((row) => ({ ...row, netMovement: row.grossInflow - row.refunds }))
+    .map((row) => ({ ...row, netMovement: row.grossInflow - row.refunds - row.deliveryExpenses }))
     .sort((a, b) => a.date.localeCompare(b.date));
 
 
@@ -1317,7 +1330,8 @@ export async function listFinanceReports(db: D1Database, url: URL) {
       totalSales: sales,
       totalReceived: received,
       totalReturns: periodReturns,
-      netCash: received - periodReturns,
+      netCash: received - periodReturns - deliveryExpensesTotal,
+      deliveryExpensesTotal,
       periodDebt: Number((overviewRow as any)?.period_debt || 0),
       avgCheck: Math.round(Number((overviewRow as any)?.avg_check || 0)),
       paymentCount: paymentOperations.length,
