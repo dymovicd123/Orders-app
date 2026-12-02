@@ -74,7 +74,7 @@ function makeSheets(data:DdsReport):Sheet[]{
     [C('ДДС • '+month,1)],[C('Отчёт по выделенным средствам за месяц',2)],[],
     [C('На начало',4),M(data.openingBalance),C('Пополнено',4),M(data.monthAdded)],
     [C('Израсходовано',4),M(data.monthSpent,7),C('На конец',4),M(data.closingBalance,6)],
-    [],[C('РАСХОДЫ ПО КАТЕГОРИЯМ',3)],[C('Категория',8),C('Сумма',8),C('Доля расходов',8)],
+    [C('Корректировки остатка',4),M(data.monthAdjusted||0)],[C('РАСХОДЫ ПО КАТЕГОРИЯМ',3)],[C('Категория',8),C('Сумма',8),C('Доля расходов',8)],
     ...data.categories.map(x=>[C(x.name),M(x.total,11),C(data.monthSpent>0?x.total/data.monthSpent:0,12)]),
     [],[C('ВСЕГО РАСХОДОВ',4),M(data.monthSpent),C(data.monthSpent>0?1:0,12)],
     [],[C('Остаток переносится между месяцами. Пополнений в течение месяца может быть несколько.',2)]

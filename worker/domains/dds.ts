@@ -51,6 +51,7 @@ function checkRole(actor: AuthUser | null, adminOnly = false) {
   if (adminOnly && !canManageDds(actor)) throw invalid('Исправлять ДДС может только администратор или завсклад.', 403)
 }
 // Same signed ledger arithmetic for serialized write guards and reporting.
+const adjustmentCategory = '__dds_balance_adjustment_v1__'
 const signedAmount = "CASE kind WHEN 'funding' THEN amount WHEN 'reversal_expense' THEN amount WHEN 'expense' THEN -amount WHEN 'reversal_funding' THEN -amount END"
 const rowSelect = `SELECT id, request_id, kind, amount, business_date, category, article, comment,
   reverses_entry_id, created_by_user_id, created_at FROM dds_entries`
@@ -100,6 +101,46 @@ async function insertEntry(db: D1Database, input: Omit<DdsRow,'id' | 'created_by
     throw error
   }
 }
+export async function adjustDdsBalance(db:D1Database,input:{expectedBalance?:unknown;actualBalance?:unknown;reason?:unknown;requestId?:unknown},actor:AuthUser|null){
+  checkRole(actor,true)
+  const expected=input.expectedBalance, actual=input.actualBalance
+  if(typeof expected!=='number'||!Number.isSafeInteger(expected)||typeof actual!=='number'||!Number.isSafeInteger(actual)||actual<0)
+    throw invalid('Укажите фактический остаток целым неотрицательным числом тенге.')
+  const delta=actual-expected
+  if(!Number.isSafeInteger(delta)||Math.abs(delta)>1_000_000_000||delta===0)
+    throw invalid('Остаток должен отличаться от текущего не более чем на 1 000 000 000 ₸.')
+  const id=requestId(input.requestId)
+  const reason=text(input.reason)
+  if(reason.length<3||reason.length>500)throw invalid('Укажите причину корректировки (от 3 до 500 символов).')
+  const kind:DdsKind=delta>0?'funding':'reversal_funding'
+  const article=JSON.stringify({expected,actual})
+  const query=db.prepare(rowSelect+' WHERE request_id=?')
+  const replay=async()=>{
+    const old=await query.bind(id).first<DdsRow>()
+    if(!old)return null
+    if(old.category!==adjustmentCategory||old.article!==article||old.kind!==kind||Number(old.amount)!==Math.abs(delta)||old.comment!==reason||old.reverses_entry_id!==null||old.created_by_user_id!==actor!.id)
+      throw invalid('Операция с таким номером уже существует с другими данными.',409)
+    return {ok:true,id:old.id,alreadySaved:true}
+  }
+  const previous=await replay()
+  if(previous)return previous
+  try{
+    const result=await db.prepare(`INSERT INTO dds_entries
+      (request_id,kind,amount,business_date,category,article,comment,reverses_entry_id,created_by_user_id,created_at)
+      SELECT ?,?,?,?,?,?,?,NULL,?,?
+      WHERE (SELECT COALESCE(SUM(${signedAmount}),0) FROM dds_entries)=?`)
+      .bind(id,kind,Math.abs(delta),businessToday(),adjustmentCategory,article,reason,actor!.id,new Date().toISOString(),expected).run()
+    if(Number(result.meta?.changes||0)===1)return {ok:true,id:Number(result.meta?.last_row_id||0),alreadySaved:false}
+  }catch(error){
+    const saved=await replay()
+    if(saved)return saved
+    throw error
+  }
+  const saved=await replay()
+  if(saved)return saved
+  throw invalid('Остаток изменился. Обновите ДДС и повторите корректировку.',409)
+}
+
 export async function addDdsFunds(db: D1Database, input: DdsInput, actor: AuthUser | null) {
   checkRole(actor, true)
   const value = amount(input.amount)
@@ -130,7 +171,7 @@ export async function reverseDdsEntry(db: D1Database, originId: number, input: {
   checkRole(actor, true)
   if (!Number.isSafeInteger(originId) || originId <= 0) throw invalid('Неверный номер записи.')
   const origin = await db.prepare(rowSelect + ' WHERE id = ?').bind(originId).first<DdsRow>()
-  if (!origin || !['funding','expense'].includes(origin.kind)) throw invalid('Исходная операция не найдена.', 404)
+  if (!origin || origin.category===adjustmentCategory || !['funding','expense'].includes(origin.kind)) throw invalid('Исходная операция не найдена.', 404)
   const id = requestId(input.requestId)
   const note = text(input.comment).slice(0, 500)
   if (note.length < 3) throw invalid('Укажите причину отмены не короче трёх символов.')
@@ -157,12 +198,13 @@ export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: A
   const totals = await db.prepare(`SELECT
     COALESCE(SUM(${signed}),0) AS current_balance,
     COALESCE(SUM(CASE WHEN business_date < ? THEN ${signed} ELSE 0 END),0) AS opening_balance,
-    COALESCE(SUM(CASE WHEN business_date >= ? AND business_date < ? AND kind = 'funding' THEN amount
-      WHEN business_date >= ? AND business_date < ? AND kind = 'reversal_funding' THEN -amount ELSE 0 END),0) AS month_added,
+    COALESCE(SUM(CASE WHEN business_date >= ? AND business_date < ? AND kind = 'funding' AND category <> '${adjustmentCategory}' THEN amount
+      WHEN business_date >= ? AND business_date < ? AND kind = 'reversal_funding' AND category <> '${adjustmentCategory}' THEN -amount ELSE 0 END),0) AS month_added,
     COALESCE(SUM(CASE WHEN business_date >= ? AND business_date < ? AND kind = 'expense' THEN amount
-      WHEN business_date >= ? AND business_date < ? AND kind = 'reversal_expense' THEN -amount ELSE 0 END),0) AS month_spent
-    FROM dds_entries`).bind(from,from,until,from,until,from,until,from,until).first<{
-      current_balance:number;opening_balance:number;month_added:number;month_spent:number
+      WHEN business_date >= ? AND business_date < ? AND kind = 'reversal_expense' THEN -amount ELSE 0 END),0) AS month_spent,
+    COALESCE(SUM(CASE WHEN business_date >= ? AND business_date < ? AND category='${adjustmentCategory}' THEN ${signed} ELSE 0 END),0) AS month_adjusted
+    FROM dds_entries`).bind(from,from,until,from,until,from,until,from,until,from,until).first<{
+      current_balance:number;opening_balance:number;month_added:number;month_spent:number;month_adjusted:number
     }>()
   const grouped = await db.prepare(`SELECT
       CASE WHEN e.kind='expense' THEN e.category ELSE origin.category END AS category,
@@ -172,10 +214,14 @@ export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: A
     WHERE e.business_date >= ? AND e.business_date < ? AND e.kind IN ('expense','reversal_expense')
     GROUP BY 1,2 HAVING SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) != 0 ORDER BY SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) DESC,1,2`)
     .bind(from,until).all<{category:string;article:string;amount:number}>()
-  const lines = await db.prepare(`SELECT e.id,e.kind,e.amount,e.business_date AS businessDate,
-    CASE WHEN e.kind LIKE 'reversal_%' THEN origin.category ELSE e.category END AS category,
-    CASE WHEN e.kind LIKE 'reversal_%' THEN origin.article ELSE e.article END AS article,
-    e.comment,e.created_at AS createdAt,e.reverses_entry_id AS reversesEntryId,
+  const lines = await db.prepare(`SELECT e.id,CASE WHEN e.category='${adjustmentCategory}' THEN
+      CASE WHEN e.kind='funding' THEN 'balance_adjustment_up' ELSE 'balance_adjustment_down' END ELSE e.kind END AS kind,
+    e.amount,e.business_date AS businessDate,
+    CASE WHEN e.category='${adjustmentCategory}' THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.category ELSE e.category END AS category,
+    CASE WHEN e.category='${adjustmentCategory}' THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.article ELSE e.article END AS article,
+    CASE WHEN e.category='${adjustmentCategory}' AND json_valid(e.article) THEN json_extract(e.article,'$.expected') END AS balanceBefore,
+    CASE WHEN e.category='${adjustmentCategory}' AND json_valid(e.article) THEN json_extract(e.article,'$.actual') END AS balanceAfter,
+    e.created_by_user_id AS createdByUserId,e.comment,e.created_at AS createdAt,e.reverses_entry_id AS reversesEntryId,
     e.edit_version AS editVersion,e.last_edited_at AS editedAt,
     EXISTS (SELECT 1 FROM dds_entries r WHERE r.reverses_entry_id=e.id) AS reversed
     FROM dds_entries e LEFT JOIN dds_entries origin ON origin.id=e.reverses_entry_id
@@ -188,7 +234,8 @@ export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: A
     ok: true, month, permissions: { canEdit: canManageDds(actor) },
     currentBalance: Number(totals?.current_balance||0),
     openingBalance: opening, monthAdded: added, monthSpent: spent,
-    closingBalance: opening+added-spent,
+    monthAdjusted: Number(totals?.month_adjusted||0),
+    closingBalance: opening+added-spent+Number(totals?.month_adjusted||0),
     categories: allNames.map(name => ({
       name,
       total: (grouped.results||[]).filter(row => row.category===name).reduce((s,row)=>s+Number(row.amount||0),0),
@@ -219,10 +266,14 @@ export async function readDdsHistoryPage(
     params.push(through)
   }
   const pageSize = 30
-  const result = await db.prepare(`SELECT e.id,e.kind,e.amount,e.business_date AS businessDate,
-    CASE WHEN e.kind LIKE 'reversal_%' THEN origin.category ELSE e.category END AS category,
-    CASE WHEN e.kind LIKE 'reversal_%' THEN origin.article ELSE e.article END AS article,
-    e.comment,e.created_at AS createdAt,e.reverses_entry_id AS reversesEntryId,
+  const result = await db.prepare(`SELECT e.id,CASE WHEN e.category='${adjustmentCategory}' THEN
+      CASE WHEN e.kind='funding' THEN 'balance_adjustment_up' ELSE 'balance_adjustment_down' END ELSE e.kind END AS kind,
+    e.amount,e.business_date AS businessDate,
+    CASE WHEN e.category='${adjustmentCategory}' THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.category ELSE e.category END AS category,
+    CASE WHEN e.category='${adjustmentCategory}' THEN '' WHEN e.kind LIKE 'reversal_%' THEN origin.article ELSE e.article END AS article,
+    CASE WHEN e.category='${adjustmentCategory}' AND json_valid(e.article) THEN json_extract(e.article,'$.expected') END AS balanceBefore,
+    CASE WHEN e.category='${adjustmentCategory}' AND json_valid(e.article) THEN json_extract(e.article,'$.actual') END AS balanceAfter,
+    e.created_by_user_id AS createdByUserId,e.comment,e.created_at AS createdAt,e.reverses_entry_id AS reversesEntryId,
     e.edit_version AS editVersion,e.last_edited_at AS editedAt,
     EXISTS (SELECT 1 FROM dds_entries r WHERE r.reverses_entry_id=e.id) AS reversed
     FROM dds_entries e LEFT JOIN dds_entries origin ON origin.id=e.reverses_entry_id
@@ -265,6 +316,7 @@ export async function editDdsEntry(
     edit_version:number; last_edit_request_id:string|null
   }>()
   if (!old) throw invalid('Запись не найдена.',404)
+  if(old.category===adjustmentCategory)throw invalid('Корректировку остатка нельзя редактировать. Создайте новую корректировку.',409)
   if (old.last_edit_request_id===id) return {ok:true,id:entryId,alreadySaved:true}
   const pastRequest=await db.prepare(
     'SELECT entry_id FROM dds_entry_edits WHERE edit_request_id=? LIMIT 1'
