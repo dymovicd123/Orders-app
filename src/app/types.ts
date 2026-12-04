@@ -863,7 +863,9 @@ export type ExchangeHistoryEntry = {
 
 
 
+export type WholesaleOrderPage = {orders:OrderRecord[];offset:number;limit:number;totalCount:number;hasMore:boolean;hasPrevious:boolean}
 export type OrderRecord = {
+  wholesaleMargin?: {cost:number|null;grossProfit:number|null;marginPercent:number|null;reconciled:boolean}|null
   sales_channel?: 'retail' | 'wholesale'
   id: number
   external_id: string

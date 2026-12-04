@@ -61,3 +61,6 @@ A real Chromium component interaction test is included in the source-picker acce
 
 ## Stage 8 — retained channel finance
 Migration 0149 stores compact per-order channel, remaining sale/debt, verified wholesale cost, and day/method cash events before detail deletion. Live orders shadow prepared snapshots; after removal the channel summary and finance report include them without duplication. The cleanup captures cost evidence before movement deletion, then refreshes financial facts and atomically commits the final snapshot with detailed core deletion; a prior verified cost is reused only when remaining line facts match. Older retained summaries without event evidence remain excluded and explicitly counted rather than guessing dates/methods. Tests cover live/retained overlap, archived cash totals and real HTTP-created order snapshot. CI pending.
+
+## Wholesale workspace UI revision
+Use the existing operational order table (linked horizontal scroll, item cards, payment details, shipment/lifecycle actions). The protected operational wholesale endpoint reuses listOrders with forced channel and adds verified margin for the page IDs. Remove the cross-channel summary from order management; finance comparison remains in reports. Wholesale filters and per-item cost detail are independent from retail state. No schema migration required.

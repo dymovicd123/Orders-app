@@ -6,6 +6,7 @@ import { createEditorDraft, readJsonResponse } from '../../app/utils'
 type OrderEditSessionArgs = {
   isAdmin: boolean
   editorReturnSector: 'orders' | 'workshop'
+  wholesaleWorkspace?: boolean
   setEditorReturnSector: Dispatch<SetStateAction<'orders' | 'workshop'>>
   setEditorOpen: Dispatch<SetStateAction<boolean>>
   setEditorOrderOverride: Dispatch<SetStateAction<OrderRecord | null>>
@@ -28,6 +29,7 @@ type OrderEditSessionArgs = {
 export function createOrderEditSessionActions({
   isAdmin,
   editorReturnSector,
+  wholesaleWorkspace = false,
   setEditorReturnSector,
   setEditorOpen,
   setEditorOrderOverride,
@@ -54,7 +56,7 @@ export function createOrderEditSessionActions({
     } else {
       setActiveSector('orders')
       setOrderPanel('list')
-      window.location.hash = '#orders'
+      window.location.hash = wholesaleWorkspace ? '#wholesale' : '#orders'
     }
     setEditorReturnSector('orders')
   }
@@ -120,7 +122,7 @@ export function createOrderEditSessionActions({
     setActiveSector('orders')
     setOrderPanel('edit')
     setEditorOpen(true)
-    window.location.hash = '#editor'
+    window.location.hash = completeOrder.sales_channel==='wholesale'&&returnSector==='orders' ? '#wholesale-editor' : '#editor'
     if (completeOrder.pricing_mode === 'itemized_v1') {
       void Promise.all([
         loadCatalogData(true),
