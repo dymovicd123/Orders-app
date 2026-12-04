@@ -54,7 +54,7 @@ export async function listWholesaleOperationalOrders(db:D1Database,url:URL){
  const params=new URL(url)
  params.search=new URLSearchParams({salesChannel:'wholesale',archiveMode:'active',dateFrom:from,dateTo:to,limit:'50',offset:String(offset),includePeriodStats:'0',includePaymentCount:'0',q:(url.searchParams.get('q')||'').slice(0,120),shippingStatus:url.searchParams.get('shippingStatus')||'all'}).toString()
  const result=await listOrders(db,params)
- const orders=result.orders.filter(o=>o.sales_channel==='wholesale'&&!o.retained_only&&o.order_status!=='archived')
+ const orders=result.orders.filter(o=>o.sales_channel==='wholesale'&&!('retained_only' in o&&o.retained_only)&&o.order_status!=='archived')
  const ids=orders.map(o=>o.id)
  const invalid=await invalidWholesaleMarginOrders(db,ids)
  const rows=ids.length?(await db.prepare(`
@@ -71,7 +71,7 @@ export async function listWholesaleOperationalOrders(db:D1Database,url:URL){
   const grossProfit=cost===null?null:r.total_amount-cost
   return [r.id,{cost,grossProfit,marginPercent:grossProfit===null||r.total_amount===0?null:grossProfit/r.total_amount*100,reconciled}]
  }))
- return {ok:true,from,to,offset,limit:result.limit,totalCount:result.totalCount,hasMore:result.hasMore,hasPrevious:result.hasPrevious,orders:orders.map(o=>({...o,wholesaleMargin:margins.get(o.id)||null}))}
+ return {ok:true,from,to,offset,limit:result.limit,totalCount:orders.length!==result.orders.length?0:result.totalCount,hasMore:orders.length!==result.orders.length?false:result.hasMore,hasPrevious:result.hasPrevious,orders:orders.map(o=>({...o,wholesaleMargin:margins.get(o.id)||null}))}
 }
 export async function readWholesaleDetails(db:D1Database,id:number){
  if(!Number.isSafeInteger(id)||id<=0)return null

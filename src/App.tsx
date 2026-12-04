@@ -826,6 +826,7 @@ function App() {
     setMobileNavOpen(false)
     if (activeSector === 'orders' && orderPanel === 'zammler') setOrderPanel('list')
     if (activeSector !== 'orders') {
+      setWholesalePage(null);setWholesaleCostOrderId(null);setWholesaleOffset(0)
       setEditorOpen(false)
       setEditorOrderOverride(null)
       setSelectedOrderId(null)
@@ -2956,7 +2957,7 @@ function removeDebtPayment(index: number) {
   async function fetchCompleteWholesaleOrder(id:number):Promise<OrderRecord|null>{
     setError(null)
     try {
-      const response=await apiFetch('/api/orders/'+id)
+      const response=await apiFetch('/api/orders/'+id,{cache:'no-store'})
       const result=await readJsonResponse<{order?:OrderRecord;message?:string}>(response,'Оптовый заказ')
       if(!response.ok || !result.order || result.order.sales_channel!=='wholesale' || result.order.id!==id)throw new Error(result.message||'Оптовый заказ не найден.')
       setWholesaleOrder(result.order)

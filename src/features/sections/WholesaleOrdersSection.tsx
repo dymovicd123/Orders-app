@@ -9,7 +9,7 @@ type CostDraft={line:Line;value:string;reason:string;requestId:string}
 const money=(v:number|null)=>v===null?'—':formatMoney(v)
 const percent=(v:number|null)=>v===null?'—':v.toFixed(2)+'%'
 async function load<T>(apiFetch:Fetcher,path:string,signal:AbortSignal):Promise<T>{
- const response=await apiFetch(path,{signal})
+ const response=await apiFetch(path,{signal,cache:'no-store'})
  const data=await response.json()
  if(!response.ok||!data.ok)throw new Error(data.message||'Не удалось загрузить данные.')
  return data as T
