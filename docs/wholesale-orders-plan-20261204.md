@@ -56,3 +56,5 @@ Authenticated capability discovery exposes the feature only to authorized roles 
 
 ## Stage 7b — admin-only audited unit cost correction
 The wholesale detail offers a per-line cost correction with required reason and admin-only history. A single SQLite audit insert applies a conditional snapshot update via trigger, rejecting stale line quantity, total or prior cost; immutable audit rows survive item replacement. The route requires the runtime feature flag, never accepts retail or archived rows, and refuses unresolved lifecycle operations. No sale price, order financial fields, inventory or catalog changes. HTTP tests cover missing-cost correction, forbidden manager and retail writes, duplicate replay, stale comparison and unchanged order/catalog. CI pending.
+
+A real Chromium component interaction test is included in the source-picker acceptance workflow, covering create/open navigation, correction request and refreshed margin/history, manager control hiding and finance channel filters. It uses a simulated API; the independent Worker HTTP test validates persistence. Full deployed end-to-end acceptance remains required.

@@ -29,7 +29,7 @@ export function WholesaleOrdersSection({apiFetch,isAdmin,costCorrectionEnabled=f
   if(!/^\d+$/.test(value.trim())||!Number.isSafeInteger(unitCost)||unitCost>1000000000||unitCost===line.unitCostSnapshot||!reason.trim()){setCostError('Укажите новую себестоимость и причину.');return}
   setCostBusy(true);setCostError('')
   try{
-   const response=await apiFetch('/api/wholesale/orders/'+selected+'/items/'+line.itemId+'/cost',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId,expectedCost:line.unitCostSnapshot,expectedQuantity:line.quantity,expectedLineTotal:line.saleAmount,unitCost,reason:reason.trim()})})
+   const response=await apiFetch('/api/wholesale/orders/'+selected+'/items/'+line.itemId+'/cost',{method:'PUT',headers:{'Content-Type':'application/json','X-Idempotency-Key':requestId},body:JSON.stringify({requestId,expectedCost:line.unitCostSnapshot,expectedQuantity:line.quantity,expectedLineTotal:line.saleAmount,unitCost,reason:reason.trim()})})
    const result=await response.json()
    if(!response.ok||!result.ok)throw Error(result.message||'Не удалось сохранить себестоимость.')
    setCostDraft(null);setRevision(v=>v+1)
