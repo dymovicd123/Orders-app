@@ -694,6 +694,7 @@ export type OrdersFinanceSummaryResponse = {
 
 
 export type FinanceReportResponse = {
+  salesChannel?: 'all' | 'retail' | 'wholesale'
   reportType?: FinanceReportType
   ok: boolean
   startDate: string
