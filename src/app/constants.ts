@@ -208,6 +208,9 @@ export const referenceKindOptions: Array<{
 
 
 
+export const wholesaleListPanelOption = {kind:'wholesale-list' as const,label:'Оптовые заказы',help:'Список оптовых продаж.'}
+export const wholesaleCreatePanelOption = { kind: 'wholesale-create' as const, label: 'Оптовый заказ', help: 'Оформление оптовой продажи.' }
+
 export const orderPanelOptions: Array<{
   kind: OrderPanel
   label: string

@@ -883,6 +883,9 @@ export function deriveOrderSourceType(items: EditorItem[]): 'warehouse' | 'bouti
 // Final release: no local demo orders. If API loading fails, the UI shows an error instead of fake rows.
 export function sectorFromHash(hash: string): AppSector {
   switch (hash.replace('#', '')) {
+    case 'wholesale':
+    case 'wholesale-editor':
+      return 'orders'
     case 'target':
       return 'target'
     case 'references':
@@ -985,7 +988,7 @@ export function createEditorDraft(order: OrderRecord): EditorDraft {
   return {
     orderDate: order.order_date,
     managerId: Number(order.manager_id || 0),
-    managerName: order.manager_name || '',
+    managerName: order.sales_channel === 'wholesale' ? '' : order.manager_name || '',
     customerPhone: order.customer_phone || '',
     customerName: order.customer_name || '',
     city: order.city || '',

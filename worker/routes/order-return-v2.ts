@@ -202,11 +202,11 @@ export async function handleOrderReturnV2Route(
    const input=await readJson<{
     requestId?:unknown;expectedOrderVersion?:unknown;
     items?:Array<{orderItemId:number;quantity:number;receiptIntent?:'pending'|'warehouse'|'boutique'|'no_stock'}>;
-    refundAmount?:unknown;refundMethod?:unknown;historicalBaselineOnly?:unknown;historicalAggregateOnly?:unknown
+    refundAmount?:unknown;refundMethod?:unknown;refundParts?:unknown;historicalBaselineOnly?:unknown;historicalAggregateOnly?:unknown
    }>(request)
    if(input.historicalBaselineOnly===true){
      if(actorRole!=='admin')return disabled('Сверка исторической покупки доступна только администратору.','return_v2_access_denied',403)
-     if(!Array.isArray(input.items)||input.items.length!==0||input.refundAmount!==0||String(input.refundMethod||'').trim())
+     if(!Array.isArray(input.items)||input.items.length!==0||input.refundAmount!==0||String(input.refundMethod||'').trim()||(input.refundParts!==undefined&&(!Array.isArray(input.refundParts)||input.refundParts.length)))
        return disabled('Историческая сверка не принимает товары и не выплачивает деньги.','return_v2_bad_history_input',400)
      const saved=await postUnifiedReturnV2Prototype(db,{requestId:String(input.requestId||''),orderId,
        expectedOrderVersion:String(input.expectedOrderVersion||''),items:[],refundAmount:0,historicalBaselineOnly:true,historicalAggregateOnly:input.historicalAggregateOnly===true})
@@ -229,7 +229,7 @@ export async function handleOrderReturnV2Route(
     expectedOrderVersion:String(input.expectedOrderVersion||''),
     items:Array.isArray(input.items)?input.items:[],
     refundAmount:input.refundAmount as number,
-    refundMethod:String(input.refundMethod||'')
+    refundMethod:String(input.refundMethod||''),refundParts:input.refundParts
    })
    return response(saved,saved.replayed?200:201)
   }
@@ -256,7 +256,7 @@ export async function handleOrderReturnV2Route(
      requestId?:unknown;reason?:unknown;
      shippedGoodsUnreceivedConfirmed?:unknown;
      reservationsRestoreConfirmed?:unknown;
-     refundRecoveredConfirmed?:unknown;recoveryMethod?:unknown
+     refundRecoveredConfirmed?:unknown;recoveryMethod?:unknown;recoveryParts?:unknown
    }>(request)
    if(typeof input.shippedGoodsUnreceivedConfirmed!=='boolean'
      ||typeof input.reservationsRestoreConfirmed!=='boolean'
@@ -268,7 +268,7 @@ export async function handleOrderReturnV2Route(
      shippedGoodsUnreceivedConfirmed:input.shippedGoodsUnreceivedConfirmed,
      reservationsRestoreConfirmed:input.reservationsRestoreConfirmed,
      refundRecoveredConfirmed:input.refundRecoveredConfirmed,
-     recoveryMethod:String(input.recoveryMethod||'')
+     recoveryMethod:String(input.recoveryMethod||''),recoveryParts:input.recoveryParts
    })
    return response(saved)
   }

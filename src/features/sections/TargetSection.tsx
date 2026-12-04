@@ -4,9 +4,16 @@ import '../../styles/target-rnp.css'
 type Props={apiFetch:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>}
 type Lead={records:number;accepted:number;bad:number;qualified:number;invalid:number}
 type BusinessDay={date:string;budget:number|null;complete:boolean;knownBudgets:number;lead:Lead|null;newCustomers:number;orders:number;anonymousOrders:number}
-type Business={days:BusinessDay[];lead:Lead&{reportedDays:number};sales:{orders:number;newCustomers:number;anonymousOrders:number};budget:number|null;complete:boolean;knownBudgets:number;expectedBudgets:number;messagesBudget:number|null;trafficBudget:number|null;costPerCustomer:number|null;costPerQualified:number|null;buyerLeadRatio:number|null}
+type CostCoverage={value:number|null;dates:string[];complete:boolean;budget:number;count:number}
+type Business={days:BusinessDay[];lead:Lead&{reportedDays:number};sales:{orders:number;newCustomers:number;anonymousOrders:number};budget:number|null;complete:boolean;knownBudgets:number;expectedBudgets:number;messagesBudget:number|null;trafficBudget:number|null;costPerCustomer:number|null;costPerQualified:number|null;customerCost?:CostCoverage;qualifiedCost?:CostCoverage;buyerLeadRatio:number|null}
 const tenge=(n:number|null)=>n===null?'—':fmt(n,2)+' ₸'
 const enteredBudget=(n:number|null)=>n===null?'—':tenge(n/100)
+function costNote(cost:CostCoverage|undefined){
+ if(!cost?.dates.length)return 'Нет данных для расчёта'
+ const dates=cost.dates.map(d=>d.slice(8)+'.'+d.slice(5,7))
+ const period=dates.length===1?dates[0]:dates[0]+'–'+dates.at(-1)+' · '+dates.length+' дн.'
+ return (cost.complete?'По заполненным дням: ':'Предварительно, неполный бюджет: ')+period+(cost.count===0?' · Нет покупок/лидов':'')
+}
 function BusinessOverview({business}:{business:Business}){
  const {lead,sales}=business
  const stages=[['Принято лидов',lead.records?lead.accepted:null],['Квалифицированные лиды',lead.records?lead.qualified:null],['Новые покупатели',sales.newCustomers]] as const
@@ -16,14 +23,14 @@ function BusinessOverview({business}:{business:Business}){
   <div className="target-business-kpis">
    <div><span>Внесённый расход</span><strong>{enteredBudget(business.budget)}</strong><small>Таргет {enteredBudget(business.messagesBudget)} · Переход {enteredBudget(business.trafficBudget)}</small></div>
    <div><span>Купили — новые клиенты</span><strong>{fmt(sales.newCustomers)}</strong>{sales.anonymousOrders>0&&<small>Заказов без привязки к клиенту: {sales.anonymousOrders}</small>}</div>
-   <div className="target-cac"><span>Цена нового клиента</span><strong>{tenge(business.costPerCustomer)}</strong><small title="Если расходов не было, укажите 0.">{!business.complete?'Заполните бюджеты':sales.newCustomers===0?'Пока нет новых покупателей':''}</small></div>
+   <div className="target-cac"><span>Цена нового клиента</span><strong>{tenge(business.costPerCustomer)}</strong><small title="Если расходов не было, укажите 0.">{costNote(business.customerCost)}</small></div>
   </div>
   <div className="target-business-grid">
    <div className="target-funnel"><h4>Лиды и покупки</h4>{stages.map(([label,n])=><div key={label}><div className="target-funnel-label"><span>{label}</span><strong>{fmt(n)}</strong></div><div className="target-funnel-track"><div style={{width:(n??0)/max*100+'%'}}/></div></div>)}<small>Неквал: {fmt(lead.records?lead.bad:null)} · Заполнено дней: {lead.reportedDays} / {business.days.length}</small></div>
-   <div className="target-business-metrics"><div><span>Цена квалифицированного лида</span><strong>{tenge(business.costPerQualified)}</strong></div><div><span>Новые покупатели / квал. лиды</span><strong>{business.buyerLeadRatio===null?'—':fmt(business.buyerLeadRatio,1)+'%'}</strong></div><div><span>Оплаченные заказы (включая частично оплаченные)</span><strong>{fmt(sales.orders)}</strong></div></div>
+   <div className="target-business-metrics"><div><span>Цена квалифицированного лида</span><strong>{tenge(business.costPerQualified)}</strong><small>{costNote(business.qualifiedCost)}</small></div><div><span>Новые покупатели / квал. лиды</span><strong>{business.buyerLeadRatio===null?'—':fmt(business.buyerLeadRatio,1)+'%'}</strong></div><div><span>Оплаченные заказы (включая частично оплаченные)</span><strong>{fmt(sales.orders)}</strong></div></div>
   </div>
   {lead.invalid>0&&<p className="muted-note">Проверьте неквалифицированные лиды.</p>}
-  <details className="target-daily-business"><summary>Результаты по дням</summary><div className="table-shell target-table"><table className="data-table"><thead><tr><th>Дата</th><th>Расход, ₸</th><th>Лиды</th><th>Неквал</th><th>Квал</th><th>Купили</th><th>Цена клиента, ₸</th></tr></thead><tbody>{business.days.map(d=><tr key={d.date}><th>{d.date.slice(8)}.{d.date.slice(5,7)}</th><td>{d.complete?fmt(d.budget!/100,2):d.budget===null?'—':fmt(d.budget/100,2)+' (часть)'}</td><td>{fmt(d.lead?.accepted??null)}</td><td>{fmt(d.lead?.bad??null)}</td><td>{fmt(d.lead?.qualified??null)}</td><td>{fmt(d.newCustomers)}</td><td>{fmt(d.complete&&d.budget!==null&&d.newCustomers>0?d.budget/100/d.newCustomers:null,2)}</td></tr>)}</tbody></table></div></details>
+  <details className="target-daily-business"><summary>Результаты по дням</summary><div className="table-shell target-table"><table className="data-table"><thead><tr><th>Дата</th><th>Расход, ₸</th><th>Лиды</th><th>Неквал</th><th>Квал</th><th>Купили</th><th>Цена клиента, ₸</th></tr></thead><tbody>{business.days.map(d=><tr key={d.date}><th>{d.date.slice(8)}.{d.date.slice(5,7)}</th><td>{d.complete?fmt(d.budget!/100,2):d.budget===null?'—':fmt(d.budget/100,2)+' (часть)'}</td><td>{fmt(d.lead?.accepted??null)}</td><td>{fmt(d.lead?.bad??null)}</td><td>{fmt(d.lead?.qualified??null)}</td><td>{fmt(d.newCustomers)}</td><td>{fmt(d.budget!==null&&d.newCustomers>0?d.budget/100/d.newCustomers:null,2)}{!d.complete&&d.budget!==null&&d.newCustomers>0?' (предв.)':''}</td></tr>)}</tbody></table></div></details>
  </div>
 }
 const labels:Record<MetricKey,string>={budgetKzt:'Бюджет, ₸',budgetUsd:'Бюджет, $',impressions:'Показы',allClicks:'Все клики',linkClicks:'Клики по ссылке',whatsapp:'Обращения в WhatsApp'}

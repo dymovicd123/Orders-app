@@ -144,7 +144,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                         onChange={(event) => updateEditorDraft('orderDate', event.target.value)}
                       />
                     </label>
-                    <label>
+                    {selectedOrder.sales_channel !== 'wholesale' && <label>
                       <span>Менеджер</span>
                       <ManagerPicker
                         valueId={editorDraft.managerId}
@@ -152,7 +152,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                         options={references?.managerOptions || []}
                         onChange={(manager) => setEditorDraft((draft) => draft ? ({ ...draft, managerId: manager?.id || 0, managerName: manager?.name || '' }) : draft)}
                       />
-                    </label>
+                    </label>}
                     <label>
                       <span>Город</span>
                       <SmartPickerInput

@@ -711,7 +711,7 @@ export async function getDashboardInsights(db: D1Database) {
   const lowStockLimit = 5;
   const workshopAgeLimit = 7;
 
-  const [monthRow, monthClientRow, monthPlanRow, monthCashRow, previousPaceCash, currentComparableCash] = await Promise.all([
+  const [monthRow, monthClientRow, monthPlanRow, monthCashRow, retailPaceCash, previousPaceCash, currentComparableCash] = await Promise.all([
     db.prepare(
       `SELECT
          COUNT(*) AS order_count,
@@ -752,6 +752,7 @@ export async function getDashboardInsights(db: D1Database) {
          COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.payment_date BETWEEN ? AND ? AND o.order_status <> 'deleted'), 0) AS total_received,
          COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id = r.order_id WHERE r.return_date BETWEEN ? AND ? AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted'), 0) AS total_returns`
     ).bind(monthStart, today, monthStart, today).first<any>(),
+    db.prepare(dashboardPaceCashSql).bind(monthStart,today,monthStart,today).first<{net_cash:number}>(),
     db.prepare(dashboardPaceCashSql).bind(
       paceDates.previousStart, paceDates.previousEnd, paceDates.previousStart, paceDates.previousEnd
     ).first<{ net_cash: number }>(),
@@ -760,7 +761,7 @@ export async function getDashboardInsights(db: D1Database) {
         monthStart, paceDates.currentComparisonEnd, monthStart, paceDates.currentComparisonEnd
       ).first<{ net_cash: number }>(),
   ]);
-  const monthNetCash = toInt(monthCashRow?.total_received, 0) - toInt(monthCashRow?.total_returns, 0);
+  const monthNetCash = toInt(retailPaceCash?.net_cash, 0);
   const pace = calculateDashboardPace(
     paceDates, monthNetCash, toInt(monthPlanRow?.plan_amount, 0),
     currentComparableCash ? toInt(currentComparableCash.net_cash, 0) : monthNetCash,
@@ -940,7 +941,7 @@ export async function getDashboardInsights(db: D1Database) {
     },
     summary: {
       monthPlan: toInt(monthPlanRow?.plan_amount, 0),
-      monthPlanCompletion: toInt(monthPlanRow?.plan_amount, 0) ? Math.max(0, toInt(monthCashRow?.total_received, 0) - toInt(monthCashRow?.total_returns, 0)) / Math.max(1, toInt(monthPlanRow?.plan_amount, 0)) : 0,
+      monthPlanCompletion: toInt(monthPlanRow?.plan_amount, 0) ? Math.max(0, monthNetCash) / Math.max(1, toInt(monthPlanRow?.plan_amount, 0)) : 0,
       monthOrderCount: toInt(monthRow?.order_count, 0),
       monthTotalSales: toInt(monthRow?.total_sales, 0),
       monthTotalReceived: toInt(monthCashRow?.total_received, 0),

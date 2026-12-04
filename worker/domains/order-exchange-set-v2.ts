@@ -1,3 +1,4 @@
+import { isWholesaleOrder, readWholesaleCatalogUnitCost } from './wholesale-margin.ts'
 import { assertActivePaymentMethods } from './payment-method-validation.ts'
 import { readJson } from '../core/http.ts'
 import { cleanText, isArchivedOrder, normalizeDate, normalizeOrderStatus, normalizeSourceType, toInt } from '../core/text.ts'
@@ -113,6 +114,7 @@ type ExchangeSetExecutionPlan = {
   oldItems: ExchangeSetOldPlan[]
   newItems: ExchangeSetNewPlan[]
   workshopCount: number
+  wholesaleUnitCosts?: Array<number|null>
 }
 
 type ExchangeSetOperationContext = {
@@ -534,7 +536,10 @@ export async function createExchangeSetV2(db: D1Database, input: ExchangeSetInpu
       const financialAmount = paymentAmount > 0 ? paymentAmount : settlement.refundAmount
       const financialMethod = paymentAmount > 0 ? paymentMethod : settlement.refundAmount > 0 ? refundMethod : ''
 
+      const wholesaleUnitCosts = await isWholesaleOrder(db,orderId) ? await Promise.all(newPlans.map(plan=>
+        readWholesaleCatalogUnitCost(db,plan.productId||plan.item.catalogProductId||0,plan.variantId||plan.item.catalogVariantId||0))) : undefined;
       executionPlan = {
+        ...(wholesaleUnitCosts ? {wholesaleUnitCosts} : {}),
         orderId,
         externalOrderId: cleanText((existing as any).external_id),
         exchangeDate,
@@ -792,6 +797,7 @@ export async function createExchangeSetV2(db: D1Database, input: ExchangeSetInpu
         'exchange_set_new',
         undefined,
         writePlan,
+        executionPlan.wholesaleUnitCosts,
       )
       operationContext = { ...operationContext, newContentInserted: true }
       await advanceCriticalOperation(db, criticalOperation, 'new_content_inserted', { context: operationContext })

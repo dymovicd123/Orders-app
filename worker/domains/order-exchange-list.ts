@@ -64,7 +64,7 @@ export async function listExchanges(db: D1Database, url: URL) {
   ).bind(...bindings).first<Record<string, unknown>>();
 
   const result = await db.prepare(
-    `SELECT e.*, o.external_id, o.order_date, m.name AS manager_name, m.color_key AS manager_color, c.phone_normalized AS customer_phone, c.display_name AS customer_name,
+    `SELECT e.*, o.external_id, o.order_date, o.sales_channel, m.name AS manager_name, m.color_key AS manager_color, c.phone_normalized AS customer_phone, c.display_name AS customer_name,
        EXISTS(
          SELECT 1 FROM critical_operations co
          WHERE co.operation_type = 'exchange_set_create' AND co.target_type = 'exchange' AND co.target_id = e.id
@@ -161,7 +161,7 @@ export async function listExchanges(db: D1Database, url: URL) {
   const rows = baseRows.map(row => {
     const itemGroup = itemGroups.get(toInt(row.id, 0)) || { oldItems: [], newItems: [] };
     return {
-      id: row.id, orderId: row.order_id, externalId: row.external_id, orderDate: row.order_date,
+      id: row.id, orderId: row.order_id, salesChannel: row.sales_channel === 'wholesale' ? 'wholesale' : 'retail', externalId: row.external_id, orderDate: row.order_date,
       manager: row.manager_name || '—', managerColor: cleanText(row.manager_color) || null, customer: row.customer_name || row.customer_phone || '—', exchangeDate: row.exchange_date,
       isSetExchange: Boolean(toInt(row.is_set_exchange, 0)),
       oldItems: itemGroup.oldItems,

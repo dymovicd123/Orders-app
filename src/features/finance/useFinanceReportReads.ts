@@ -95,11 +95,12 @@ export function useFinanceReportReads({ apiFetch, reportReadFailure }: Options) 
     }
   }, [apiFetch, ordersFinanceReport, reportReadFailure])
 
-  const loadFinanceReports = useCallback(async (range: DateRange, options: { force?: boolean; scope?: 'full' | 'finance'; reportType?: FinanceReportType } = {}) => {
+  const loadFinanceReports = useCallback(async (range: DateRange, options: { force?: boolean; scope?: 'full' | 'finance'; reportType?: FinanceReportType; salesChannel?: 'all' | 'retail' | 'wholesale' } = {}) => {
     if (!range.dateFrom || !range.dateTo) return null
     const scope = options.scope || 'full'
     const reportType = scope === 'full' ? options.reportType : undefined
-    const key = `${scope}::${reportType || 'all'}::${range.dateFrom}::${range.dateTo}`
+    const channel = options.salesChannel || 'all'
+    const key = `${scope}::${reportType || 'all'}::${channel}::${range.dateFrom}::${range.dateTo}`
     const requestId = ++financeRequestId.current
     const cached = financeCache.current.get(key)
     const cacheTtlMs = scope === 'finance' ? FINANCE_WORKSPACE_TTL_MS : FULL_REPORT_TTL_MS
@@ -111,13 +112,14 @@ export function useFinanceReportReads({ apiFetch, reportReadFailure }: Options) 
     }
 
     setFinanceReportBusy(true)
-    if (financeReport?.reportType !== reportType) setFinanceReport(null)
+    if (financeReport?.reportType !== reportType || (financeReport?.salesChannel || 'all') !== channel) setFinanceReport(null)
     let request = options.force ? undefined : financeInFlight.current.get(key)
     if (!request) {
       request = (async () => {
         const params = new URLSearchParams({ startDate: range.dateFrom, endDate: range.dateTo })
         if (scope !== 'full') params.set('scope', scope)
         if (reportType) params.set('reportType', reportType)
+        if (options.salesChannel) params.set('salesChannel', channel)
         const response = await apiFetch(`/api/reports/finance?${params.toString()}`)
         const data = await readJsonResponse<FinanceReportResponse>(response, 'Финансовые отчёты')
         if (!response.ok) throw new Error('Не удалось загрузить финансовые отчёты.')
@@ -128,7 +130,7 @@ export function useFinanceReportReads({ apiFetch, reportReadFailure }: Options) 
           // with order_date for sales, payment_date for receipts, return_date for returns, and
           // current debt independently of the period. Reuse that exact result across navigation
           // instead of issuing a second /orders-summary aggregate for the same date range.
-          if (!reportType && data.overview) {
+          if (!reportType && channel === 'all' && data.overview) {
             const summaryKey = `${range.dateFrom}::${range.dateTo}`
             summaryCache.current.set(summaryKey, { data: ordersSummaryFromFinanceReport(data), savedAt })
           }

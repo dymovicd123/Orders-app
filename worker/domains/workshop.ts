@@ -451,9 +451,15 @@ export async function listWorkshopTasks(db: D1Database, url: URL) {
   const sortDirection = cleanText(url.searchParams.get('sort')).toLowerCase() === 'newest' ? 'DESC' : 'ASC';
   const { dateFrom, dateTo } = resolveWorkshopPeriod(url);
   const workshopEffectiveDateSql = `COALESCE(ex.exchange_date, o.order_date)`;
+  const salesChannel = url.searchParams.get('salesChannel');
+  const channelEnabled = (await readTableColumnSet(db, 'orders')).has('sales_channel');
+  const channelSql = channelEnabled ? 'o.sales_channel' : "'retail'";
 
   const whereParts: string[] = [];
   const bindings: Array<string | number> = [];
+  if (salesChannel === 'retail' || salesChannel === 'wholesale') {
+    whereParts.push(channelSql + ' = ?'); bindings.push(salesChannel);
+  }
 
   if (view === 'done') {
     whereParts.push("wt.status IN ('done', 'ready')");
@@ -537,6 +543,7 @@ export async function listWorkshopTasks(db: D1Database, url: URL) {
           AND up.order_id=wt.order_id) AS customer_refused,
       wt.created_at,
       wt.updated_at,
+      ${channelSql} AS sales_channel,
       o.order_date AS original_order_date,
       ${workshopEffectiveDateSql} AS workshop_effective_date,
       o.total_amount,
@@ -544,7 +551,7 @@ export async function listWorkshopTasks(db: D1Database, url: URL) {
       o.debt_amount,
       o.shipping_status,
       o.shipping_date,
-      CASE WHEN m.id IS NOT NULL THEN m.name
+      CASE WHEN ${channelSql} = 'wholesale' THEN 'Опт' WHEN m.id IS NOT NULL THEN m.name
            WHEN NULLIF(TRIM(COALESCE(o.manager_snapshot_name, '')), '') IS NOT NULL THEN o.manager_snapshot_name || ' · исторический менеджер'
            ELSE 'Менеджер требует уточнения'
       END AS manager_name,
@@ -607,6 +614,7 @@ export async function listWorkshopTasks(db: D1Database, url: URL) {
     tasks: tasks.map(row => ({
       id: toInt(row.id, 0),
       orderId: toInt(row.order_id, 0),
+      salesChannel: row.sales_channel === 'wholesale' ? 'wholesale' : 'retail',
       orderItemId: toInt(row.resolved_order_item_id, 0) || toInt(row.order_item_id, 0) || null,
       externalOrderId: cleanText(row.external_order_id),
       productId: toInt(row.product_id, 0) || null,

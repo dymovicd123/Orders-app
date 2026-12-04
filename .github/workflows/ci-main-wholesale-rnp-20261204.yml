@@ -1,0 +1,33 @@
+name: Main wholesale and RNP promotion acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'worker/domains/wholesale-*.ts'
+      - 'worker/domains/target.ts'
+      - '.github/workflows/ci-main-wholesale-rnp-20261204.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Confirm production source remains isolated
+        run: |
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_name": "orders_db_prod"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          test -z "$(git diff --name-only ${{ github.event.pull_request.base.sha }} HEAD -- wrangler.jsonc package.json package-lock.json)"
+      - run: npm run release:check
+      - run: node scripts/test-return-v2-payment-rows-browser-20261204.mjs
+      - run: node scripts/test-wholesale-browser-20261204.mjs
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=moderate

@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import { SalesChannelSelector } from '../finance/SalesChannelSelector'
 import { FinanceDashboardRenderer } from '../renderers/FinanceDashboardRenderer'
 type SectionContext = Record<string, any>
 
@@ -19,6 +20,8 @@ export function FinanceSection({ ctx }: { ctx: SectionContext }) {
     <article className="card wide sector-finance" id="finance" style={sectorStyle('finance')}>
       <div className="card-label">Финансы</div>
 
+      {ctx.salesChannelsEnabled && periodApplies && <SalesChannelSelector value={ctx.salesChannel} onChange={ctx.setSalesChannel}/>}
+      {ctx.salesChannelsEnabled && !periodApplies && <div className="muted-note">Общий учёт компании</div>}
       {periodApplies ? (
         <div className="orders-filter-panel finance-workspace-panel">
           <div className="reports-filter-header">
@@ -61,7 +64,7 @@ export function FinanceSection({ ctx }: { ctx: SectionContext }) {
         </div>
       )}
 
-      {FinanceDashboardRenderer(financeDashboardCtx)}
+      {FinanceDashboardRenderer({...financeDashboardCtx,financeReport: ctx.salesChannelsEnabled && (financeDashboardCtx.financeReport?.salesChannel || 'all')!==ctx.salesChannel ? null : financeDashboardCtx.financeReport})}
     </article>
   )
 }

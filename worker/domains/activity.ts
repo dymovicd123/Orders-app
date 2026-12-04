@@ -189,7 +189,7 @@ export async function listReturnHistory(db: D1Database, url: URL) {
        ${whereSql}
        ORDER BY r.return_date ${pendingOnly ? 'ASC' : 'DESC'}, r.id ${pendingOnly ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?
      )
-     SELECT r.id, r.order_id, o.external_id, o.order_date, r.return_date, r.amount, r.payment_method, r.status,
+     SELECT r.id, r.order_id, o.external_id, o.order_date, o.sales_channel, r.return_date, r.amount, r.payment_method, r.status,
             COALESCE(r.comment, '') AS comment, r.cancelled_at, COALESCE(r.cancellation_comment, '') AS cancellation_comment,
             COALESCE(r.manager_id, o.manager_id) AS manager_id, COALESCE(m.name, o.manager_snapshot_name, 'Не указан') AS manager,
             COALESCE(m.color_key, '#475569') AS manager_color, COALESCE(c.display_name, c.phone_normalized, '—') AS customer,
@@ -242,7 +242,7 @@ export async function listReturnHistory(db: D1Database, url: URL) {
     if (!rowsById.has(returnId)) {
       const exchangeId = row.exchange_id == null ? null : Number(row.exchange_id || 0) || null;
       rowsById.set(returnId, {
-        id: returnId, orderId: Number(row.order_id || 0), externalId: cleanText(row.external_id), orderDate: cleanText(row.order_date),
+        id: returnId, orderId: Number(row.order_id || 0), salesChannel: row.sales_channel === 'wholesale' ? 'wholesale' : 'retail', externalId: cleanText(row.external_id), orderDate: cleanText(row.order_date),
         returnDate: cleanText(row.return_date), amount: Number(row.amount || 0), paymentMethod: cleanText(row.payment_method) || null,
         status: cleanText(row.status) || 'completed', comment: cleanText(row.comment), cancelledAt: cleanText(row.cancelled_at) || null,
         cancellationComment: cleanText(row.cancellation_comment), managerId: row.manager_id == null ? null : Number(row.manager_id),

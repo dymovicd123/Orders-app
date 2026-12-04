@@ -226,6 +226,7 @@ export function retainedOrderSummaryPayload(row: Record<string, unknown>) {
     id: -Math.abs(toInt(row.original_order_id, 0)),
     external_id: cleanText(row.external_id),
     order_date: cleanText(row.order_date),
+    sales_channel: row.sales_channel === 'wholesale' ? 'wholesale' : 'retail',
     manager_id: toInt(row.manager_id, 0) || null,
     manager_name: cleanText(row.manager_name) || 'Исторический менеджер',
     manager_snapshot_name: cleanText(row.manager_name) || null,
@@ -340,6 +341,8 @@ export async function listOrders(db: D1Database, url: URL) {
 
   // The visible list uses order_date. Cash cards use actual payment/return dates.
   const baseWhereParts: string[] = [];
+  const salesChannel = url.searchParams.get('salesChannel');
+  if (salesChannel === 'retail' || salesChannel === 'wholesale') baseWhereParts.push(`o.sales_channel = '${salesChannel}'`);
   const baseBindings: Array<string | number> = [];
 
   if (archiveMode === 'active') {
@@ -489,7 +492,8 @@ export async function listOrders(db: D1Database, url: URL) {
   const rows = await db.prepare(`
     SELECT
       o.id, o.external_id, o.order_date, o.manager_id,
-      CASE WHEN m.id IS NOT NULL THEN m.name WHEN NULLIF(TRIM(COALESCE(o.manager_snapshot_name, '')), '') IS NOT NULL THEN o.manager_snapshot_name || ' · исторический менеджер' ELSE 'Менеджер требует уточнения' END AS manager_name,
+      o.sales_channel,
+      CASE WHEN o.sales_channel='wholesale' THEN '' WHEN m.id IS NOT NULL THEN m.name WHEN NULLIF(TRIM(COALESCE(o.manager_snapshot_name, '')), '') IS NOT NULL THEN o.manager_snapshot_name || ' · исторический менеджер' ELSE 'Менеджер требует уточнения' END AS manager_name,
       o.manager_snapshot_name, COALESCE(m.color_key, '#64748B') AS manager_color, c.phone_normalized AS customer_phone, COALESCE(o.customer_name_override,c.display_name) AS customer_name,
       o.city, o.delivery_type, o.order_payment_method, o.source_type, o.workshop_status, o.order_status,
       o.shipping_status, o.shipping_date,
@@ -506,7 +510,7 @@ export async function listOrders(db: D1Database, url: URL) {
   const orders = rows.results || [];
   if (!orders.length && offset === 0 && q) {
     const retained = await findRetainedOrderSummary(db, q);
-    if (retained) {
+    if (retained && (!['retail','wholesale'].includes(salesChannel || '') || (retained.sales_channel || 'retail') === salesChannel)) {
       const retainedOrder = retainedOrderSummaryPayload(retained);
       return {
         ok: true,

@@ -23,7 +23,11 @@ CREATE TABLE orders(id INTEGER,customer_id INTEGER,order_date TEXT,order_status 
 CREATE TABLE retained_order_summaries(original_order_id INTEGER,customer_id INTEGER,order_date TEXT,total_amount INTEGER,received_amount INTEGER,return_amount INTEGER,order_status TEXT);
 INSERT INTO lead_records VALUES('2026-11-01',8,2);
 INSERT INTO orders VALUES(1,1,'2026-11-01','active',100,100,0),(2,2,'2026-11-01','deleted',100,100,0),(3,3,'2026-11-02','active',0,100,100),(4,4,'2026-11-02','active',50,50,0),(5,1,'2026-11-03','active',100,100,0),(7,5,'2026-11-02','active',100,0,0),(8,6,'2026-11-02','active',100,100,100),(9,7,'2026-11-03','active',100,80,30),(10,NULL,'2026-11-03','active',100,100,0),(11,8,'2026-10-01','active',100,0,0),(12,8,'2026-11-03','active',100,100,0);
-INSERT INTO retained_order_summaries VALUES(6,4,'2026-10-01',100,100,0,'archived'),(1,1,'2026-11-01',100,100,0,'archived'),(13,9,'2026-11-04',100,100,0,'archived'),(14,10,'2026-11-05',100,100,100,'archived')`)
+ALTER TABLE orders ADD COLUMN sales_channel TEXT NOT NULL DEFAULT 'retail';
+INSERT INTO orders VALUES(999,999,'2026-11-02','active',1000,1000,0,'wholesale');
+INSERT INTO retained_order_summaries VALUES(6,4,'2026-10-01',100,100,0,'archived'),(1,1,'2026-11-01',100,100,0,'archived'),(13,9,'2026-11-04',100,100,0,'archived'),(14,10,'2026-11-05',100,100,100,'archived');
+ALTER TABLE retained_order_summaries ADD COLUMN sales_channel TEXT NOT NULL DEFAULT 'retail';
+INSERT INTO retained_order_summaries VALUES(998,998,'2026-11-02',1000,1000,0,'archived','wholesale')`)
 
 const stmt=(sql,args=[])=>({bind(...a){return stmt(sql,a)},async all(){return{results:sqlite.prepare(sql).all(...args)}},async first(){return sqlite.prepare(sql).get(...args)||null},async run(){return{meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}}}})
 const db={prepare:sql=>stmt(sql)}
@@ -40,7 +44,7 @@ assert.equal((await request('/api/target/day','PUT',target,payload)).status,200)
 assert.equal((await request('/api/target/day','PUT',target,payload)).status,409)
 assert.equal((await request('/api/target/day','PUT',target,{...payload,type:'traffic',metrics:{...day,whatsapp:0}})).status,200)
 let m=await request('/api/target/month?month='+month+'&type=messages','GET',target)
-assert.equal(m.data.rows.length,1);assert.equal(m.data.rows[0].whatsapp,134);assert.equal(m.data.business.sales.newCustomers,4);assert.equal(m.data.business.costPerCustomer,null);assert.equal(m.data.business.lead.qualified,6)
+assert.equal(m.data.rows.length,1);assert.equal(m.data.rows[0].whatsapp,134);assert.equal(m.data.business.sales.newCustomers,4);assert.equal(m.data.business.costPerCustomer,2*day.budgetKzt/100);assert.equal(m.data.business.lead.qualified,6)
 m=await request('/api/target/month?month='+month+'&type=traffic','GET',target)
 assert.equal(m.data.rows[0].whatsapp,0)
 m=await request('/api/target/month?month='+month+'&type=messages','GET',admin)
@@ -50,6 +54,21 @@ assert.equal((await request('/api/target/day','PUT',target,{...payload,revision:
 assert.equal((await request('/api/target/day','PUT',target,{...payload,date:'2026-11-31'})).status,400)
 assert.equal((await request('/api/target/day','PUT',target,{...payload,date:'2099-01-01'})).status,400)
 // Explicit zeros are valid, unfilled budgets are not zero. Same aggregate response for both allowed roles.
+sqlite.exec("INSERT INTO target_daily_metrics(campaign_type,business_date,budget_kzt_minor,revision,updated_at,updated_by) VALUES('messages','2026-11-02',300000,1,'2026-11-02',1)")
+const partial=await readTargetBusiness(db,['2026-11-02','2026-11-03'],'2026-11-03')
+assert.equal(partial.customerCost.complete,false)
+assert.deepEqual(partial.customerCost.dates,['2026-11-02'])
+assert.equal(partial.costPerCustomer,null)
+assert.equal(partial.costPerQualified,null)
+sqlite.exec("INSERT INTO target_daily_metrics(campaign_type,business_date,budget_kzt_minor,revision,updated_at,updated_by) VALUES('messages','2026-11-03',600000,1,'2026-11-03',1); INSERT INTO lead_records VALUES('2026-11-03',12,2)")
+const actualPartial=await readTargetBusiness(db,['2026-11-02','2026-11-03'],'2026-11-03')
+assert.equal(actualPartial.customerCost.complete,false)
+assert.equal(actualPartial.costPerCustomer,4500)
+assert.deepEqual(actualPartial.qualifiedCost.dates,['2026-11-03'])
+assert.equal(actualPartial.costPerQualified,600)
+const covered=await readTargetBusiness(db,['2026-11-01','2026-11-02','2026-11-03'],'2026-11-03')
+assert.deepEqual(covered.customerCost.dates,['2026-11-01'])
+assert.equal(covered.costPerQualified,2*day.budgetKzt/100/6)
 const short=await readTargetBusiness(db,['2026-11-01'],'2026-11-01')
 assert.equal(short.complete,true)
 assert.equal(short.costPerCustomer,2*day.budgetKzt/100)

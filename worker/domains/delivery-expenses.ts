@@ -1,3 +1,4 @@
+import { financeOrderChannelSql, type FinanceSalesChannel } from './finance-channel.ts'
 import type { AuthUser } from '../core/types.ts'
 import { assertActivePaymentMethod } from './payment-method-validation.ts'
 import { OrderInputValidationError } from './order-core.ts'
@@ -119,12 +120,13 @@ export async function updateOrderDeliveryExpenses(db:D1Database,orderId:number,i
   if(!prior&&JSON.stringify(entries)===JSON.stringify(versionRows(old)))return {ok:true,revision:expected,entries,alreadySaved:true}
   return saveVersion(db,orderId,expected,requestId,entries,actor!.id)
 }
-export async function readDeliveryExpensesForPeriod(db:D1Database,start:string,end:string){
+export async function readDeliveryExpensesForPeriod(db:D1Database,start:string,end:string,channel:FinanceSalesChannel='all'){
   if(!await deliveryExpenseSchemaAvailable(db))return []
   const result=await db.prepare(`SELECT json_extract(p.value,'$.date') AS date,
       json_extract(p.value,'$.method') AS method,SUM(json_extract(p.value,'$.amount')) AS amount
     FROM order_delivery_expense_versions v JOIN json_each(v.entries_json) p
     WHERE v.min_date<=? AND v.max_date>=?
+      AND ${financeOrderChannelSql(channel,'v.order_id','v.order_ref')}
       AND NOT EXISTS(SELECT 1 FROM order_delivery_expense_versions newer WHERE newer.order_id=v.order_id AND newer.revision>v.revision)
       AND json_extract(p.value,'$.date') BETWEEN ? AND ?
     GROUP BY 1,2 ORDER BY 1,2`).bind(end,start,start,end).all<{date:string;method:string;amount:number}>()

@@ -75,6 +75,7 @@ type OperationalViewModelArgs = {
   isAdmin: boolean
   orderPeriodStats: OrderPeriodStats | null
   orders: OrderRecord[]
+  wholesaleOrder?: OrderRecord | null
   referenceKindCounts: Partial<Record<ReferenceKind, { total: number; active: number; inactive: number }>>
   references: ReferenceData | null
   returnSelectedOrderId: number | null
@@ -85,7 +86,7 @@ type OperationalViewModelArgs = {
   setInventoryArrivalVariantOpen: Dispatch<SetStateAction<Record<string, boolean>>>
   setSelectedWorkshopTaskIds: Dispatch<SetStateAction<number[]>>
   workshopData: WorkshopResponse | null
-  workshopFilters: { view: WorkshopView; period: WorkshopPeriodPreset; dateFrom: string; dateTo: string; urgentOnly: boolean; q: string }
+  workshopFilters: { salesChannel: 'retail' | 'wholesale'; view: WorkshopView; period: WorkshopPeriodPreset; dateFrom: string; dateTo: string; urgentOnly: boolean; q: string }
   workshopInvoiceMode: 'urgent' | 'period' | 'kaspi'
   workshopSortDirection: 'oldest' | 'newest'
 }
@@ -124,6 +125,7 @@ export function useOperationalViewModel({
   isAdmin,
   orderPeriodStats,
   orders,
+  wholesaleOrder = null,
   referenceKindCounts,
   references,
   returnSelectedOrderId,
@@ -247,13 +249,14 @@ const summary = useMemo(() => {
     if (!selectedOrderId) return null
     // A freshly fetched full order must win over an incomplete list preview.
     if (editorOrderOverride?.id === selectedOrderId) return editorOrderOverride
+    if (wholesaleOrder?.id === selectedOrderId) return wholesaleOrder
     const fromList = orders.find((order) => order.id === selectedOrderId)
     if (fromList) return fromList
     return null
-  }, [orders, selectedOrderId, editorOrderOverride])
+  }, [orders, selectedOrderId, editorOrderOverride, wholesaleOrder])
 
   const activeWorkshopTasks = useMemo(() => {
-    const tasks = workshopData?.tasks || []
+    const tasks = (workshopData?.tasks || []).filter(task => (task.salesChannel || 'retail') === workshopFilters.salesChannel)
     const query = workshopFilters.q.trim().toLowerCase()
     if (!query) return tasks
     return tasks.filter((task) => [
@@ -261,7 +264,7 @@ const summary = useMemo(() => {
       task.comment, task.managerName, task.customerPhone, task.customerName, task.city, task.deliveryType, task.orderPaymentMethod,
       task.orderDate, task.exchangeDate,
     ].map((part) => String(part || '').toLowerCase()).join(' ').includes(query))
-  }, [workshopData, workshopFilters.q])
+  }, [workshopData, workshopFilters.q, workshopFilters.salesChannel])
   useEffect(() => {
     const visibleIds = new Set(activeWorkshopTasks.map((task) => task.id))
     setSelectedWorkshopTaskIds((current) => current.filter((id) => visibleIds.has(id)))
@@ -274,6 +277,7 @@ const summary = useMemo(() => {
   const workshopInvoiceIsKaspi = workshopFilters.view === 'invoice' && workshopInvoiceMode === 'kaspi'
   const workshopBaseScopeTasks = selectedWorkshopTasks.length ? selectedWorkshopTasks : activeWorkshopTasks
   const workshopScopeTasks = useMemo(() => {
+    if (workshopFilters.salesChannel === 'wholesale') return workshopBaseScopeTasks
     if (workshopInvoiceIsKaspi) {
       return workshopBaseScopeTasks.filter((task) => normalizeSuggestion(task.orderPaymentMethod) === 'КАСПИ МАГАЗИН')
     }
@@ -281,7 +285,7 @@ const summary = useMemo(() => {
       return workshopBaseScopeTasks.filter((task) => normalizeSuggestion(task.orderPaymentMethod) !== 'КАСПИ МАГАЗИН')
     }
     return workshopBaseScopeTasks
-  }, [workshopBaseScopeTasks, workshopFilters.view, workshopInvoiceIsKaspi])
+  }, [workshopBaseScopeTasks, workshopFilters.view, workshopInvoiceIsKaspi, workshopFilters.salesChannel])
   const workshopInvoiceRows = useMemo<WorkshopInvoiceRow[]>(() => {
     // Step 72: в накладной важность считается на уровне всего заказа.
     // Если в заказе есть хотя бы одна срочная позиция — все позиции этого заказа идут сверху и не суммируются.
@@ -378,7 +382,8 @@ const summary = useMemo(() => {
 
   const debtOrders = useMemo(() => {
     const search = normalizeSearchText(debtFilters.q)
-    const sourceOrders = debtAllOrdersLoaded ? debtAllOrders : orders
+    const baseOrders = debtAllOrdersLoaded ? debtAllOrders : orders
+    const sourceOrders = wholesaleOrder && !baseOrders.some(order=>order.id===wholesaleOrder.id) ? [...baseOrders,wholesaleOrder] : baseOrders
     return sourceOrders.filter((order) => {
       if (Number(order.debt_amount || 0) <= 0) return false
       if (order.order_status === 'deleted' || order.order_status === 'archived') return false
@@ -403,7 +408,7 @@ const summary = useMemo(() => {
         .map((value) => normalizeSearchText(value))
         .some((value) => value.includes(search))
     })
-  }, [debtAllOrders, debtAllOrdersLoaded, debtFilters.manager, debtFilters.orderDate, debtFilters.q, orders])
+  }, [debtAllOrders, debtAllOrdersLoaded, debtFilters.manager, debtFilters.orderDate, debtFilters.q, orders, wholesaleOrder])
 
   const debtSelectedOrder = useMemo(
     () => debtOrders.find((order) => order.id === debtSelectedOrderId) || null,
@@ -411,8 +416,12 @@ const summary = useMemo(() => {
   )
 
   const returnOrders = useMemo(
-    () => orders.filter((order) => order.order_status !== 'deleted' && order.order_status !== 'archived'),
-    [orders],
+    () => {
+      const candidates = orders.filter((order) => order.order_status !== 'deleted' && order.order_status !== 'archived')
+      if(wholesaleOrder && wholesaleOrder.order_status !== 'deleted' && wholesaleOrder.order_status !== 'archived' && !candidates.some(order=>order.id===wholesaleOrder.id)) candidates.push(wholesaleOrder)
+      return candidates
+    },
+    [orders, wholesaleOrder],
   )
 
   const returnSelectedOrder = useMemo(
@@ -421,8 +430,12 @@ const summary = useMemo(() => {
   )
 
   const exchangeOrders = useMemo(
-    () => orders.filter((order) => order.order_status !== 'deleted' && order.order_status !== 'archived'),
-    [orders],
+    () => {
+      const candidates = orders.filter((order) => order.order_status !== 'deleted' && order.order_status !== 'archived')
+      if(wholesaleOrder && wholesaleOrder.order_status !== 'deleted' && wholesaleOrder.order_status !== 'archived' && !candidates.some(order=>order.id===wholesaleOrder.id)) candidates.push(wholesaleOrder)
+      return candidates
+    },
+    [orders, wholesaleOrder],
   )
 
   const exchangeSelectedOrder = useMemo(

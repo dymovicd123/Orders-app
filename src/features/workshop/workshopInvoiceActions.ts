@@ -6,6 +6,7 @@ import { downloadBlobFile, makeExportHtml } from '../export/documentExport'
 type WorkshopInvoiceActionsArgs = {
   invoiceRows: WorkshopInvoiceRow[]
   invoiceIsKaspi: boolean
+  invoiceIsWholesale?: boolean
   invoiceTaskCount: number
   invoiceDateFrom: string
   invoiceDateTo: string
@@ -21,6 +22,7 @@ type WorkshopInvoiceActionsArgs = {
 export function createWorkshopInvoiceActions({
   invoiceRows,
   invoiceIsKaspi,
+  invoiceIsWholesale = false,
   invoiceTaskCount,
   invoiceDateFrom,
   invoiceDateTo,
@@ -31,7 +33,7 @@ export function createWorkshopInvoiceActions({
   setMessage,
 }: WorkshopInvoiceActionsArgs) {
   function workshopInvoiceDocumentTitle() {
-    return invoiceIsKaspi ? 'Накладная КАСПИ МАГАЗИН' : 'Накладная цеха'
+    return invoiceIsKaspi ? 'Накладная КАСПИ МАГАЗИН' : invoiceIsWholesale ? 'Накладная оптовых заказов' : 'Накладная цеха'
   }
 
   function workshopInvoiceTimingHeader() {
@@ -43,7 +45,7 @@ export function createWorkshopInvoiceActions({
   }
 
   function workshopInvoiceFileStem() {
-    return invoiceIsKaspi ? 'workshop-kaspi-invoice' : 'workshop-invoice'
+    return invoiceIsKaspi ? 'workshop-kaspi-invoice' : invoiceIsWholesale ? 'workshop-wholesale-invoice' : 'workshop-invoice'
   }
 
   function buildWorkshopInvoiceText() {
