@@ -38,3 +38,6 @@ Workshop list requests are keyed by retail/wholesale scope, with server filterin
 
 ## Stage 4c — partial dispatch cost snapshot
 The existing atomic split copies the frozen cost field from its originating order item, including null, with no catalog reread. A real Worker HTTP + SQLite scenario covers wholesale creation, partial dispatch after catalog cost change, idempotent replay and undo. Validation via CI pending. Other cost-changing lifecycle paths remain release blockers.
+
+## Stage 5a — cost snapshots for edits and replacement items
+Wholesale edit rejects manager reassignment, reuses the existing frozen cost for explicitly retained exact SKU rows (including quantity changes) and freezes current catalog cost for new exact SKUs. Unresolved rows remain unknown. The cost array is persisted in the existing critical-operation plan, filtered in lockstep with rewritten rows. Both legacy pair and set exchange paths freeze replacement costs before mutation and carry them into their item insert. Margin remains suppressed for unreconciled return/exchange histories until the next stage. CI pending.

@@ -1,3 +1,5 @@
+import {readTableColumnSet} from '../core/sql.ts'
+
 export type SalesChannel = 'retail' | 'wholesale'
 
 export type WholesaleMarginLine = {
@@ -74,4 +76,15 @@ export async function readWholesaleOrderMargin(db: D1Database, orderId: number) 
   return {orderId:order.id,createdByUserId:order.wholesale_created_by_user_id,lines,totals,
     // Do not present a trustworthy margin when a later operation diverges from the line sum.
     reconciled:totals.revenue===order.total_amount}
+}
+
+// Old pre-foundation fixtures and deployments contain only retail orders.
+export async function isWholesaleOrder(db:D1Database,orderId:number){
+  if(!(await readTableColumnSet(db,'orders')).has('sales_channel'))return false
+  const row=await db.prepare('SELECT sales_channel FROM orders WHERE id=?').bind(orderId).first<{sales_channel:string}>()
+  return row?.sales_channel==='wholesale'
+}
+export async function readWholesaleCostSnapshots(db:D1Database,orderId:number){
+ const result=await db.prepare('SELECT id,product_id,variant_id,wholesale_unit_cost_snapshot FROM order_items WHERE order_id=? AND quantity>0').bind(orderId).all<{id:number;product_id:number|null;variant_id:number|null;wholesale_unit_cost_snapshot:number|null}>()
+ return new Map((result.results||[]).map(row=>[row.id,row]))
 }

@@ -1,3 +1,4 @@
+import { isWholesaleOrder, readWholesaleCatalogUnitCost } from './wholesale-margin.ts'
 import { assertActivePaymentMethod } from './payment-method-validation.ts'
 import { cleanText, isArchivedOrder, normalizeDate, normalizeExchangeFinancialAction, normalizeExchangeReturnSource, normalizeOrderStatus, normalizeSourceType, toInt } from '../core/text.ts'
 import type { OrderInput, OrderItemSourceType, SourceType } from '../core/types.ts'
@@ -58,6 +59,7 @@ export async function createExchange(
   const existing = await getOrder(db, orderId);
   if (!existing) throw new Error('Order not found.');
   const isItemizedExchange = cleanText((existing as any).pricing_mode) === 'itemized_v1';
+  const wholesaleExchange = await isWholesaleOrder(db,orderId);
   if (isArchivedOrder(existing)) throw new Error('Нельзя оформлять обмен по архивному заказу.');
   if (normalizeOrderStatus((existing as any).order_status) === 'deleted') throw new Error('Нельзя оформлять обмен по удалённому заказу.');
   const oldItemId = toInt(input.oldItemId, 0);
@@ -356,6 +358,12 @@ export async function createExchange(
     }
   }
 
+  if(wholesaleExchange && !Object.prototype.hasOwnProperty.call(operationContext,'wholesaleReplacementCost')){
+    if(operationContext.baselineCaptured || toInt(criticalOperation.row.target_id,0))throw new CriticalOperationConflictError('Не найден сохранённый снимок себестоимости обмена.');
+    const identity=preResolvedNewCatalog || {productId:newItem.catalogProductId,variantId:newItem.catalogVariantId};
+    operationContext={...operationContext,wholesaleReplacementCost:await readWholesaleCatalogUnitCost(db,identity.productId||0,identity.variantId||0)};
+    await advanceCriticalOperation(db,criticalOperation,'wholesale_cost_validated',{context:operationContext});
+  }
   if (!operationContext.baselineCaptured && humanInventoryModelEnabled && !oldItemIsWorkshop && oldWasNotIssued) {
     if (oldQuantity < rawOldQuantity) {
       // Historical pair exchanges must preserve the reservation of the unexchanged remainder.
@@ -595,6 +603,7 @@ export async function createExchange(
     'exchange_new',
     undefined,
     isItemizedExchange ? itemizedExchangeWritePlan : null,
+    wholesaleExchange ? [operationContext.wholesaleReplacementCost as number|null] : undefined,
   );
 
   const newOrderItemId = await criticalOperationEntityId(db, criticalOperation.requestId, 'order_item', 'exchange_new:item:1');

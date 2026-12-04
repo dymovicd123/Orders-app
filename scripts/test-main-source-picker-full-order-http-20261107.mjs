@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {createHash} from 'node:crypto'
 import worker from '../worker/index.ts'
-import {createOrder} from '../worker/domains/orders-write.ts'
+import {createOrder,getOrder} from '../worker/domains/orders-write.ts'
 import {readWholesaleOrderMargin} from '../worker/domains/wholesale-margin.ts'
 import {planOrderManagerSchemaReconciliation} from './order-manager-schema-reconciliation-20261030.mjs'
 
@@ -439,6 +439,15 @@ try{
  const missing=await createOrder(db,{...payload,requestId:'qa-wholesale-missing-cost-stage2',payments:[],deliveryExpenses:[]},actor,{allowWholesale:true})
  assert.equal((await readWholesaleOrderMargin(db,missing.orderId)).totals.grossProfit,null)
  assert.equal(await readWholesaleOrderMargin(db,editOrderId),null)
+ const oldDetail=await getOrder(db,made.orderId)
+ const oldItems=oldDetail.items.map(row=>({...row,orderItemId:row.id,sourceType:row.sourceType,catalogPriceSnapshot:row.catalogPriceSnapshot??null}))
+ const nextItems=oldItems.map(row=>({...row,quantity:1,catalogVariantId:98511,shortageAcknowledged:true}))
+ const editRequest=new Request('https://test-only.invalid/api/orders/'+made.orderId,{method:'PATCH',headers:{Cookie:'orders_session='+token,'Content-Type':'application/json','X-Idempotency-Key':'qa-wholesale-edit-cost-stage5'},body:JSON.stringify({requestId:'qa-wholesale-edit-cost-stage5',itemContentReplacement:{expectedItems:oldItems,items:nextItems}})})
+ const edited=await worker.fetch(editRequest,{DB:db})
+ assert.equal(edited.status,200,await edited.text())
+ assert.equal((await readWholesaleOrderMargin(db,made.orderId)).totals.cost,15000)
+ assert.equal(sql.prepare('SELECT manager_id FROM orders WHERE id=?').get(made.orderId).manager_id,null)
+ console.log('WHOLESALE_EDIT_COST_PASS')
  console.log('WHOLESALE_CREATE_CORE_PASS: manager-free, author, shared reservation/payment/delivery, trusted snapshot, replay, missing cost, scoped margin')
  }
 }finally{sql.close()}

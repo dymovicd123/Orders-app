@@ -1,4 +1,4 @@
-import { readWholesaleCatalogUnitCost, normalizeSalesChannel } from './wholesale-margin.ts'
+import { readWholesaleCatalogUnitCost, normalizeSalesChannel, isWholesaleOrder, readWholesaleCostSnapshots } from './wholesale-margin.ts'
 import { normalizeDeliveryExpenses, requireDeliveryExpenseSchema, saveCreatedOrderDeliveryExpenses, type DeliveryExpense } from './delivery-expenses.ts'
 import { assertActivePaymentMethod, assertActivePaymentMethods } from './payment-method-validation.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
@@ -1397,6 +1397,8 @@ export async function updateOrderCritical(
       if (isArchivedOrder(existing)) throw new CriticalOperationConflictError(`Заказ ${(existing as any).external_id} находится в архиве. Архивные заказы доступны только для просмотра.`);
 
       const existingAny = existing as any;
+      const wholesaleEdit = await isWholesaleOrder(db,id);
+      if(wholesaleEdit && (toInt(input.managerId,0)>0 || cleanText(input.managerName))) throw new OrderInputValidationError('Оптовый заказ не привязывается к менеджеру.');
       if(isolatedMetadataRequest && rawMetadata){
         if(['archived','deleted'].includes(normalizeOrderStatus(existingAny.order_status)))
           throw new CriticalOperationConflictError('Архивный или удалённый заказ нельзя изменять.');
@@ -1522,7 +1524,7 @@ export async function updateOrderCritical(
       const timestamp = new Date().toISOString();
       const nextOrderDate = normalizeDate(input.orderDate ?? existingAny.order_date);
       const existingManagerId = toInt(existingAny.manager_id ?? existingAny.managerId, 0) || null;
-      const existingManagerName = cleanText(existingAny.manager_snapshot_name || existingAny.manager_name);
+      const existingManagerName = wholesaleEdit ? '' : cleanText(existingAny.manager_snapshot_name || existingAny.manager_name);
       const submittedManagerId = input.managerId !== undefined ? (toInt(input.managerId, 0) || null) : undefined;
       const submittedManagerName = input.managerName !== undefined ? upperText(input.managerName) : undefined;
       const managerSelectionProvided = input.managerId !== undefined || input.managerName !== undefined;
@@ -2218,6 +2220,18 @@ export async function updateOrderCritical(
         }
       }
 
+      const wholesaleRewriteCosts = wholesaleEdit && rewriteItems ? await (async()=>{
+        if(!replacementItems || !rewritePreResolvedCatalog || !itemizedRewritePlan) throw new CriticalOperationConflictError('Для оптового заказа требуется безопасная замена состава.');
+        const priorCosts=await readWholesaleCostSnapshots(db,id);
+        return Promise.all(replacementItems.map(async(raw,index)=>{
+          const old=priorCosts.get(toInt(raw.orderItemId,0));
+          const resolved=rewritePreResolvedCatalog![index];
+          if(old && old.variant_id && old.product_id===resolved.productId && old.variant_id===resolved.variantId) return old.wholesale_unit_cost_snapshot;
+          if(old && !old.variant_id && !resolved.variantId) return null;
+          return readWholesaleCatalogUnitCost(db,resolved.productId||0,resolved.variantId||0);
+        }));
+      })():undefined;
+
       // Metadata edits belong to this order only: do not mutate shared clients.
       // New phone identities are created inside the final atomic CAS batch.
       nextCustomerId = isolatedMetadataRequest ? null
@@ -2275,6 +2289,7 @@ export async function updateOrderCritical(
         paymentCorrections,
         nextItems, nextPayments, totals, rewritePreResolvedCatalog: rewritePreResolvedCatalog || null,
         itemizedRewritePlan, preservedRewriteIndexes, preservedRewriteItemIds,
+        ...(wholesaleRewriteCosts ? {wholesaleRewriteCosts} : {}),
         inventoryObligationLineage, humanInventoryModelEnabled,
       };
       operationContext = { ...operationContext, plan };
@@ -2521,6 +2536,7 @@ export async function updateOrderCritical(
           criticalOperation, 'order_edit',
           newLineage,
           newPricing,
+          p.rewriteItems && Array.isArray(p.wholesaleRewriteCosts) ? newlyWritten(p.wholesaleRewriteCosts as Array<number|null>) : undefined,
         );
       }
       operationContext = { ...operationContext, insertedContent };
