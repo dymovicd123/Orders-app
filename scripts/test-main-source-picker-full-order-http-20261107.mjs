@@ -356,4 +356,38 @@ try{
  console.log('NORMAL_ORDER_READ_ONLY_CATALOG_PASS: exact already-known SKU or unresolved; never implicit catalog variant')
  console.log('MANUAL_ALL_SOURCE_HTTP_PASS: external-source SKU reused; new variation unresolved; no-color explicit; direct-HTTP required fields')
  console.log('EXACT_SIZE_HTTP_ORDER_PASS: persisted STANDARD, zero, no-size and safe incomplete Workshop tasks, no invented SKU or stock writes')
+ {
+ const employeeBefore=sql.prepare('SELECT COUNT(*) n FROM managers').get().n
+ const accountBefore=sql.prepare('SELECT COUNT(*) n FROM app_users').get().n
+ for(const [id,job] of [[98991,'Завсклад'],[98992,'Менеджер'],[98993,'Упаковщик'],[98994,'Завсклад']]){
+  sql.prepare('INSERT INTO managers(id,name,role,is_active) VALUES(?,?,?,?)').run(id,'QA staff '+id,job,id===98994?0:1)
+  sql.prepare("INSERT INTO app_users(id,login,email,password_hash,role,manager_id,display_name,is_active,must_change_password) VALUES(?,?,?,'unused-test-hash','manager',?,'QA staff',1,0)").run(id,'qa-staff-'+id,'qa-staff-'+id+'@invalid',id)
+  sql.prepare("INSERT INTO app_sessions(user_id,token_hash,expires_at) VALUES(?,?,'2099-01-01')").run(id,createHash('sha256').update('qa-staff-token-'+id).digest('base64url'))
+ }
+ const callEmployee=async(id,method,path,payload)=>{
+  const response=await worker.fetch(new Request('https://test-only.invalid'+path,{method,headers:{...(id?{Cookie:'orders_session='+(id===98501?token:'qa-staff-token-'+id)}:{}),'Content-Type':'application/json','X-Access-Role':'admin'},...(payload?{body:JSON.stringify(payload)}:{})}),{DB:db})
+  return {status:response.status,body:await response.json()}
+ }
+ const employeePath='/api/team/employees'
+ const employee={id:0,name:'QA New Staff',role:'Упаковщик',isActive:true,hiredAt:'2026-11-07',birthDate:'2000-01-01',comment:''}
+ for(const id of [98992,98993,98994])assert.equal((await callEmployee(id,'POST',employeePath,employee)).status,403)
+ assert.equal((await callEmployee(0,'POST',employeePath,employee)).status,401)
+ for(const role of ['Админ','ADMIN','Завсклад','ЗАВЕДУЮЩИЙ СКЛАДОМ'])assert.equal((await callEmployee(98991,'POST',employeePath,{...employee,role})).status,403)
+ assert.equal((await callEmployee(98991,'POST',employeePath,{...employee,id:98501})).status,403)
+ assert.equal((await callEmployee(98991,'POST',employeePath,{...employee,id:'1.5'})).status,403)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM managers').get().n,employeeBefore+4)
+ const created=await callEmployee(98991,'POST',employeePath,employee)
+ assert.equal(created.status,201,JSON.stringify(created.body))
+ const newId=created.body.employeeId
+ assert(newId>0)
+ assert.equal(sql.prepare('SELECT role FROM managers WHERE id=?').get(newId).role,'Упаковщик')
+ assert.equal((await callEmployee(98991,'POST',employeePath,{...employee,id:newId,name:'Changed'})).status,403)
+ assert.equal((await callEmployee(98991,'PATCH',employeePath+'/'+newId+'/status',{isActive:false})).status,403)
+ assert.equal((await callEmployee(98991,'DELETE',employeePath+'/'+newId)).status,403)
+ assert.equal((await callEmployee(98991,'POST','/api/auth/users',{role:'admin',managerId:newId})).status,403)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM app_users').get().n,accountBefore+4)
+ assert.equal(sql.prepare('SELECT is_active FROM managers WHERE id=?').get(newId).is_active,1)
+ assert.equal((await callEmployee(98501,'POST',employeePath,{...employee,id:newId,name:'QA Changed'})).status,201)
+ console.log('SUPERVISOR_EMPLOYEE_CREATE_ONLY_HTTP_PASS')
+ }
 }finally{sql.close()}

@@ -1,6 +1,7 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import { useEffect, useRef, useState } from 'react'
 import { TeamTimesheetWorkspace } from '../team/TeamTimesheetWorkspace'
+import { SupervisorEmployeeCreate } from '../team/SupervisorEmployeeCreate'
 type SectionContext = Record<string, any>
 
 export function TeamSection({ ctx }: { ctx: SectionContext }) {
@@ -23,6 +24,8 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
     loadTeamActivityReport,
     loadTeamSalaryReport,
     loadTeamTimesheet,
+    loadTeamEmployees,
+    loadReferencesData,
     MANAGER_COLOR_OPTIONS,
     loadAuthUsers,
     ManagerBadge,
@@ -306,6 +309,8 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
 
   return (
     <article className="card wide sector-team" id="team" style={sectorStyle('team')}>
+      {authUser?.role === 'manager' && authUser.employeeRole === 'Завсклад' && Number(authUser.managerId)>0 && <SupervisorEmployeeCreate key={authUser.id} apiFetch={apiFetch}
+        onCreated={()=>Promise.allSettled([loadTeamEmployees(),loadReferencesData(true),loadTeamTimesheet()])}/>}
               <div className="card-label">Команда</div>
               <div className="card-meta">Активные сотрудники отделены от бывших. Цвет помогает различать людей с одинаковыми именами.</div>
               <div className="summary-grid compact-summary team-summary-clean">
