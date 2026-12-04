@@ -190,7 +190,7 @@ export function OrderReturnsSection({ ctx }: { ctx: SectionContext }) {
                       <details className={`history-card ${entry.status === 'cancelled' ? 'is-cancelled' : ''}`} key={`return-history-${entry.id}-${entry.orderId}`}>
                         <summary>
                           <div className="history-card-date"><strong>{entry.returnDate || '—'}</strong><span>Возврат</span></div>
-                          <div className="history-card-main"><strong>{entry.externalId}{entry.salesChannel==='wholesale'?' · Опт':''}</strong><span>{entry.customer}{entry.city ? ` · ${entry.city}` : ''}{entry.salesChannel==='wholesale'?'':` · Менеджер: ${entry.manager || '—'}`}</span></div>
+                          <div className="history-card-main"><strong>{entry.externalId}{entry.salesChannel==='wholesale'?' · Опт':''}</strong><span>{entry.customer}{entry.city ? ` · ${entry.city}` : ''}{entry.salesChannel!=='wholesale'&&<> · Менеджер: {entry.manager || '—'}</>}</span></div>
                           <div className="history-card-amount"><strong>{formatMoney(entry.amount)}</strong><span>{entry.items?.length
                                   ? `${entry.amount > 0 ? 'Товары и деньги' : 'Только товары'} · ${entry.items.reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0)} шт.`
                                   : entry.amount > 0 ? 'Только деньги · товары не указаны' : 'Товары не указаны'}</span></div>
