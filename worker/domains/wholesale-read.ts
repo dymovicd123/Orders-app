@@ -87,11 +87,12 @@ export async function readSalesChannelSummary(db:D1Database,url:URL){
  const all=rows.reduce((a,r)=>({order_count:a.order_count+r.order_count,sales:a.sales+r.sales,debt:a.debt+r.debt,payments:a.payments+r.payments,refunds:a.refunds+r.refunds,delivery:a.delivery+r.delivery,netCash:a.netCash+r.netCash}),{order_count:0,sales:0,debt:0,payments:0,refunds:0,delivery:0,netCash:0})
  return {ok:true,from,to,rows,all}
 }
-export async function handleWholesaleRead(db:D1Database,request:Request,user:AuthUser|null){
+export async function handleWholesaleRead(db:D1Database,request:Request,user:AuthUser|null,createEnabled=false){
  const url=new URL(request.url)
  if(!allowed(user))return json({ok:false,message:'Нет доступа.'},{status:403})
  if(request.method!=='GET')return json({ok:false,message:'Операция недоступна.'},{status:405})
  try{
+  if(url.pathname==='/api/wholesale/capabilities')return json({ok:true,createEnabled},{headers:{'Cache-Control':'no-store'}})
   if(url.pathname==='/api/wholesale/orders')return json(await listWholesaleOrders(db,url))
   const match=url.pathname.match(/^\/api\/wholesale\/orders\/(\d+)$/)
   if(match){const result=await readWholesaleDetails(db,Number(match[1]));return result?json({ok:true,...result}):json({ok:false,message:'Заказ не найден.'},{status:404})}

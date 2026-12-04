@@ -718,7 +718,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
   try { requestedChannel = normalizeSalesChannel(input.salesChannel) }
   catch { throw new OrderInputValidationError('Неизвестное направление продаж.'); }
   const wholesale = requestedChannel === 'wholesale';
-  // No HTTP route enables this option until the remaining channel-aware lifecycle and reports are ready.
+  // The HTTP route enables creation only through an explicit deployment flag.
   if (wholesale) {
     if (!options.allowWholesale) throw new OrderInputValidationError('Создание оптовых заказов пока недоступно.');
     if (!actor || !Number.isSafeInteger(actor.id) || actor.id <= 0 ||

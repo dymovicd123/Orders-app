@@ -12,6 +12,7 @@ type SectionContext = Record<string, any>
 export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
   const {
     wholesaleMode = false,
+    wholesaleCreateEnabled = false,
     addCreateItem,
     addCreatePayment,
     applyCreateProductPick,
@@ -418,9 +419,9 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 <div className="actions order-create-actions form-bottom-actions">
                   <button
                     className="primary"
-                    onClick={wholesaleMode ? undefined : createOrderFromDraft}
-                    disabled={wholesaleMode || orderBusy || !Number(createDraft.managerId || 0) || !String(createDraft.customerName || '').trim() || !/\d/.test(String(createDraft.customerPhone || '')) || editingIndex!==null || pickerPending || workshopOpen}
-                    title={wholesaleMode ? 'Создание оптовых заказов пока недоступно' : !Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : !/\d/.test(String(createDraft.customerPhone || '')) ? 'Укажите номер телефона клиента' : undefined}
+                    onClick={()=>void createOrderFromDraft()}
+                    disabled={(wholesaleMode && !wholesaleCreateEnabled) || orderBusy || (!wholesaleMode && !Number(createDraft.managerId || 0)) || !String(createDraft.customerName || '').trim() || !/\d/.test(String(createDraft.customerPhone || '')) || editingIndex!==null || pickerPending || workshopOpen}
+                    title={wholesaleMode && !wholesaleCreateEnabled ? 'Создание оптовых заказов пока недоступно' : !wholesaleMode && !Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : !/\d/.test(String(createDraft.customerPhone || '')) ? 'Укажите номер телефона клиента' : undefined}
                   >
                     {orderBusy ? 'Создаю...' : 'Сохранить заказ'}
                   </button>

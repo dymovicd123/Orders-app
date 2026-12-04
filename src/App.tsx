@@ -231,8 +231,10 @@ function App() {
 
   const accessRole: AccessRole = authUser?.role || 'manager'
   const isAdmin = authUser?.role === 'admin'
-  const wholesalePreview = (import.meta.env.DEV || import.meta.env.VITE_WHOLESALE_PREVIEW === 'true') &&
-    (isAdmin || (authUser?.role === 'manager' && authUser?.employeeRole === 'Менеджер'))
+  const wholesaleAuthorized = isAdmin || (authUser?.role === 'manager' && authUser?.employeeRole === 'Менеджер')
+  const [wholesaleCapability,setWholesaleCapability] = useState<{userId:number;enabled:boolean}|null>(null)
+  const wholesaleCreateEnabled = Boolean(wholesaleAuthorized && authUser && !authUser.mustChangePassword && wholesaleCapability?.userId===authUser.id && wholesaleCapability.enabled)
+  const wholesalePreview = wholesaleAuthorized && (wholesaleCreateEnabled || import.meta.env.DEV || import.meta.env.VITE_WHOLESALE_PREVIEW === 'true')
   const canManageWarehouse = isAdmin || authUser?.employeeRole === 'Завсклад'
   const canManageFinance = isAdmin || authUser?.employeeRole === 'Завсклад'
   const canManageOrderEdit = isAdmin || authUser?.employeeRole === 'Завсклад'
@@ -257,6 +259,17 @@ function App() {
     setMessage,
     onAuthInvalid: handleAuthInvalid,
   })
+  useEffect(()=>{
+    setWholesaleCapability(null)
+    if(!authUser || authUser.mustChangePassword || !wholesaleAuthorized)return
+    const userId=authUser.id,controller=new AbortController()
+    apiFetch('/api/wholesale/capabilities',{signal:controller.signal}).then(async response=>{
+      if(!response.ok)return
+      const data=await response.json()
+      if(!controller.signal.aborted)setWholesaleCapability({userId,enabled:data.ok===true&&data.createEnabled===true})
+    }).catch(()=>{})
+    return ()=>controller.abort()
+  },[authUser?.id,authUser?.mustChangePassword,wholesaleAuthorized])
   const criticalReturnExchangeClient = { apiFetch, prepareCriticalRequest, completeCriticalRequest }
   
   
@@ -1448,6 +1461,7 @@ function App() {
     setCreateDraft,
     catalogData,
     orderPanel,
+    wholesaleCreateEnabled,
     authUser,
     references,
     activeSector,
@@ -4006,7 +4020,7 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && (orderPanel === 'create' || (wholesalePreview && orderPanel === 'wholesale-create'))} label="Создание заказа">
-        <CreateOrderSection key={orderPanel} ctx={{ wholesaleMode: orderPanel === 'wholesale-create', addCreateItem, addCreatePayment, applyCreateProductPick, ChoicePills, createDraft, createOrderFromDraft, createPricing, createTotals, resetCreateOrderDraft, formatMoney, formatOrderItemDetails, formatOrderItemTitle, FriendlyNumberInput, ManagerPicker, normalizeAudienceTypeValue, normalizeSuggestion, orderBusy, orderPanelStyle, references, removeCreateItem, removeCreatePayment, renderOrderSizeSelect, renderOrderSourceAvailability, sectorStyle, setCreateDraft, setOrderPanel, SmartPickerInput, sourceLabel, suggestionValues, updateCreateDraft, updateCreateItem, updateCreatePayment }} />
+        <CreateOrderSection key={orderPanel} ctx={{ wholesaleMode: orderPanel === 'wholesale-create', wholesaleCreateEnabled, addCreateItem, addCreatePayment, applyCreateProductPick, ChoicePills, createDraft, createOrderFromDraft, createPricing, createTotals, resetCreateOrderDraft, formatMoney, formatOrderItemDetails, formatOrderItemTitle, FriendlyNumberInput, ManagerPicker, normalizeAudienceTypeValue, normalizeSuggestion, orderBusy, orderPanelStyle, references, removeCreateItem, removeCreatePayment, renderOrderSizeSelect, renderOrderSourceAvailability, sectorStyle, setCreateDraft, setOrderPanel, SmartPickerInput, sourceLabel, suggestionValues, updateCreateDraft, updateCreateItem, updateCreatePayment }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && orderPanel === 'edit'} label="Редактирование заказа">

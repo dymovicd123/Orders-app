@@ -410,7 +410,20 @@ try{
  await assert.rejects(createOrder(db,{...payload,managerId:98992},actor,{allowWholesale:true}),/не привязывается/)
  await assert.rejects(createOrder(db,payload,{...actor,employeeRole:'Таргетолог'},{allowWholesale:true}),/Нет доступа/)
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM orders WHERE sales_channel='wholesale'").get().n,before)
- const made=await createOrder(db,payload,actor,{allowWholesale:true})
+ const enabledCall=async(id,method,path,body,enabled=true)=>{
+  const response=await worker.fetch(new Request('https://test-only.invalid'+path,{method,headers:{...(id?{Cookie:'orders_session='+(id===98501?token:'qa-staff-token-'+id)}:{}),'Content-Type':'application/json','X-Access-Role':'admin'},...(body?{body:JSON.stringify(body)}:{})}),{DB:db,WHOLESALE_ENABLED:enabled?'true':'false'})
+  return {status:response.status,body:await response.json()}
+ }
+ assert.equal((await enabledCall(98992,'GET','/api/wholesale/capabilities',null,false)).body.createEnabled,false)
+ assert.equal((await enabledCall(98992,'GET','/api/wholesale/capabilities')).body.createEnabled,true)
+ assert.equal((await enabledCall(98993,'GET','/api/wholesale/capabilities')).status,403)
+ assert.equal((await enabledCall(0,'POST','/api/orders',payload)).status,401)
+ assert.equal((await enabledCall(98993,'POST','/api/orders',payload)).status,400)
+ assert.equal((await enabledCall(98992,'POST','/api/orders',payload,false)).status,400)
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM orders WHERE sales_channel='wholesale'").get().n,before)
+ const createdHttp=await enabledCall(98992,'POST','/api/orders',payload)
+ assert.equal(createdHttp.status,201,JSON.stringify(createdHttp.body))
+ const made=createdHttp.body
  assert.equal(made.salesChannel,'wholesale')
  assert.equal(made.totalAmount,46000)
  assert.equal(made.receivedAmount,8000)
@@ -429,7 +442,9 @@ try{
  assert.equal(detail.totals.marginPercent.toFixed(2),'34.78')
  assert.equal(detail.reconciled,true)
  sql.prepare("UPDATE catalog_execution_prices SET cost_price=17000 WHERE stock_position_id=? AND category='adult'").run(executionId)
- const replay=await createOrder(db,payload,actor,{allowWholesale:true})
+ const replayHttp=await enabledCall(98992,'POST','/api/orders',payload)
+ assert.equal(replayHttp.status,201,JSON.stringify(replayHttp.body))
+ const replay=replayHttp.body
  assert.equal(replay.orderId,made.orderId)
  assert.equal((await readWholesaleOrderMargin(db,made.orderId)).totals.cost,30000)
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_items WHERE order_id=?').get(made.orderId).n,1)

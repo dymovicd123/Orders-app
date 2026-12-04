@@ -168,7 +168,7 @@ export default {
         }
       }
 
-      if(url.pathname.startsWith('/api/wholesale/'))return handleWholesaleRead(env.DB,request,authUser);
+      if(url.pathname.startsWith('/api/wholesale/'))return handleWholesaleRead(env.DB,request,authUser,env.WHOLESALE_ENABLED === 'true');
       if(url.pathname.startsWith('/api/target/')){
         const result=await handleTargetRoute(env.DB,request,authUser);if(result)return result;
       }
@@ -1063,7 +1063,7 @@ export default {
         const input = await readJson<OrderInput>(request);
         input.requestId = cleanText(input.requestId) || cleanText(request.headers.get('X-Idempotency-Key')) || undefined;
         try {
-          return json(await createOrder(env.DB, input, authUser), { status: 201 });
+          return json(await createOrder(env.DB, input, authUser, {allowWholesale:env.WHOLESALE_ENABLED === 'true'}), { status: 201 });
         } catch (error) {
           if (error instanceof OrderInputValidationError) {
             return json({ ok: false, code: error.code, message: error.message }, { status: error.status });

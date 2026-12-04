@@ -13,6 +13,7 @@ type OrderCreationActionsArgs = {
   setCreateDraft: Dispatch<SetStateAction<EditorDraft>>
   catalogData: CatalogResponse | null
   orderPanel: OrderPanel
+  wholesaleCreateEnabled?: boolean
   authUser: AuthUser | null
   references: ReferenceData | null
   activeSector: AppSector
@@ -43,6 +44,7 @@ export function createOrderCreationActions({
   setCreateDraft,
   catalogData,
   orderPanel,
+  wholesaleCreateEnabled = false,
   authUser,
   references,
   activeSector,
@@ -229,10 +231,10 @@ export function createOrderCreationActions({
     setMessage(null)
 
     try {
-      if (orderPanel === 'wholesale-create' || createDraft.salesChannel === 'wholesale') {
-        throw new Error('Создание оптовых заказов пока недоступно.')
-      }
-      if (!Number(createDraft.managerId || 0)) {
+      const wholesale = orderPanel === 'wholesale-create'
+      if (wholesale !== (createDraft.salesChannel === 'wholesale')) throw new Error('Форма заказа изменилась. Откройте её заново.')
+      if (wholesale && !wholesaleCreateEnabled) throw new Error('Создание оптовых заказов пока недоступно.')
+      if (!wholesale && !Number(createDraft.managerId || 0)) {
         throw new Error('Выберите менеджера перед сохранением заказа.')
       }
       if (!String(createDraft.customerName || '').trim()) {
@@ -264,8 +266,7 @@ export function createOrderCreationActions({
       const payload = {
         ...(deliveryExpenses.length ? {deliveryExpenses} : {}),
         orderDate: createDraft.orderDate,
-        managerId: createDraft.managerId || undefined,
-        managerName: createDraft.managerName,
+        ...(wholesale ? {salesChannel:'wholesale' as const} : {managerId: createDraft.managerId || undefined,managerName: createDraft.managerName}),
         customerPhone: createDraft.customerPhone,
         customerName: String(createDraft.customerName || '').trim(),
         city: createDraft.city,
@@ -306,7 +307,7 @@ export function createOrderCreationActions({
         })),
       }
 
-      const criticalKey = 'order-create'
+      const criticalKey = wholesale ? 'wholesale-order-create' : 'order-create'
       const critical = prepareCriticalRequest(criticalKey, payload)
       const response = await apiFetch('/api/orders', {
         method: 'POST',
@@ -402,6 +403,18 @@ export function createOrderCreationActions({
 
       const postSaveShortages = (result.stockWriteOff || []).filter((entry) => Number(entry.shortageAfter || 0) > 0)
       const concurrentShortages = postSaveShortages.filter((entry) => entry.concurrentShortage)
+      if(wholesale){
+        invalidateFinanceReadCaches()
+        invalidateInventoryStockCaches(true)
+        setMessage(result.externalId?`Оптовый заказ ${result.externalId} создан.`:'Оптовый заказ сохранён.')
+        if(postSaveShortages.length)setMessage('Оптовый заказ сохранён. Проверьте доступный остаток на складе.')
+        setSelectedOrderId(null)
+        setEditorOpen(false)
+        setOrderPanel('wholesale-list')
+        resetCreateOrderDraft()
+        refreshWorkshop()
+        return
+      }
       const createdOrderId = Number(result.orderId || 0)
       const createdExternalId = String(result.externalId || '').trim()
       if (!Number.isInteger(createdOrderId) || createdOrderId <= 0 || !createdExternalId) {
