@@ -32,12 +32,13 @@ function orderStatus(order: CityOrder) {
   return 'Без статуса'
 }
 
-export function CityOrdersExplorer({ rows, apiFetch, onOpenOrder, startDate, endDate, formatDateShort, formatMoney }: {
+export function CityOrdersExplorer({ rows, apiFetch, onOpenOrder, startDate, endDate, salesChannel='all', formatDateShort, formatMoney }: {
   rows: CitySummary[]
   apiFetch: (url: string) => Promise<Response>
   onOpenOrder: (order: { orderId: number; externalId: string; orderDate: string }) => Promise<unknown> | void
   startDate: string
   endDate: string
+  salesChannel?: 'all'|'retail'|'wholesale'
   formatDateShort: (date: string) => string
   formatMoney: (amount: number) => string
 }) {
@@ -58,7 +59,7 @@ export function CityOrdersExplorer({ rows, apiFetch, onOpenOrder, startDate, end
     setBusy(false)
   }
 
-  useEffect(() => { close() }, [startDate, endDate])
+  useEffect(() => { close() }, [startDate, endDate, salesChannel])
 
   // The page beneath the portaled dialog is a separate natural scroll surface.
   // Freeze it only while the dialog is open; leave its scroll position untouched.
@@ -81,7 +82,7 @@ export function CityOrdersExplorer({ rows, apiFetch, onOpenOrder, startDate, end
     setBusy(true)
     setError('')
     try {
-      const params = new URLSearchParams({ city, startDate, endDate, offset: String(offset), limit: '25' })
+      const params = new URLSearchParams({ city, startDate, endDate, salesChannel, offset: String(offset), limit: '25' })
       const response = await apiFetch(`/api/reports/city-orders?${params.toString()}`)
       const data = await response.json() as { ok?: boolean; message?: string; orders?: CityOrder[]; hasMore?: boolean }
       if (!response.ok || !data.ok) throw new Error(data.message || 'Не удалось загрузить заказы.')

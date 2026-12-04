@@ -22,8 +22,9 @@ function tablesFor(report:Report,channel:Channel):ExportTable[]{
  result.push({title:'По способам оплаты',headers:['Канал','Способ оплаты','Оплаты','Возвраты','Доставка','Чистые поступления'],rows:[...selected,...combined.values()].map(row=>[name(row.sales_channel),row.method,...[row.payments,row.refunds,row.delivery,row.netCash].map(money)])})
  return result
 }
-export function WholesaleFinanceReport({apiFetch,from,to,revision=0}:{apiFetch:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>;from:string;to:string;revision?:number}){
- const [report,setReport]=useState<Report|null>(null),[channel,setChannel]=useState<Channel>('all'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[exportBusy,setExportBusy]=useState(false)
+export function WholesaleFinanceReport({apiFetch,from,to,revision=0,selectedChannel}:{apiFetch:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>;from:string;to:string;revision?:number;selectedChannel?:Channel}){
+ const [report,setReport]=useState<Report|null>(null),[localChannel,setChannel]=useState<Channel>('all'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[exportBusy,setExportBusy]=useState(false)
+ const channel=selectedChannel||localChannel
  useEffect(()=>{
   const controller=new AbortController()
   setReport(null);setError('')
@@ -82,6 +83,6 @@ export function WholesaleFinanceReport({apiFetch,from,to,revision=0}:{apiFetch:(
    pdf.save(filename+'.pdf')
   }catch(err){setError(err instanceof Error?err.message:'Ошибка экспорта.')}finally{setExportBusy(false)}
  }
- return <section className="order-step-card"><div className="actions">{(['all','retail','wholesale'] as Channel[]).map(value=><button key={value} className={'secondary compact '+(channel===value?'is-active':'')} onClick={()=>setChannel(value)}>{value==='all'?'Общий':name(value)}</button>)}<button className="secondary compact" disabled={!report||exportBusy} onClick={()=>void exportWord()}>Word</button><button className="secondary compact" disabled={!report||exportBusy} onClick={()=>void exportPdf()}>PDF</button></div>
+ return <section className="order-step-card"><div className="actions">{selectedChannel===undefined&&(['all','retail','wholesale'] as Channel[]).map(value=><button key={value} className={'secondary compact '+(channel===value?'is-active':'')} onClick={()=>setChannel(value)}>{value==='all'?'Общий':name(value)}</button>)}<button className="secondary compact" disabled={!report||exportBusy} onClick={()=>void exportWord()}>Word</button><button className="secondary compact" disabled={!report||exportBusy} onClick={()=>void exportPdf()}>PDF</button></div>
  {error&&<p role="alert">{error}</p>}{busy?<p>Загрузка…</p>:report?<><div className="muted-note">{period} · {note}{retained?' '+retained:''}</div>{tables.map(table=><div key={table.title} className="report-table-card"><h3>{table.title}</h3><div className="table-shell"><table className="data-table"><thead><tr>{table.headers.map(header=><th key={header}>{header}</th>)}</tr></thead><tbody>{table.rows.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j}>{value}</td>)}</tr>)}</tbody></table></div></div>)}</>:null}</section>
 }
