@@ -1828,6 +1828,9 @@ function App() {
       if (!canManageWarehouse && inventoryPanel === 'catalog') setInventoryPanel('overview')
       if ((canManageWarehouse && !inventoryAdminPanels.includes(inventoryPanel)) || (inventoryPanel === 'reports' && !isAdmin)) setInventoryPanel('overview')
     }
+    if (activeSector === 'orders' && ['list','wholesale-list','create','wholesale-create','edit','debt','exchange'].includes(orderPanel)) {
+      void loadReferencesData().catch(()=>null)
+    }
     if ((activeSector === 'orders' && (orderPanel === 'create' || orderPanel === 'wholesale-create' || orderPanel === 'edit' || orderPanel === 'exchange'))) {
       // R7.5: order forms may reuse a very recent stock snapshot instead of rescanning both sources
       // on every panel transition. The server still performs the authoritative stock/CAS validation
