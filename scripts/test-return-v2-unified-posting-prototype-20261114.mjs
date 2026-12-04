@@ -6,6 +6,7 @@ import worker from '../worker/index.ts'
 import { previewUnifiedReturnV2LineEvidence } from '../worker/domains/return-v2-unified-line-evidence.ts'
 import { postUnifiedReturnV2Prototype } from '../worker/domains/return-v2-unified-posting-prototype.ts'
 import {readVersionedReturnMoney} from '../worker/domains/return-v2-financial-projection.ts'
+import {readWholesaleDetails,listWholesaleOrders} from '../worker/domains/wholesale-read.ts'
 
 const sql=new DatabaseSync(':memory:')
 for(const m of fs.readdirSync('migrations').filter(x=>/^\d{4}.*\.sql$/.test(x)).sort()){
@@ -129,10 +130,11 @@ assert.equal(previewAfter.lines.length,0)
 assert.equal(previewAfter.summary.selectedQuantity,0)
 
 // Real order and zero cash: canceled stock must only release its reserve.
-sql.prepare("INSERT INTO orders(id,external_id,order_date,manager_id,order_status,source_type,workshop_status,shipping_status,pricing_mode,total_amount,created_at,updated_at) VALUES (9851,'V2-UNIFIED-UNSENT','2026-11-01',9501,'active','warehouse','ready','not_sent','itemized_v1',2500,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')").run()
+sql.prepare("INSERT INTO orders(id,external_id,order_date,manager_id,order_status,source_type,workshop_status,shipping_status,pricing_mode,total_amount,created_at,updated_at,sales_channel,wholesale_created_by_user_id) VALUES (9851,'V2-UNIFIED-UNSENT','2026-11-01',NULL,'active','warehouse','ready','not_sent','itemized_v1',2500,'2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','wholesale',9501)").run()
 sql.prepare("INSERT INTO order_items (id,order_id,product_id,variant_id,product_name_snapshot,quantity,unit_price,line_total,is_workshop,source_type,stock_writeoff_status,created_at,inventory_obligation_key,inventory_obligation_origin_at) VALUES (9861,9851,9521,9531,'V2 UNSENT RESERVE',2,1250,2500,0,'warehouse','reserved','2026-11-01T00:00:00Z','v2-unified-unsent','2026-11-01T00:00:00Z')").run()
 sql.prepare("UPDATE inventory_stock SET reserved_quantity=reserved_quantity+2 WHERE id=9541").run()
 sql.prepare("INSERT INTO inventory_reservations(order_id,order_item_id,inventory_source,product_id,variant_id,quantity,status,created_at,updated_at) VALUES (9851,9861,'warehouse',9521,9531,2,'active','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z')").run()
+sql.prepare('UPDATE order_items SET wholesale_unit_cost_snapshot=700 WHERE id=9861').run()
 const unsentPreview=await previewUnifiedReturnV2LineEvidence(DB,9851)
 assert.equal(unsentPreview.lines[0].selectedQuantity,2)
 const partial=await postUnifiedReturnV2Prototype(DB,{
@@ -142,6 +144,12 @@ const partial=await postUnifiedReturnV2Prototype(DB,{
 })
 assert.equal(partial.fullTermination,false)
 assert.equal(partial.cashRefund,0)
+const wholesalePartial=await readWholesaleDetails(DB,9851)
+assert.equal(wholesalePartial.reconciled,true)
+assert.equal(wholesalePartial.totals.cost,700)
+assert.equal(wholesalePartial.totals.grossProfit,550)
+const wholesalePeriod=new URL('https://test.invalid/api/wholesale/orders?from=2026-11-01&to=2026-11-30')
+assert.equal((await listWholesaleOrders(DB,wholesalePeriod)).orders.find(x=>x.id===9851).grossProfit,550)
 assert.equal(sql.prepare('SELECT total_amount FROM orders WHERE id=9851').get().total_amount,1250)
 assert.equal(sql.prepare('SELECT quantity,line_total FROM order_items WHERE id=9861').get().quantity,1)
 assert.equal(sql.prepare('SELECT quantity,line_total FROM order_items WHERE id=9861').get().line_total,1250)
@@ -186,6 +194,11 @@ const next=await postUnifiedReturnV2Prototype(DB,nextInput)
 assert.equal(next.remainingSale,0)
 assert.equal(next.fullTermination,true)
 assert.equal(next.cashRefund,0)
+const wholesaleFull=await readWholesaleDetails(DB,9851)
+assert.equal(wholesaleFull.reconciled,true)
+assert.equal(wholesaleFull.totals.grossProfit,0)
+assert.equal(wholesaleFull.totals.marginPercent,null)
+assert.equal((await listWholesaleOrders(DB,wholesalePeriod)).orders.find(x=>x.id===9851).grossProfit,0)
 assert.equal(sql.prepare('SELECT total_amount,return_amount,debt_amount FROM orders WHERE id=9851').get().total_amount,0)
 assert.equal(sql.prepare('SELECT quantity,line_total FROM order_items WHERE id=9861').get().quantity,0)
 assert.deepEqual({...sql.prepare('SELECT quantity,status FROM inventory_reservations WHERE order_item_id=9861').get()},{quantity:1,status:'released'})

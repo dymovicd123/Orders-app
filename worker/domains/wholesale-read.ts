@@ -1,6 +1,7 @@
 import type {AuthUser} from '../core/types.ts'
 import {json} from '../core/http.ts'
 import {readWholesaleOrderMargin} from './wholesale-margin.ts'
+import {invalidWholesaleMarginOrders,wholesaleHistorySql} from './wholesale-lifecycle-margin.ts'
 const allowed=(user:AuthUser|null)=>user?.role==='admin'||(user?.role==='manager'&&user.employeeRole==='Менеджер')
 function dateValue(value:string){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('Некорректная дата.')
@@ -22,8 +23,7 @@ export async function listWholesaleOrders(db:D1Database,url:URL){
  WITH page AS (
   SELECT o.id,o.external_id,o.order_date,COALESCE(o.customer_name_override,c.display_name) customer_name,
    c.phone_normalized customer_phone,o.city,o.total_amount,o.received_amount,o.debt_amount,o.shipping_status,
-   CASE WHEN EXISTS(SELECT 1 FROM returns r WHERE r.order_id=o.id AND COALESCE(r.status,'completed')<>'cancelled')
-    OR EXISTS(SELECT 1 FROM exchanges e WHERE e.order_id=o.id AND COALESCE(e.status,'completed')<>'cancelled') THEN 1 ELSE 0 END changed
+   ${wholesaleHistorySql} changed
   FROM orders o LEFT JOIN customers c ON c.id=o.customer_id
   WHERE o.sales_channel='wholesale' AND o.order_status NOT IN ('deleted','archived') AND o.order_date BETWEEN ? AND ?
   ORDER BY o.order_date DESC,o.id DESC LIMIT ? OFFSET ?
@@ -35,9 +35,11 @@ export async function listWholesaleOrders(db:D1Database,url:URL){
  GROUP BY page.id ORDER BY page.order_date DESC,page.id DESC
  `).bind(from,to,limit+1,offset).all<ListRow>()
  const rows=result.results||[]
- return {ok:true,from,to,offset,limit,hasMore:rows.length>limit,orders:rows.slice(0,limit).map(r=>{
-  const reconciled=r.changed===0&&r.quantity>0&&r.line_revenue===r.total_amount
-  const cost=reconciled&&r.unknown_lines===0?r.cost:null
+ const page=rows.slice(0,limit)
+ const invalid=await invalidWholesaleMarginOrders(db,page.map(r=>r.id))
+ return {ok:true,from,to,offset,limit,hasMore:rows.length>limit,orders:page.map(r=>{
+  const reconciled=!invalid.has(r.id)&&(r.quantity>0||(r.changed===1&&r.total_amount===0))&&r.line_revenue===r.total_amount
+  const cost=reconciled&&r.unknown_lines===0?(r.cost??0):null
   const grossProfit=cost===null?null:r.total_amount-cost
   return {...r,cost,grossProfit,marginPercent:grossProfit===null||r.total_amount===0?null:grossProfit/r.total_amount*100,reconciled}
  })}
@@ -45,13 +47,13 @@ export async function listWholesaleOrders(db:D1Database,url:URL){
 export async function readWholesaleDetails(db:D1Database,id:number){
  if(!Number.isSafeInteger(id)||id<=0)return null
  const row=await db.prepare(`SELECT o.id,
-  CASE WHEN EXISTS(SELECT 1 FROM returns r WHERE r.order_id=o.id AND COALESCE(r.status,'completed')<>'cancelled')
-   OR EXISTS(SELECT 1 FROM exchanges e WHERE e.order_id=o.id AND COALESCE(e.status,'completed')<>'cancelled') THEN 1 ELSE 0 END changed
+  ${wholesaleHistorySql} changed
   FROM orders o WHERE o.id=? AND o.sales_channel='wholesale' AND o.order_status NOT IN ('deleted','archived')`).bind(id).first<{id:number;changed:number}>()
  if(!row)return null
  const detail=await readWholesaleOrderMargin(db,id)
  if(!detail)return null
- return row.changed||!detail.reconciled?{orderId:id,reconciled:false,lines:[],totals:null}:detail
+ const invalid=await invalidWholesaleMarginOrders(db,[id])
+ return invalid.has(id)||!detail.reconciled||(!detail.lines.length&&!row.changed)?{orderId:id,reconciled:false,lines:[],totals:null}:detail
 }
 type SummaryRow={sales_channel:'retail'|'wholesale';order_count:number;sales:number;debt:number;payments:number;refunds:number;delivery:number}
 export async function readSalesChannelSummary(db:D1Database,url:URL){
