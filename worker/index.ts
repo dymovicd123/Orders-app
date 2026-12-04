@@ -724,9 +724,19 @@ export default {
       }
 
       if (url.pathname === '/api/team/employees' && request.method === 'POST') {
-        const denied = requireAdminUser(authUser);
-        if (denied) return denied;
+        const supervisor = authUser?.role === 'manager' && authUser.employeeRole === 'Завсклад' && Number(authUser.managerId) > 0;
+        if (!supervisor) {
+          const denied = requireAdminUser(authUser);
+          if (denied) return denied;
+        }
         const input = await readJson<EmployeeInput>(request);
+        if (supervisor) {
+          if (!input || (input.id !== undefined && input.id !== null && input.id !== 0 && input.id !== '0') ||
+            !['Менеджер','Упаковщик','Таргетолог'].includes(String(input.role || ''))) {
+            return json({ok:false,message:'Можно только создавать сотрудников без повышенных прав.'},{status:403});
+          }
+          return json(await saveTeamEmployee(env.DB, {...input,id:0,isActive:true}), {status:201});
+        }
         return json(await saveTeamEmployee(env.DB, input), { status: 201 });
       }
 
