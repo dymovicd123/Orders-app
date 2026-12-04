@@ -40,3 +40,19 @@ export function calculateWholesaleMargin(lines: readonly WholesaleMarginLine[]) 
   const grossProfit = cost === null ? null : revenue - cost
   return {quantity,revenue,cost,grossProfit,marginPercent:grossProfit === null || revenue === 0 ? null : grossProfit / revenue * 100,unpricedLines}
 }
+
+export async function readWholesaleCatalogUnitCost(db: D1Database, productId: number, variantId: number): Promise<number | null> {
+  if (!Number.isSafeInteger(productId) || productId <= 0 || !Number.isSafeInteger(variantId) || variantId <= 0) return null
+  const result = await db.prepare(`
+    SELECT ep.cost_price
+    FROM catalog_variants cv
+    JOIN catalog_products p ON p.id=cv.product_id AND p.is_active=1
+    JOIN catalog_stock_positions sp ON sp.id=cv.stock_position_id AND sp.product_id=cv.product_id AND sp.is_active=1
+    JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id AND ep.category=cv.category
+    WHERE cv.id=? AND cv.product_id=? AND cv.is_active=1
+    LIMIT 2
+  `).bind(variantId,productId).all<{cost_price:number|null}>()
+  const rows = result.results || []
+  const cost = rows.length === 1 ? rows[0].cost_price : null
+  return typeof cost === 'number' && Number.isSafeInteger(cost) && cost >= 0 && cost <= 1000000000 ? cost : null
+}
