@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
+import {readFileSync} from 'node:fs'
 import {listWholesaleOrders,readWholesaleDetails,readSalesChannelSummary,handleWholesaleRead} from '../worker/domains/wholesale-read.ts'
 const sql=new DatabaseSync(':memory:')
 sql.exec(`CREATE TABLE orders(id INTEGER PRIMARY KEY,external_id TEXT,order_date TEXT,customer_id INTEGER,customer_name_override TEXT,city TEXT,total_amount INTEGER,received_amount INTEGER,debt_amount INTEGER,shipping_status TEXT,sales_channel TEXT,order_status TEXT,wholesale_created_by_user_id INTEGER);
@@ -18,6 +19,7 @@ INSERT INTO order_items VALUES(1,1,'Товар',2,46000,15000),(2,2,'Розни�
 INSERT INTO payments VALUES(1,'2026-12-02',8000),(2,'2026-12-02',50000),(4,'2026-12-02',1000);
 INSERT INTO returns(order_id,return_date,amount,status) VALUES(2,'2026-12-02',500,'completed'),(2,'2026-12-02',900,'cancelled');
 INSERT INTO order_delivery_expense_versions VALUES(1,1,'2026-12-02','2026-12-02','[{"date":"2026-12-02","amount":100}]'),(1,2,'2026-12-02','2026-12-02','[{"date":"2026-12-02","amount":300}]');`)
+sql.exec(readFileSync('migrations/0149_retained_sales_finance.sql','utf8'))
 const db={prepare(query){return{bind(...args){return{async first(){return sql.prepare(query).get(...args)||null},async all(){return{results:sql.prepare(query).all(...args)}}}}}}}
 const url=new URL('https://test.invalid/api/wholesale/orders?from=2026-12-01&to=2026-12-04')
 const list=await listWholesaleOrders(db,url)
@@ -34,6 +36,12 @@ assert.equal(summary.all.refunds,500)
 assert.equal(summary.all.delivery,300)
 assert.equal(summary.all.netCash,57200)
 assert.equal(summary.rows.find(x=>x.sales_channel==='wholesale').netCash,7700)
+sql.prepare('INSERT INTO retained_sales_finance VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('W1',1,'wholesale','2026-12-01',46000,38000,30000,'[]',JSON.stringify([{date:'2026-12-02',method:'НАЛИЧКА',payments:8000,refunds:0,delivery:300}]),'2026-12-02','2026-12-02','2026-12-04')
+assert.deepEqual(await readSalesChannelSummary(db,url),summary,'Live and retained overlap must not double count')
+sql.prepare('INSERT INTO retained_sales_finance VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('W-ARCHIVE',100,'wholesale','2026-12-01',20000,0,12000,'[]',JSON.stringify([{date:'2026-12-02',method:'НАЛИЧКА',payments:20000,refunds:500,delivery:400}]),'2026-12-02','2026-12-02','2026-12-04')
+const archivedSummary=await readSalesChannelSummary(db,url)
+assert.equal(archivedSummary.all.sales,117000)
+assert.equal(archivedSummary.all.netCash,76300)
 sql.exec("INSERT INTO returns(order_id,return_date,amount,status) VALUES(1,'2026-12-03',0,'completed')")
 assert.equal((await readWholesaleDetails(db,1)).reconciled,false)
 assert.equal((await listWholesaleOrders(db,url)).orders.find(x=>x.id===1).grossProfit,null)

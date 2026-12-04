@@ -63,8 +63,14 @@ export async function readSalesChannelSummary(db:D1Database,url:URL){
  const result=await db.prepare(`
  WITH channels(channel) AS (VALUES('retail'),('wholesale')),
  order_totals AS (
-  SELECT sales_channel,COUNT(*) order_count,SUM(total_amount) sales,SUM(debt_amount) debt
-  FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ?1 AND ?2 GROUP BY sales_channel
+  SELECT sales_channel,COUNT(*) order_count,SUM(total_amount) sales,SUM(debt_amount) debt FROM (
+   SELECT sales_channel,total_amount,debt_amount FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ?1 AND ?2
+   UNION ALL SELECT sales_channel,total_amount,debt_amount FROM retained_sales_finance_only WHERE order_date BETWEEN ?1 AND ?2
+  ) GROUP BY sales_channel
+ ), archive_events AS (
+  SELECT a.sales_channel,SUM(COALESCE(json_extract(e.value,'$.payments'),0)) payments,SUM(COALESCE(json_extract(e.value,'$.refunds'),0)) refunds,SUM(COALESCE(json_extract(e.value,'$.delivery'),0)) delivery
+  FROM retained_sales_finance_only a JOIN json_each(a.events_json) e WHERE a.min_event_date<=?2 AND a.max_event_date>=?1
+   AND json_extract(e.value,'$.date') BETWEEN ?1 AND ?2 GROUP BY a.sales_channel
  ), payment_totals AS (
   SELECT o.sales_channel,SUM(p.amount) payments FROM payments p JOIN orders o ON o.id=p.order_id
   WHERE o.order_status<>'deleted' AND p.payment_date BETWEEN ?1 AND ?2 GROUP BY o.sales_channel
@@ -80,9 +86,10 @@ export async function readSalesChannelSummary(db:D1Database,url:URL){
    AND json_extract(p.value,'$.date') BETWEEN ?1 AND ?2 GROUP BY o.sales_channel
  )
  SELECT channel sales_channel,COALESCE(a.order_count,0) order_count,COALESCE(a.sales,0) sales,COALESCE(a.debt,0) debt,
-  COALESCE(b.payments,0) payments,COALESCE(c.refunds,0) refunds,COALESCE(d.delivery,0) delivery
+  COALESCE(b.payments,0)+COALESCE(h.payments,0) payments,COALESCE(c.refunds,0)+COALESCE(h.refunds,0) refunds,COALESCE(d.delivery,0)+COALESCE(h.delivery,0) delivery
  FROM channels LEFT JOIN order_totals a ON a.sales_channel=channel LEFT JOIN payment_totals b ON b.sales_channel=channel
  LEFT JOIN refund_totals c ON c.sales_channel=channel LEFT JOIN delivery_totals d ON d.sales_channel=channel
+ LEFT JOIN archive_events h ON h.sales_channel=channel
  `).bind(from,to).all<SummaryRow>()
  const rows=(result.results||[]).map(r=>({...r,netCash:r.payments-r.refunds-r.delivery}))
  const all=rows.reduce((a,r)=>({order_count:a.order_count+r.order_count,sales:a.sales+r.sales,debt:a.debt+r.debt,payments:a.payments+r.payments,refunds:a.refunds+r.refunds,delivery:a.delivery+r.delivery,netCash:a.netCash+r.netCash}),{order_count:0,sales:0,debt:0,payments:0,refunds:0,delivery:0,netCash:0})

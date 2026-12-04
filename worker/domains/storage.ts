@@ -6,6 +6,7 @@ import { chunksOf, sqlQuestionMarks } from '../core/sql.ts'
 import { cleanText, normalizeImportConfirmText, toInt } from '../core/text.ts'
 import type { Env } from '../core/types.ts'
 import { writeActivityLog } from './activity.ts'
+import {prepareRetainedFinanceBeforeCleanup,prepareRetainedFinanceStatements,retainedFinanceSchemaAvailable} from './retained-sales-finance.ts'
 import { randomToken, sha256Base64Url, verifySimpleAdminPassword } from './auth.ts'
 
 export const D1_FREE_DATABASE_LIMIT_BYTES = 500_000_000;
@@ -583,6 +584,7 @@ export async function prepareDatabaseStorageCleanupPendingBatch(db: D1Database, 
   })).filter((row) => row.id > 0);
   if (!orderRows.length) return null;
   const orderIds = orderRows.map((row) => row.id);
+  await prepareRetainedFinanceBeforeCleanup(db,orderIds);
   const relatedRows = await db.prepare(
     `WITH target_orders(id) AS (VALUES ${orderIds.map(() => '(?)').join(', ')})
      SELECT 'return' AS kind, id FROM returns WHERE order_id IN (SELECT id FROM target_orders)
@@ -806,6 +808,19 @@ export async function retainOrderSummariesForStorageCleanup(db: D1Database, orde
 export async function processDatabaseStorageCorePhase(db: D1Database, pending: DatabaseStorageCleanupPendingBatch) {
   const orderIds = pending.orderRows.map((row) => row.id);
   await retainOrderSummariesForStorageCleanup(db, orderIds);
+  if(await retainedFinanceSchemaAvailable(db)){
+    const statements=await prepareRetainedFinanceStatements(db,orderIds,false);
+    const addDeletes=(table:string,column:string,ids:number[])=>{
+      for(const chunk of chunksOf(ids,70))statements.push(db.prepare(`DELETE FROM ${table} WHERE ${column} IN (${sqlQuestionMarks(chunk.length)})`).bind(...chunk));
+    };
+    addDeletes('exchange_items','exchange_id',pending.exchangeIds);
+    addDeletes('return_items','return_id',pending.returnIds);
+    for(const table of ['exchanges','returns','workshop_tasks','payments','order_items'])addDeletes(table,'order_id',orderIds);
+    addDeletes('orders','id',orderIds);
+    if(statements.length)await db.batch(statements);
+    await recalculateCustomersAfterStorageCleanup(db,pending.customerIds);
+    return orderIds.length;
+  }
   if (pending.exchangeIds.length) await deleteByNumericIds(db, 'exchange_items', 'exchange_id', pending.exchangeIds);
   if (pending.returnIds.length) await deleteByNumericIds(db, 'return_items', 'return_id', pending.returnIds);
   await deleteByNumericIds(db, 'exchanges', 'order_id', orderIds);

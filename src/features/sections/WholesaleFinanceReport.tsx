@@ -38,8 +38,8 @@ export function WholesaleFinanceReport({apiFetch,from,to,revision=0}:{apiFetch:(
  },[apiFetch,from,to,revision])
  const tables=report?tablesFor(report,channel):[]
  const period=report?report.from+' — '+report.to:''
- const note='Продажи и долг — по дате заказа; оплаты, возвраты и доставка — по дате операции. Только сохранённые детальные записи.'
- const retained=report?.retainedOrderCount?('Краткая архивная история: '+report.retainedOrderCount+' заказов не включено.'): ''
+ const note='Продажи и долг — по дате заказа; оплаты, возвраты и доставка — по дате операции. Включена сохранённая финансовая история.'
+ const retained=report?.retainedOrderCount?('Архивы без финансовой детализации: '+report.retainedOrderCount+' заказов не включено.'): ''
  const title='Отчёт: '+(channel==='all'?'все продажи':name(channel))
  const filename='sales-'+channel+'-'+from+'-'+to
  async function exportWord(){

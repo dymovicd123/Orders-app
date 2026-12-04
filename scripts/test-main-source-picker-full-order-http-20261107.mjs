@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto'
 import worker from '../worker/index.ts'
 import {createOrder,getOrder} from '../worker/domains/orders-write.ts'
 import {readWholesaleOrderMargin} from '../worker/domains/wholesale-margin.ts'
+import {prepareRetainedFinanceBeforeCleanup} from '../worker/domains/retained-sales-finance.ts'
 import {planOrderManagerSchemaReconciliation} from './order-manager-schema-reconciliation-20261030.mjs'
 
 const sql=new DatabaseSync(':memory:')
@@ -496,6 +497,15 @@ try{
  assert.equal((await enabledCall(98501,'PUT','/api/wholesale/orders/'+editOrderId+'/items/'+retailItem.id+'/cost',{...correction,requestId:'qa-wholesale-cost-retail-denied',expectedQuantity:retailItem.quantity,expectedLineTotal:retailItem.line_total})).status,404)
  assert.equal(sql.prepare('SELECT wholesale_unit_cost_snapshot FROM order_items WHERE id=?').get(retailItem.id).wholesale_unit_cost_snapshot,null)
  assert.equal(sql.prepare('SELECT cost_price FROM catalog_execution_prices WHERE stock_position_id=? AND category=\'adult\'').get(executionId).cost_price,null)
+ await prepareRetainedFinanceBeforeCleanup(db,[made.orderId,missing.orderId])
+ const retained=sql.prepare('SELECT cost,events_json FROM retained_sales_finance WHERE original_order_id=?').get(made.orderId)
+ assert.equal(retained.cost,15000)
+ assert.equal(JSON.parse(retained.events_json).reduce((n,e)=>n+e.payments,0),8000)
+ assert.equal(JSON.parse(retained.events_json).reduce((n,e)=>n+e.delivery,0),500)
+ const beforeArchiveReport=await enabledCall(98501,'GET','/api/wholesale/report?from=2026-11-07&to=2026-11-07')
+ assert.equal(beforeArchiveReport.body.margin.cost,43000)
+ assert.equal(beforeArchiveReport.body.margin.verifiedCount,2)
+ console.log('WHOLESALE_ARCHIVE_SNAPSHOT_PASS')
  console.log('WHOLESALE_COST_CORRECTION_PASS')
  console.log('WHOLESALE_FINANCE_REPORT_PASS')
  console.log('WHOLESALE_EDIT_COST_PASS')

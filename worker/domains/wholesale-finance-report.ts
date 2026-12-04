@@ -24,6 +24,10 @@ export async function readWholesaleReportExtras(db:D1Database,from:string,to:str
    verifiedCount++;verifiedRevenue+=r.total_amount;verifiedCost+=r.cost
   }
  }
+ const archived=await db.prepare(`SELECT COUNT(*) n,COUNT(cost) verified,COALESCE(SUM(CASE WHEN cost IS NOT NULL THEN total_amount ELSE 0 END),0) revenue,COALESCE(SUM(cost),0) cost
+  FROM retained_sales_finance_only WHERE sales_channel='wholesale' AND order_date BETWEEN ? AND ?`).bind(from,to).first<{n:number;verified:number;revenue:number;cost:number}>()
+ verifiedCount+=Number(archived?.verified||0);unverifiedCount+=Number(archived?.n||0)-Number(archived?.verified||0)
+ verifiedRevenue+=Number(archived?.revenue||0);verifiedCost+=Number(archived?.cost||0)
  const complete=!tooMany&&unverifiedCount===0
  const grossProfit=complete?verifiedRevenue-verifiedCost:null
  const margin={complete,tooMany,verifiedCount,unverifiedCount,cost:complete?verifiedCost:null,grossProfit,
@@ -59,6 +63,10 @@ export async function readWholesaleReportExtras(db:D1Database,from:string,to:str
    WHERE o.order_status<>'deleted' AND v.min_date<=?2 AND v.max_date>=?1
     AND NOT EXISTS(SELECT 1 FROM order_delivery_expense_versions n WHERE n.order_id=v.order_id AND n.revision>v.revision)
     AND json_extract(p.value,'$.date') BETWEEN ?1 AND ?2 GROUP BY 1,2
+  UNION ALL
+  SELECT a.sales_channel,json_extract(e.value,'$.method'),SUM(COALESCE(json_extract(e.value,'$.payments'),0)),SUM(COALESCE(json_extract(e.value,'$.refunds'),0)),SUM(COALESCE(json_extract(e.value,'$.delivery'),0))
+   FROM retained_sales_finance_only a JOIN json_each(a.events_json) e WHERE a.min_event_date<=?2 AND a.max_event_date>=?1
+    AND json_extract(e.value,'$.date') BETWEEN ?1 AND ?2 GROUP BY 1,2
  )
  SELECT sales_channel,COALESCE(method,'') method,SUM(payments) payments,SUM(refunds) refunds,SUM(delivery) delivery FROM events GROUP BY 1,2
  `).bind(from,to).all<MethodRow>()
@@ -71,6 +79,7 @@ export async function readWholesaleReportExtras(db:D1Database,from:string,to:str
  const methodRows=[...map.values()].sort((a,b)=>a.sales_channel.localeCompare(b.sales_channel)||b.payments-a.payments)
   .map(row=>({...row,netCash:row.payments-row.refunds-row.delivery}))
  const retained=await db.prepare(`SELECT COUNT(*) n FROM retained_order_summaries s WHERE s.order_date BETWEEN ? AND ?
-   AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)`).bind(from,to).first<{n:number}>()
- return {margin,methodRows,retainedOrderCount:Number(retained?.n||0),scope:'live_detail' as const}
+   AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)
+   AND NOT EXISTS(SELECT 1 FROM retained_sales_finance a WHERE a.order_ref=s.external_id)`).bind(from,to).first<{n:number}>()
+ return {margin,methodRows,retainedOrderCount:Number(retained?.n||0),scope:'live_and_retained_finance' as const}
 }
