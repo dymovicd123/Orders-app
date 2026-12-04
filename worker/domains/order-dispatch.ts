@@ -1,3 +1,4 @@
+import {v2MoneyEvidenceSql} from './return-v2-money-parts.ts'
 import { readTableColumnSet } from '../core/sql.ts'
 import { cleanText, normalizeSourceType, toInt } from '../core/text.ts'
 import { getOrder } from './orders-write.ts'
@@ -286,10 +287,7 @@ export async function dispatchSelectedCompleteOrderLines(
            AND uc.reservations_restore_confirmed=1
            AND (up.cash_refund=0 OR
              (uc.refund_recovered_at IS NOT NULL AND uc.recovery_method IS NOT NULL
-              AND EXISTS(SELECT 1 FROM financial_events fe
-               WHERE fe.order_id=o.id AND fe.event_key='return-v2:unified:cancelled:'||up.id
-                 AND fe.event_type='refund_reversal' AND fe.amount_delta=up.cash_refund
-                 AND fe.payment_method=uc.recovery_method)))
+              AND ${v2MoneyEvidenceSql("'return-v2:unified:cancelled:'||up.id",'o.id','up.return_id','up.cash_refund','uc.recovery_method',true)}))
            AND (SELECT COUNT(*) FROM return_v2_unified_postings h WHERE h.order_id=o.id)=1
            AND (SELECT COUNT(*) FROM return_v2_postings h WHERE h.order_id=o.id)=0
            AND (SELECT COUNT(*) FROM returns h WHERE h.order_id=o.id)=1

@@ -1,3 +1,4 @@
+import {ReturnV2SplitPayment,validSplit,splitMoneyParts,type SplitMoneyDraft} from './ReturnV2SplitPayment'
 import {useEffect,useRef,useState} from 'react'
 
 type Cancellation={
@@ -21,6 +22,7 @@ export function OrderReturnV2Cancellation({
  const [reserved,setReserved]=useState(false)
  const [cash,setCash]=useState(false)
  const [method,setMethod]=useState('')
+ const [split,setSplit]=useState<SplitMoneyDraft>(null)
  const [busy,setBusy]=useState(false)
  const [uncertain,setUncertain]=useState(false)
  const [error,setError]=useState('')
@@ -32,7 +34,7 @@ export function OrderReturnV2Cancellation({
    if(previous.current===key)return
    previous.current=key;requestId.current=''
    setOpen(false);setReason('');setShipped(false);setReserved(false)
-   setCash(false);setMethod('');setBusy(false);setUncertain(false)
+   setCash(false);setMethod('');setSplit(null);setBusy(false);setUncertain(false)
    setError('');setFinished(false)
  },[key])
  const locked=busy||uncertain||finished
@@ -54,6 +56,7 @@ export function OrderReturnV2Cancellation({
    if(cancellation.refundAmount>0&&(!cash||!method.trim())){
      setError('До отмены деньги должны фактически вернуться магазину. Укажите способ поступления.');return
    }
+   if(cancellation.refundAmount>0&&!validSplit(cancellation.refundAmount,method,split)){setError('Укажите другой второй способ и сумму меньше общей суммы.');return}
    if(!requestId.current)requestId.current=`v2-cancel:${crypto.randomUUID()}`
    setBusy(true);setError('')
    let knownResponse=false
@@ -66,7 +69,8 @@ export function OrderReturnV2Cancellation({
          shippedGoodsUnreceivedConfirmed:cancellation.hasSent&&shipped,
          reservationsRestoreConfirmed:cancellation.hasUnsent&&reserved,
          refundRecoveredConfirmed:cancellation.refundAmount>0&&cash,
-         recoveryMethod:cancellation.refundAmount>0?method:''
+         recoveryMethod:cancellation.refundAmount>0?method:'',
+         recoveryParts:splitMoneyParts(cancellation.refundAmount,method,split)
        })
      })
      const payload=await response.json()
@@ -115,10 +119,11 @@ export function OrderReturnV2Cancellation({
             Подтверждаю фактическое поступление {formatMoney(cancellation.refundAmount)} ₸ от клиента обратно магазину.
           </label>
           <label><span>Способ поступления денег</span>
-            <SmartPickerInput value={method} options={paymentMethods||[]}
+            <SmartPickerInput value={method} strictOptions options={paymentMethods||[]}
               disabled={locked} placeholder="Выберите фактический способ"
               onChange={(value:string)=>edit(()=>setMethod(value))}/>
           </label>
+          <ReturnV2SplitPayment total={cancellation.refundAmount} split={split} onChange={value=>edit(()=>setSplit(value))} disabled={locked} formatMoney={formatMoney} SmartPickerInput={SmartPickerInput} paymentMethods={paymentMethods||[]}/>
         </>:null}
         {error?<div className="history-note is-danger" role="alert">{error}</div>:null}
         {uncertain?<p className="field-hint">Ответ сервера не получен. Не создавайте новую отмену. Обновите историю и проверьте результат прежде чем повторять действие.</p>:null}

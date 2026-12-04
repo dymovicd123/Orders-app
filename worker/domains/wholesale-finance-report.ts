@@ -45,6 +45,10 @@ export async function readWholesaleReportExtras(db:D1Database,from:string,to:str
   SELECT r.id,fe.payment_method,-fe.amount_delta FROM selected_returns r JOIN exchanges e ON e.refund_return_id=r.id
    JOIN financial_events fe ON fe.source_type='exchange' AND fe.source_id=e.id AND fe.event_type='exchange_refund' AND fe.event_key LIKE '1901:%:exchange-set-refund%'
    WHERE instr(r.payment_method,' + ')>0
+ UNION ALL
+ SELECT r.id,fe.payment_method,-fe.amount_delta FROM selected_returns r
+ JOIN financial_events fe ON fe.source_type='return' AND fe.source_id=r.id AND fe.event_type='order_refund' AND fe.reason='return_v2_unified'
+ WHERE instr(r.payment_method,' + ')>0
  ), verified_split AS (
   SELECT p.return_id FROM split_parts p JOIN selected_returns r ON r.id=p.return_id GROUP BY p.return_id
    HAVING COUNT(*)>1 AND SUM(p.amount)=MAX(r.amount) AND MIN(p.amount)>0 AND MIN(LENGTH(TRIM(COALESCE(p.payment_method,''))))>0

@@ -1,3 +1,4 @@
+import {v2MoneyEvidenceSql} from './return-v2-money-parts.ts'
 // Return V2 financial ledger for a future versioned rollout.
 // NOT imported into existing Worker routes or active money.ts functions.
 // Legacy orders retain their unmodified current accounting until explicitly migrated.
@@ -79,13 +80,7 @@ export async function readVersionedReturnMoney(db:D1Database,orderId:number):Pro
     (0) AS invalid_unified,
     (SELECT COUNT(*) FROM return_v2_unified_postings up
        JOIN returns ret ON ret.id=up.return_id
-       WHERE up.order_id=o.id AND ret.amount>0 AND NOT EXISTS(
-         SELECT 1 FROM financial_events fe
-         WHERE fe.event_key='return-v2:unified:'||up.request_id
-          AND fe.order_id=o.id AND fe.source_id=ret.id
-          AND fe.event_type='order_refund' AND fe.amount_delta=-ret.amount
-          AND fe.payment_method=up.refund_method
-       )) AS missing_unified_events,
+       WHERE up.order_id=o.id AND ret.amount>0 AND NOT ${v2MoneyEvidenceSql("'return-v2:unified:'||up.request_id",'o.id','ret.id','ret.amount','up.refund_method')}) AS missing_unified_events,
     (SELECT COALESCE(SUM(oi.line_total),0) FROM order_items oi
      WHERE oi.order_id=o.id AND oi.quantity>0) AS line_total
    FROM orders o WHERE o.id=? LIMIT 1`
