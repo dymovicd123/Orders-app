@@ -1,0 +1,28 @@
+name: Branch2 Return V2 payment rows browser acceptance
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'src/features/sections/ReturnV2SplitPayment.tsx'
+      - 'src/features/sections/OrderReturnV2Flow.tsx'
+      - 'src/features/sections/OrderReturnV2Cancellation.tsx'
+      - 'scripts/test-return-v2-payment-rows-browser-20261204.mjs'
+      - '.github/workflows/ci-branch2-return-payment-rows-20261204.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-return-v2-payment-rows-browser-20261204.mjs
+      - run: node scripts/test-return-v2-unified-finance-20261114.mjs
+      - run: node scripts/test-branch2-return-v2-permanent-ux-20261117.mjs
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=moderate
