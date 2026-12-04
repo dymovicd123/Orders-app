@@ -1135,7 +1135,7 @@ export type ReferenceKind = 'cities' | 'deliveryTypes' | 'paymentMethods' | 'col
 
 
 
-export type OrderPanel = 'create' | 'zammler' | 'list' | 'edit' | 'debt' | 'returns' | 'exchange' | 'activity'
+export type OrderPanel = 'wholesale-create' | 'create' | 'zammler' | 'list' | 'edit' | 'debt' | 'returns' | 'exchange' | 'activity'
 
 
 export type FinanceReportType = 'payments' | 'managers' | 'products' | 'cities' | 'returns' | 'debts' | 'leads' | 'callCentre'
@@ -1716,6 +1716,7 @@ export type WorkspaceModule = {
 export type DeliveryExpense = { date:string; method:string; amount:number }
 
 export type EditorDraft = {
+  salesChannel?: 'retail' | 'wholesale'
   deliveryExpenses?: DeliveryExpense[]
   orderDate: string
   managerId: number

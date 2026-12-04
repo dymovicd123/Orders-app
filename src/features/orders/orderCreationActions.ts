@@ -207,6 +207,7 @@ export function createOrderCreationActions({
 
   function createOrderDraftWithDefaultManager() {
     const draft = createEmptyOrderDraft()
+    if (orderPanel === 'wholesale-create') return { ...draft, salesChannel: 'wholesale' as const }
     if (authUser?.role === 'manager' && Number(authUser.managerId || 0) > 0) {
       return {
         ...draft,
@@ -228,6 +229,9 @@ export function createOrderCreationActions({
     setMessage(null)
 
     try {
+      if (orderPanel === 'wholesale-create' || createDraft.salesChannel === 'wholesale') {
+        throw new Error('Создание оптовых заказов пока недоступно.')
+      }
       if (!Number(createDraft.managerId || 0)) {
         throw new Error('Выберите менеджера перед сохранением заказа.')
       }

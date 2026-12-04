@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+const read=path=>readFileSync(path,'utf8')
+const app=read('src/App.tsx')
+const form=read('src/features/sections/CreateOrderSection.tsx')
+const actions=read('src/features/orders/orderCreationActions.ts')
+assert.match(app,/VITE_WHOLESALE_PREVIEW === 'true'/)
+assert.match(app,/wholesalePreview \? \[\.\.\.orderPanelOptions, wholesaleCreatePanelOption\]/)
+assert.match(app,/key=\{orderPanel\} ctx=\{\{ wholesaleMode:/)
+assert.match(app,/draft\.salesChannel === 'wholesale' \|\| draft\.managerId/)
+assert.match(form,/\{!wholesaleMode && <label>\s*<span>Менеджер/)
+assert.match(form,/onClick=\{wholesaleMode \? undefined : createOrderFromDraft\}/)
+assert.match(form,/disabled=\{wholesaleMode \|\| orderBusy/)
+assert.match(actions,/orderPanel === 'wholesale-create'\) return \{ \.\.\.draft, salesChannel: 'wholesale' as const \}/)
+const guard=actions.indexOf("orderPanel === 'wholesale-create' || createDraft.salesChannel === 'wholesale'")
+assert(guard>=0 && guard<actions.indexOf("apiFetch('/api/orders'"))
+console.log('WHOLESALE_CREATE_PREVIEW_GUARDS_PASS')
