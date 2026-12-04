@@ -340,9 +340,9 @@ export function OrderReturnV2Flow({
        </div>
      })}
    </div>
+      {(eligible||preview?.cancellation?.refundAmount)&&!availableMethods.length&&<div role="status" className="field-hint">{methodsState==='error'?<>Не удалось загрузить способы оплаты. <button type="button" className="secondary compact" onClick={()=>setMethodsRetry(v=>v+1)}>Повторить загрузку</button></>:'Загрузка способов оплаты…'}</div>}
    {eligible?<div className="mini-item order-payment-card">
       <div className="mini-item-head"><strong><span className="return-v2-step-number">2</span> Сколько денег возвращаем</strong></div>
-      {!availableMethods.length&&<div role="status" className="field-hint">{methodsState==='error'?<>Не удалось загрузить способы оплаты. <button type="button" className="secondary compact" onClick={()=>setMethodsRetry(v=>v+1)}>Повторить загрузку</button></>:'Загрузка способов оплаты…'}</div>}
       <ReturnV2PaymentRow method={refundMethod} amount={primaryAmount} onMethod={value=>{if(busy||committed||unknownResult)return;setRefundMethod(value);requestRef.current=''}} onAmount={value=>{if(busy||committed||unknownResult)return;setManualRefund(true);setPrimaryAmount(value);requestRef.current=''}} max={maxRefund} disabled={busy||Boolean(committed)||unknownResult} index={1} SmartPickerInput={SmartPickerInput} paymentMethods={availableMethods}/>
       <ReturnV2SplitPayment max={maxRefund} split={split} onChange={value=>{if(busy||committed||unknownResult)return;setManualRefund(true);if(value===null)setPrimaryAmount(refundAmount);setSplit(value);requestRef.current=''}} disabled={busy||Boolean(committed)||unknownResult} SmartPickerInput={SmartPickerInput} paymentMethods={availableMethods}/>
       <div className="return-smart-summary" role="status" style={{margin:'12px 0'}}>

@@ -8,7 +8,7 @@ export function splitMoneyParts(total:number,primary:string,split:SplitMoneyDraf
  return total>0&&split?[{method:primary,amount:total-split.amount},{method:split.method,amount:split.amount}]:undefined
 }
 type RowProps={method:string;amount:number;onMethod:(v:string)=>void;onAmount:(v:number)=>void;max:number;disabled:boolean;amountDisabled?:boolean;index:number;SmartPickerInput:any;paymentMethods:any[]}
-export function ReturnV2PaymentRow({method,amount,onMethod,onAmount,max,disabled,amountDisabled,index,SmartPickerInput,paymentMethods}:RowProps){
+export function ReturnV2PaymentRow({method,amount,onMethod,onAmount,max,disabled,amountDisabled,index,paymentMethods}:RowProps){
  return <div className="subgrid order-payment-grid" data-return-payment-row={index}>
   <label><span>Способ оплаты {index}</span><select value={method} disabled={disabled||!paymentMethods.length} onChange={e=>onMethod(e.target.value)}><option value="">Выберите способ</option>{paymentMethods.map(value=><option key={value} value={value}>{value}</option>)}</select></label>
   <label><span>Сумма {index}, ₸</span><FriendlyNumberInput type="number" inputMode="numeric" min={0} max={max} step={1} value={amount} disabled={disabled||amountDisabled} onChange={e=>onAmount(Math.max(0,Math.trunc(Number(e.target.value)||0)))}/></label>
