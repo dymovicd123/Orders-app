@@ -1135,7 +1135,7 @@ export type ReferenceKind = 'cities' | 'deliveryTypes' | 'paymentMethods' | 'col
 
 
 
-export type OrderPanel = 'wholesale-create' | 'create' | 'zammler' | 'list' | 'edit' | 'debt' | 'returns' | 'exchange' | 'activity'
+export type OrderPanel = 'wholesale-list' | 'wholesale-create' | 'create' | 'zammler' | 'list' | 'edit' | 'debt' | 'returns' | 'exchange' | 'activity'
 
 
 export type FinanceReportType = 'payments' | 'managers' | 'products' | 'cities' | 'returns' | 'debts' | 'leads' | 'callCentre'

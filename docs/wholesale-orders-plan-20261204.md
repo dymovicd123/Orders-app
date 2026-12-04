@@ -30,3 +30,5 @@ Reuses the existing create form, exact SKU selection, workshop input, item prici
 
 ## Stage 3b / 4a — read API and retail metric isolation
 Paginated wholesale-only read, details and admin channel summary. Return/exchange or unreconciled rows suppress margin until lifecycle integration. Summary uses current order rows, order-date sales/debt and event-date cash/refunds/latest delivery revision. Not a replacement for canonical reports or retained history. Plans, KPI, target live purchases and dashboard plan pace exclude wholesale; global cash remains global. Archive retention, ordinary list exclusion, full report integration, write lifecycle and workshop are still release gates.
+
+The preview tab now opens a paginated list, with a create button and return-to-list navigation, per-line margin detail and an admin-only preliminary channel summary. No release flag enabled.

@@ -14,6 +14,7 @@ export const InventorySection = namedLazy(() => import('../features/sections/Inv
 export const WorkshopSection = namedLazy(() => import('../features/sections/WorkshopSection'), 'WorkshopSection')
 export const OrdersHeaderSection = namedLazy(() => import('../features/sections/OrdersHeaderSection'), 'OrdersHeaderSection')
 export const OrderFiltersSection = namedLazy(() => import('../features/sections/OrderFiltersSection'), 'OrderFiltersSection')
+export const WholesaleOrdersSection = namedLazy(() => import('../features/sections/WholesaleOrdersSection'), 'WholesaleOrdersSection')
 export const CreateOrderSection = namedLazy(() => import('../features/sections/CreateOrderSection'), 'CreateOrderSection')
 export const OrderEditorSection = namedLazy(() => import('../features/sections/OrderEditorSection'), 'OrderEditorSection')
 export const OrdersTableSection = namedLazy(() => import('../features/sections/OrdersTableSection'), 'OrdersTableSection')

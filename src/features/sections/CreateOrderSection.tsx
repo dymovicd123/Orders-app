@@ -427,7 +427,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   <button className="secondary" type="button" onClick={()=>{setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);resetCreateOrderDraft()}}>
                     Очистить форму
                   </button>
-                  <button className="secondary back-action" type="button" onClick={() => setOrderPanel('list')} disabled={orderBusy}>
+                  <button className="secondary back-action" type="button" onClick={() => setOrderPanel(wholesaleMode ? 'wholesale-list' : 'list')} disabled={orderBusy}>
                     Назад к таблице
                   </button>
                 </div>
