@@ -1,3 +1,4 @@
+import {v2MoneyParts,moneyMethodsSummary,v2CashPart} from './return-v2-money-parts.ts'
 import { assertActivePaymentMethod } from './payment-method-validation.ts'
 // Isolated Stage 2 prototype: mixed physical Return + cancellation of unshipped reservations.
 // NO Worker route, UI, or old Return/Exchange/financial consumer imports this module.
@@ -13,7 +14,7 @@ export type ReturnV2ReceiptIntent='pending'|'warehouse'|'boutique'|'no_stock'
 type Selection={orderItemId:number;quantity:number;receiptIntent?:ReturnV2ReceiptIntent}
 type Input={
   requestId:string;orderId:number;expectedOrderVersion:string;
-  items:Selection[];refundAmount:number;refundMethod?:string;historicalBaselineOnly?:boolean;historicalAggregateOnly?:boolean
+  items:Selection[];refundAmount:number;refundMethod?:string;refundParts?:unknown;historicalBaselineOnly?:boolean;historicalAggregateOnly?:boolean
 }
 type Posted={id:number;request_id:string;intent_fingerprint:string;order_id:number;
   return_id:number;final_total:number;cash_refund:number;full_termination:number}
@@ -63,12 +64,14 @@ function normalizedInput(input:Input){
   if(new Set(items.map(x=>x.orderItemId)).size!==items.length)
     reject('Повторная позиция в списке.')
   const refund=safeInt(input.refundAmount)
-  const method=String(input.refundMethod||'').trim().toLocaleUpperCase('ru-RU')
-  if((refund>0&&!method)||(refund===0&&method)||method.length>100)
-    reject('Способ выплаты должен соответствовать фактической сумме.')
+  const rawMethod=String(input.refundMethod||'').trim().toLocaleUpperCase('ru-RU')
+  if(refund===0&&rawMethod)reject('Способ выплаты должен соответствовать фактической сумме.')
+  let parts:ReturnType<typeof v2MoneyParts>
+  try{parts=v2MoneyParts(input.refundParts,refund,rawMethod)}catch(error){reject(error instanceof Error?error.message:'Некорректная выплата.')}
+  const method=moneyMethodsSummary(parts)
   if(historicalOnly&&(refund!==0||method))reject('Историческая сверка не допускает новой выплаты.')
-  const fingerprint=JSON.stringify({orderId,version,items,refund,method,...(historicalOnly?{historicalBaselineOnly:true}:{}),...(aggregateOnly?{historicalAggregateOnly:true,originalPricingMode:'legacy_manual_total'}:{})})
-  return {requestId,orderId,version,items,refund,method,fingerprint,historicalOnly,aggregateOnly}
+  const fingerprint=JSON.stringify({orderId,version,items,refund,method,...(parts.length>1?{parts}:{}),...(historicalOnly?{historicalBaselineOnly:true}:{}),...(aggregateOnly?{historicalAggregateOnly:true,originalPricingMode:'legacy_manual_total'}:{})})
+  return {requestId,orderId,version,items,refund,method,parts,fingerprint,historicalOnly,aggregateOnly}
 }
 
 export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
@@ -84,7 +87,7 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
   }
   const already=await getPosted(db,wanted.requestId)
   if(already)return replay(already)
-  if (wanted.refund > 0) await assertActivePaymentMethod(db, wanted.method, 'Способ возврата денег')
+  for(const part of wanted.parts) await assertActivePaymentMethod(db, part.method, 'Способ возврата денег')
   const preview=await previewUnifiedReturnV2LineEvidence(db,wanted.orderId)
   if(preview.orderVersion!==wanted.version)reject('Заказ изменился после открытия формы.')
   // A former partial Return may leave ONE ambiguous historical line. It may
@@ -631,18 +634,25 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
     priorRefund+wanted.refund,stamp,
     wanted.orderId,initialTotal,wanted.version,finalTotal,received))
   statements.push(changed(db,'order_money'))
-  if(wanted.refund>0){
+  for(const [index,part] of wanted.parts.entries()){
     statements.push(db.prepare(
       `INSERT INTO financial_events(event_key,order_id,external_order_id,event_date,event_at,
          event_type,related_type,amount_delta,payment_method,source_type,source_id,
          source_ref,reason,comment,is_backfill,created_at)
-        SELECT 'return-v2:unified:'||up.request_id,up.order_id,o.external_id,?,?,
+        SELECT 'return-v2:unified:'||up.request_id||?,up.order_id,o.external_id,?,?,
          'order_refund',NULL,-?,?,'return',up.return_id,'returns:'||up.return_id,
          'return_v2_unified',NULL,0,?
         FROM return_v2_unified_postings up JOIN orders o ON o.id=up.order_id
         WHERE up.request_id=?`
-    ).bind(date,stamp,wanted.refund,wanted.method,stamp,wanted.requestId))
+    ).bind(index?':2':'',date,stamp,part.amount,part.method,stamp,wanted.requestId))
     statements.push(changed(db,'refund_event'))
+  }
+  if(wanted.parts.length>1){
+    // The legacy header trigger has just recorded the combined amount. Correct
+    // its newly-created row inside the same transaction, before it is visible.
+    const cash=v2CashPart(wanted.parts)
+    if(cash>0)statements.push(db.prepare(`UPDATE cash_register_entries SET amount=?,payment_method='НАЛИЧКА'
+      WHERE source_key='return:'||(SELECT return_id FROM return_v2_unified_postings WHERE request_id=?)`).bind(cash,wanted.requestId))
   }
   try { await db.batch(statements) }
   catch(error){
