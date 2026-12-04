@@ -21,3 +21,6 @@ Before enabling wholesale creation:
 7. Deploy Branch2 only after full feature acceptance. No production release without owner approval.
 
 Stage 1 does not expose any wholesale API or UI, apply a live migration, or change existing data.
+
+## Stage 2 — internal create core
+The existing critical-order creation plan now accepts wholesale only through a server-controlled opt-in parameter (no public HTTP route sets it). The order insert records channel and authenticated creator; item inserts persist catalog cost in the same statement and reuse the frozen plan on retry. Explicit itemized prices required; no attributed manager. Unresolved execution leaves cost null. A private margin read model is scoped to wholesale order identity and signals line-total divergence. Existing retail inserts do not reference the new columns. No live deployment or migration. UI, lifecycle and report integration remain release blockers.

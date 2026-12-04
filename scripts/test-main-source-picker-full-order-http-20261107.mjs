@@ -5,6 +5,8 @@ import fs from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {createHash} from 'node:crypto'
 import worker from '../worker/index.ts'
+import {createOrder} from '../worker/domains/orders-write.ts'
+import {readWholesaleOrderMargin} from '../worker/domains/wholesale-margin.ts'
 import {planOrderManagerSchemaReconciliation} from './order-manager-schema-reconciliation-20261030.mjs'
 
 const sql=new DatabaseSync(':memory:')
@@ -395,5 +397,48 @@ try{
  assert.equal(sql.prepare('SELECT is_active FROM managers WHERE id=?').get(newId).is_active,1)
  assert.equal((await callEmployee(98501,'POST',employeePath,{...employee,id:newId,name:'QA Changed'})).status,201)
  console.log('SUPERVISOR_EMPLOYEE_CREATE_ONLY_HTTP_PASS')
+ }
+ {
+ const actor={id:98992,role:'manager',employeeRole:'Менеджер',managerId:98992,managerName:'QA staff 98992',login:'qa-staff-98992',email:'qa-staff-98992@invalid',displayName:'QA staff',mustChangePassword:false}
+ const at='2026-12-04T00:00:00Z'
+ sql.prepare("INSERT INTO catalog_execution_prices(stock_position_id,category,cost_price,sale_price,created_at,updated_at) VALUES(?,'adult',15000,99000,?,?) ON CONFLICT(stock_position_id,category) DO UPDATE SET cost_price=15000,sale_price=99000").run(executionId,at,at)
+ const payload={...make(98511,'СТАНДАРТ','qa-wholesale-create-stage2'),salesChannel:'wholesale',managerId:undefined,managerName:undefined,
+  items:[{...make(98511,'СТАНДАРТ','unused').items[0],quantity:2,unitPrice:23000,catalogPriceSnapshot:1,wholesaleUnitCostSnapshot:1}],
+  payments:[{paymentDate:'2026-11-07',method:'НАЛИЧКА',amount:8000,paymentKind:'primary'}],
+  deliveryExpenses:[{date:'2026-11-07',method:'НАЛИЧКА',amount:500}]}
+ const before=sql.prepare("SELECT COUNT(*) n FROM orders WHERE sales_channel='wholesale'").get().n
+ await assert.rejects(createOrder(db,{...payload,managerId:98992},actor,{allowWholesale:true}),/не привязывается/)
+ await assert.rejects(createOrder(db,payload,{...actor,employeeRole:'Таргетолог'},{allowWholesale:true}),/Нет доступа/)
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM orders WHERE sales_channel='wholesale'").get().n,before)
+ const made=await createOrder(db,payload,actor,{allowWholesale:true})
+ assert.equal(made.salesChannel,'wholesale')
+ assert.equal(made.totalAmount,46000)
+ assert.equal(made.receivedAmount,8000)
+ assert.equal(made.debtAmount,38000)
+ const row=sql.prepare('SELECT sales_channel,manager_id,manager_snapshot_name,wholesale_created_by_user_id FROM orders WHERE id=?').get(made.orderId)
+ assert.equal(row.sales_channel,'wholesale')
+ assert.equal(row.manager_id,null)
+ assert.equal(row.manager_snapshot_name||'','')
+ assert.equal(row.wholesale_created_by_user_id,actor.id)
+ assert.equal(sql.prepare("SELECT SUM(quantity) n FROM inventory_reservations WHERE order_id=? AND status='active'").get(made.orderId).n,2)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM payments WHERE order_id=?').get(made.orderId).n,1)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_delivery_expense_versions WHERE order_id=?').get(made.orderId).n,1)
+ const detail=await readWholesaleOrderMargin(db,made.orderId)
+ assert.equal(detail.totals.cost,30000)
+ assert.equal(detail.totals.grossProfit,16000)
+ assert.equal(detail.totals.marginPercent.toFixed(2),'34.78')
+ assert.equal(detail.reconciled,true)
+ sql.prepare("UPDATE catalog_execution_prices SET cost_price=17000 WHERE stock_position_id=? AND category='adult'").run(executionId)
+ const replay=await createOrder(db,payload,actor,{allowWholesale:true})
+ assert.equal(replay.orderId,made.orderId)
+ assert.equal((await readWholesaleOrderMargin(db,made.orderId)).totals.cost,30000)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_items WHERE order_id=?').get(made.orderId).n,1)
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM payments WHERE order_id=?').get(made.orderId).n,1)
+ await assert.rejects(createOrder(db,payload,{...actor,id:98991},{allowWholesale:true}))
+ sql.prepare("UPDATE catalog_execution_prices SET cost_price=NULL WHERE stock_position_id=? AND category='adult'").run(executionId)
+ const missing=await createOrder(db,{...payload,requestId:'qa-wholesale-missing-cost-stage2',payments:[],deliveryExpenses:[]},actor,{allowWholesale:true})
+ assert.equal((await readWholesaleOrderMargin(db,missing.orderId)).totals.grossProfit,null)
+ assert.equal(await readWholesaleOrderMargin(db,editOrderId),null)
+ console.log('WHOLESALE_CREATE_CORE_PASS: manager-free, author, shared reservation/payment/delivery, trusted snapshot, replay, missing cost, scoped margin')
  }
 }finally{sql.close()}

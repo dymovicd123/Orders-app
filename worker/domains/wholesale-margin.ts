@@ -56,3 +56,22 @@ export async function readWholesaleCatalogUnitCost(db: D1Database, productId: nu
   const cost = rows.length === 1 ? rows[0].cost_price : null
   return typeof cost === 'number' && Number.isSafeInteger(cost) && cost >= 0 && cost <= 1000000000 ? cost : null
 }
+
+export async function readWholesaleOrderMargin(db: D1Database, orderId: number) {
+  const order = await db.prepare(`SELECT id, total_amount, wholesale_created_by_user_id
+    FROM orders WHERE id=? AND sales_channel='wholesale' AND order_status NOT IN ('deleted','archived')`).bind(orderId)
+    .first<{id:number;total_amount:number;wholesale_created_by_user_id:number|null}>()
+  if (!order) return null
+  const result = await db.prepare(`SELECT id,product_name_snapshot,quantity,line_total,wholesale_unit_cost_snapshot
+    FROM order_items WHERE order_id=? AND quantity>0 ORDER BY id`).bind(orderId)
+    .all<{id:number;product_name_snapshot:string;quantity:number;line_total:number;wholesale_unit_cost_snapshot:number|null}>()
+  const lines = (result.results || []).map(row => ({
+    itemId:row.id, productName:row.product_name_snapshot, quantity:row.quantity,
+    saleAmount:row.line_total, unitCostSnapshot:row.wholesale_unit_cost_snapshot,
+    ...calculateWholesaleMargin([{quantity:row.quantity,saleAmount:row.line_total,unitCostSnapshot:row.wholesale_unit_cost_snapshot}]),
+  }))
+  const totals = calculateWholesaleMargin(lines)
+  return {orderId:order.id,createdByUserId:order.wholesale_created_by_user_id,lines,totals,
+    // Do not present a trustworthy margin when a later operation diverges from the line sum.
+    reconciled:totals.revenue===order.total_amount}
+}
