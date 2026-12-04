@@ -130,7 +130,7 @@ export async function listProductKpis(db:D1Database,monthParam:unknown,user:Auth
       'LEFT JOIN returns_by_item ret ON ret.order_item_id=oi.id',
       // Record sales in the order's month even before shipping. Shipping later must
       // not move the same sold units between monthly KPI periods.
-      "WHERE o.order_status<>'deleted'",
+      "WHERE o.order_status<>'deleted' AND o.sales_channel='retail'",
       "AND DATE(o.order_date) BETWEEN ? AND ? AND oi.product_id=? AND oi.quantity>0",
       where?'AND '+where:'',
       'GROUP BY o.manager_id',

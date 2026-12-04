@@ -555,13 +555,13 @@ export async function listPlans(db: D1Database, url: URL) {
        SELECT o.manager_id, pay.payment_date AS day, SUM(pay.amount) AS amount
        FROM payments pay JOIN orders o ON o.id = pay.order_id
        WHERE pay.payment_date BETWEEN (SELECT MIN(period_start) FROM scoped_plans) AND (SELECT MAX(period_end) FROM scoped_plans)
-         AND o.order_status <> 'deleted'
+         AND o.order_status <> 'deleted' AND o.sales_channel='retail'
        GROUP BY o.manager_id, pay.payment_date
      ), return_days AS MATERIALIZED (
        SELECT COALESCE(r.manager_id, o.manager_id) AS manager_id, r.return_date AS day, SUM(r.amount) AS amount
        FROM returns r JOIN orders o ON o.id = r.order_id
        WHERE r.return_date BETWEEN (SELECT MIN(period_start) FROM scoped_plans) AND (SELECT MAX(period_end) FROM scoped_plans)
-         AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted'
+         AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted' AND o.sales_channel='retail'
        GROUP BY COALESCE(r.manager_id, o.manager_id), r.return_date
      ), totals AS MATERIALIZED (
        SELECT sp.*,
@@ -589,13 +589,13 @@ export async function listPlans(db: D1Database, url: URL) {
        SELECT pay.payment_date AS day, SUM(pay.amount) AS amount
        FROM payments pay JOIN orders o ON o.id = pay.order_id
        WHERE pay.payment_date BETWEEN (SELECT MIN(period_start) FROM scoped_plans) AND (SELECT MAX(period_end) FROM scoped_plans)
-         AND o.order_status <> 'deleted'
+         AND o.order_status <> 'deleted' AND o.sales_channel='retail'
        GROUP BY pay.payment_date
      ), return_days AS MATERIALIZED (
        SELECT r.return_date AS day, SUM(r.amount) AS amount
        FROM returns r JOIN orders o ON o.id = r.order_id
        WHERE r.return_date BETWEEN (SELECT MIN(period_start) FROM scoped_plans) AND (SELECT MAX(period_end) FROM scoped_plans)
-         AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted'
+         AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted' AND o.sales_channel='retail'
        GROUP BY r.return_date
      ), totals AS MATERIALIZED (
        SELECT sp.*,

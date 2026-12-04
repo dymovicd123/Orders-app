@@ -252,8 +252,7 @@ export function createOrderEditPersistenceActions({
 
       const payload = isItemizedContentRewrite ? {
         orderDate: nextDraft.orderDate,
-        managerId: nextDraft.managerId || undefined,
-        managerName: nextDraft.managerName,
+        ...(order.sales_channel === 'wholesale' ? {} : {managerId: nextDraft.managerId || undefined, managerName: nextDraft.managerName}),
         customerPhone: nextDraft.customerPhone,
         customerName: nextDraft.customerName,
         city: nextDraft.city,
@@ -264,8 +263,7 @@ export function createOrderEditPersistenceActions({
         itemContentReplacement,
       } : isItemizedEdit ? {
         orderDate: nextDraft.orderDate,
-        managerId: nextDraft.managerId || undefined,
-        managerName: nextDraft.managerName,
+        ...(order.sales_channel === 'wholesale' ? {} : {managerId: nextDraft.managerId || undefined, managerName: nextDraft.managerName}),
         customerPhone: nextDraft.customerPhone,
         customerName: nextDraft.customerName,
         city: nextDraft.city,
@@ -276,8 +274,7 @@ export function createOrderEditPersistenceActions({
         itemPriceCorrections,
       } : {
         orderDate: nextDraft.orderDate,
-        managerId: nextDraft.managerId || undefined,
-        managerName: nextDraft.managerName,
+        ...(order.sales_channel === 'wholesale' ? {} : {managerId: nextDraft.managerId || undefined, managerName: nextDraft.managerName}),
         customerPhone: nextDraft.customerPhone,
         customerName: nextDraft.customerName,
         city: nextDraft.city,

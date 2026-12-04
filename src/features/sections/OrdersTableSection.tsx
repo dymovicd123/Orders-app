@@ -70,6 +70,8 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     isAdmin,
     canManageOrderEdit,
     kaspiMode = false,
+    wholesaleMode = false,
+    onCloseWholesale,
     ManagerBadge,
     apiFetch,
     askActionConfirmation,
@@ -200,10 +202,10 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
   const kaspiAverageCheck = summary.count > 0 ? Math.round(summary.total / summary.count) : 0
 
   return (
-    <article className={`card wide sector-${workspaceSector}`} id={kaspiMode ? 'kaspi-orders' : 'orders'} style={{ ...sectorStyle(workspaceSector), ...(kaspiMode ? (orderPanel === 'list' ? {} : { display: 'none' }) : orderPanelStyle('list')) }}>
-              <div className="card-label">{kaspiMode ? 'Kaspi-заказы' : 'Таблица заказов'}</div>
-              <div className="card-meta">{kaspiMode ? 'Заказы Kaspi по выбранным фильтрам.' : 'Заказы по выбранному периоду и фильтрам.'}</div>
-              {kaspiMode ? (
+    <article className={`card wide sector-${workspaceSector}`} id={wholesaleMode?'wholesale-operations':kaspiMode ? 'kaspi-orders' : 'orders'} style={{ ...sectorStyle(workspaceSector), ...(wholesaleMode ? (orders.length ? orderPanelStyle('wholesale-list') : {display:'none'}) : kaspiMode ? (orderPanel === 'list' ? {} : { display: 'none' }) : orderPanelStyle('list')) }}>
+              <div className="card-label">{wholesaleMode?'Операции оптового заказа':kaspiMode ? 'Kaspi-заказы' : 'Таблица заказов'}</div>
+              {wholesaleMode?<button className="secondary compact" type="button" onClick={onCloseWholesale}>Закрыть</button>:<div className="card-meta">{kaspiMode ? 'Заказы Kaspi по выбранным фильтрам.' : 'Заказы по выбранному периоду и фильтрам.'}</div>}
+              {wholesaleMode ? null : kaspiMode ? (
                 <div className="orders-finance-summary-shell">
                   <div className="orders-finance-summary-head">
                     <div><strong>Kaspi · сводка</strong><span>{filters.dateFrom || filters.dateTo ? `${filters.dateFrom ? formatDateShort(filters.dateFrom) : 'начало'} — ${filters.dateTo ? formatDateShort(filters.dateTo) : 'сегодня'}` : 'Весь период'}</span></div>
@@ -283,7 +285,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   <thead>
                     <tr>
                       <th>Дата / заказ</th>
-                      <th>Менеджер</th>
+                      {!wholesaleMode && <th>Менеджер</th>}
                       <th>Клиент</th>
                       <th>Город</th>
                       <th>Товары</th>
@@ -331,7 +333,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                               : archived ? <small>Архив{order.archived_at ? ` · ${formatDateShort(order.archived_at)}` : ''}</small> : null}
                           </div>
                         </td>
-                        <td><ManagerBadge name={order.manager_name} colorKey={order.manager_color} compact /></td>
+                        {!wholesaleMode && <td><ManagerBadge name={order.manager_name} colorKey={order.manager_color} compact /></td>}
                         <td>
                           <div className="order-cell-stack">
                             <strong>{order.customer_name || order.customer_phone || '—'}</strong>
@@ -677,7 +679,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                       </tr>
                     )}) : (
                       <tr>
-                        <td colSpan={12} className="empty-state">
+                        <td colSpan={wholesaleMode?11:12} className="empty-state">
                           Заказы не найдены. Попробуйте очистить фильтры.
                         </td>
                       </tr>
@@ -685,7 +687,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   </tbody>
                 </table>
               </LinkedTableScroll>
-              <div className="clients-stream-footer orders-pagination-footer">
+              {!wholesaleMode && <div className="clients-stream-footer orders-pagination-footer">
                 <span>
                   {orderPageInfo?.totalCount
                     ? `Показано ${orderPageInfo.offset + 1}–${Math.min(orderPageInfo.offset + orders.length, orderPageInfo.totalCount)} из ${orderPageInfo.totalCount}`
@@ -695,7 +697,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   <button className="secondary compact" type="button" disabled={busy || !orderPageInfo?.hasPrevious} onClick={() => void changeOrderPage('previous')}>Назад</button>
                   <button className="secondary compact" type="button" disabled={busy || !orderPageInfo?.hasMore} onClick={() => void changeOrderPage('next')}>Дальше</button>
                 </div>
-              </div>
+              </div>}
               {adminDeleteDraft ? (
                 <div className="modal-backdrop" role="presentation" onMouseDown={(event)=>{
                   if(event.target===event.currentTarget&&!adminDeleteDraft.submitting)setAdminDeleteDraft(null)

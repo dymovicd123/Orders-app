@@ -8,6 +8,11 @@ on:
       - src/features/orders/MainOrderSourcePicker.tsx
       - src/features/orders/MainPickedOrderLine.tsx
       - src/features/sections/CreateOrderSection.tsx
+      - src/features/sections/WholesaleOrdersSection.tsx
+      - src/features/sections/WholesaleFinanceReport.tsx
+      - worker/domains/wholesale*.ts
+      - migrations/*wholesale*.sql
+      - scripts/test-wholesale*.mjs
       - src/styles/main-order-source-picker.css
       - worker/domains/order-source-picker.ts
       - worker/domains/orders-write.ts
@@ -75,6 +80,8 @@ jobs:
         run: node scripts/test-selective-shipping-shortage-confirmation-20261108.mjs
       - name: Worker HTTP and SQLite shipment shortage, idempotency and cancellation
         run: node scripts/test-selective-shipping-shortage-http-20261108.mjs
+      - name: Wholesale workspace Chrome interaction acceptance
+        run: node scripts/test-wholesale-browser-20261204.mjs
       - name: Type check and frontend build
         run: npm run build
       - name: Existing main business release suite

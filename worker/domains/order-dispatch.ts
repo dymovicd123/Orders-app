@@ -1,3 +1,4 @@
+import { readTableColumnSet } from '../core/sql.ts'
 import { cleanText, normalizeSourceType, toInt } from '../core/text.ts'
 import { getOrder } from './orders-write.ts'
 import { buildOrderShipmentPlan } from './order-shipment-plan.ts'
@@ -404,6 +405,9 @@ export async function dispatchSelectedCompleteOrderLines(
   // Split each selected stock row BEFORE fulfilling it. The original item ID
   // remains the issued item; a newly minted item ID owns the remaining hold.
   // Both rows have unambiguous full-line status for legacy Return/Exchange UI.
+  const copyWholesaleCost = selectedPhysicalStock.some(item=>item.originalQuantity>item.quantity)
+    && (await readTableColumnSet(db,'order_items')).has('wholesale_unit_cost_snapshot');
+  const wholesaleCostColumn = copyWholesaleCost ? ',wholesale_unit_cost_snapshot' : '';
   for (const item of selectedPhysicalStock) {
     const remaining = item.originalQuantity - item.quantity
     if (remaining <= 0) continue
@@ -420,13 +424,13 @@ export async function dispatchSelectedCompleteOrderLines(
         color_snapshot,material_snapshot,length_snapshot,size_snapshot,quantity,unit_price,line_total,
         catalog_price_snapshot,is_workshop,source_type,workshop_comment,workshop_urgent,
         workshop_due_date,workshop_due_time,stock_writeoff_status,created_at,
-        inventory_obligation_key,inventory_obligation_origin_at
+        inventory_obligation_key,inventory_obligation_origin_at${wholesaleCostColumn}
       ) SELECT order_id,product_id,variant_id,product_name_snapshot,audience_type,gender_snapshot,
         color_snapshot,material_snapshot,length_snapshot,size_snapshot,?,unit_price,
         line_total - CAST(line_total * ? / quantity AS INTEGER),
         catalog_price_snapshot,0,source_type,workshop_comment,workshop_urgent,
         workshop_due_date,workshop_due_time,?, ?,
-        ?,inventory_obligation_origin_at
+        ?,inventory_obligation_origin_at${wholesaleCostColumn}
         FROM order_items WHERE id=? AND order_id=? AND quantity=? AND stock_writeoff_status=?`
       ).bind(remaining,item.quantity,itemState,stamp,splitKey,item.orderItemId,orderId,item.originalQuantity,itemState),
       db.prepare(`INSERT INTO inventory_reservations(

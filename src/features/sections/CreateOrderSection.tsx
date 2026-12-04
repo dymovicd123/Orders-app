@@ -11,6 +11,8 @@ type SectionContext = Record<string, any>
 
 export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
   const {
+    wholesaleMode = false,
+    wholesaleCreateEnabled = false,
     addCreateItem,
     addCreatePayment,
     applyCreateProductPick,
@@ -121,10 +123,10 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
   }
 
   return (
-    <article className="card wide sector-orders" id="create" style={{ ...sectorStyle('orders'), ...orderPanelStyle('create') }}>
+    <article className="card wide sector-orders" id={wholesaleMode ? 'wholesale-create' : 'create'} style={{ ...sectorStyle('orders'), ...orderPanelStyle(wholesaleMode ? 'wholesale-create' : 'create') }}>
               <div className="create-hero">
                 <div>
-                  <div className="card-label">Новый заказ</div>
+                  <div className="card-label">{wholesaleMode ? 'Новый оптовый заказ' : 'Новый заказ'}</div>
                   <div className="card-meta">Сначала заполните детали заказа, затем добавьте товары и оплаты.</div>
                 </div>
                 <div className="orders-workspace-kpis create-kpis">
@@ -160,7 +162,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       onChange={(event) => updateCreateDraft('orderDate', event.target.value)}
                     />
                   </label>
-                  <label>
+                  {!wholesaleMode && <label>
                     <span>Менеджер <b className="required-mark">*</b></span>
                     <ManagerPicker
                       valueId={createDraft.managerId}
@@ -168,7 +170,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       options={references?.managerOptions || []}
                       onChange={(manager) => setCreateDraft((draft) => ({ ...draft, managerId: manager?.id || 0, managerName: manager?.name || '' }))}
                     />
-                  </label>
+                  </label>}
                   <label>
                     <span>Имя клиента <b className="required-mark">*</b></span>
                     <input required autoComplete="off" value={createDraft.customerName || ''}
@@ -408,7 +410,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                 ) : null}
 
-                {!Number(createDraft.managerId || 0) ? (
+                {!wholesaleMode && !Number(createDraft.managerId || 0) ? (
                   <div className="order-manager-required" role="alert">
                     Выберите менеджера. Без менеджера заказ сохранить нельзя.
                   </div>
@@ -417,16 +419,16 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 <div className="actions order-create-actions form-bottom-actions">
                   <button
                     className="primary"
-                    onClick={createOrderFromDraft}
-                    disabled={orderBusy || !Number(createDraft.managerId || 0) || !String(createDraft.customerName || '').trim() || !/\d/.test(String(createDraft.customerPhone || '')) || editingIndex!==null || pickerPending || workshopOpen}
-                    title={!Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : !/\d/.test(String(createDraft.customerPhone || '')) ? 'Укажите номер телефона клиента' : undefined}
+                    onClick={()=>void createOrderFromDraft()}
+                    disabled={(wholesaleMode && !wholesaleCreateEnabled) || orderBusy || (!wholesaleMode && !Number(createDraft.managerId || 0)) || !String(createDraft.customerName || '').trim() || !/\d/.test(String(createDraft.customerPhone || '')) || editingIndex!==null || pickerPending || workshopOpen}
+                    title={wholesaleMode && !wholesaleCreateEnabled ? 'Создание оптовых заказов пока недоступно' : !wholesaleMode && !Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : !/\d/.test(String(createDraft.customerPhone || '')) ? 'Укажите номер телефона клиента' : undefined}
                   >
                     {orderBusy ? 'Создаю...' : 'Сохранить заказ'}
                   </button>
                   <button className="secondary" type="button" onClick={()=>{setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);resetCreateOrderDraft()}}>
                     Очистить форму
                   </button>
-                  <button className="secondary back-action" type="button" onClick={() => setOrderPanel('list')} disabled={orderBusy}>
+                  <button className="secondary back-action" type="button" onClick={() => setOrderPanel(wholesaleMode ? 'wholesale-list' : 'list')} disabled={orderBusy}>
                     Назад к таблице
                   </button>
                 </div>

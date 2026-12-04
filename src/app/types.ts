@@ -864,6 +864,7 @@ export type ExchangeHistoryEntry = {
 
 
 export type OrderRecord = {
+  sales_channel?: 'retail' | 'wholesale'
   id: number
   external_id: string
   order_date: string
@@ -1135,7 +1136,7 @@ export type ReferenceKind = 'cities' | 'deliveryTypes' | 'paymentMethods' | 'col
 
 
 
-export type OrderPanel = 'create' | 'zammler' | 'list' | 'edit' | 'debt' | 'returns' | 'exchange' | 'activity'
+export type OrderPanel = 'wholesale-list' | 'wholesale-create' | 'create' | 'zammler' | 'list' | 'edit' | 'debt' | 'returns' | 'exchange' | 'activity'
 
 
 export type FinanceReportType = 'payments' | 'managers' | 'products' | 'cities' | 'returns' | 'debts' | 'leads' | 'callCentre'
@@ -1498,6 +1499,7 @@ export type CatalogResponse = {
 
 
 export type WorkshopTaskRecord = {
+  salesChannel?: 'retail' | 'wholesale'
   id: number
   orderId: number
   orderItemId?: number | null
@@ -1716,6 +1718,7 @@ export type WorkspaceModule = {
 export type DeliveryExpense = { date:string; method:string; amount:number }
 
 export type EditorDraft = {
+  salesChannel?: 'retail' | 'wholesale'
   deliveryExpenses?: DeliveryExpense[]
   orderDate: string
   managerId: number
