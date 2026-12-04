@@ -90,6 +90,7 @@ export type ReturnHistoryItem = {
 }
 
 export type ReturnHistoryEntry = ReturnEntry & {
+  salesChannel?: 'retail' | 'wholesale'
   orderId: number
   externalId: string
   orderDate: string
@@ -816,6 +817,7 @@ export type ExchangeHistoryItem = {
 }
 
 export type ExchangeHistoryEntry = {
+  salesChannel?: 'retail' | 'wholesale'
   id: number
   isSetExchange?: boolean
   oldItems?: ExchangeHistoryItem[]
