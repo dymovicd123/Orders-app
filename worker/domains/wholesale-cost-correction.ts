@@ -17,6 +17,8 @@ export async function readWholesaleCostHistory(db:D1Database,orderId:number,acto
 }
 export async function correctWholesaleCost(db:D1Database,orderId:number,itemId:number,input:Input,actor:AuthUser|null){
  const actorId=admin(actor)
+ const order=await db.prepare("SELECT id FROM orders WHERE id=? AND sales_channel='wholesale'").bind(orderId).first<{id:number}>()
+ if(!order)throw fail('Оптовый заказ не найден.',404)
  const key=typeof input.requestId==='string'?input.requestId:''
  const reason=typeof input.reason==='string'?input.reason.trim():''
  const previous=input.expectedCost,next=input.unitCost,qty=input.expectedQuantity,total=input.expectedLineTotal
