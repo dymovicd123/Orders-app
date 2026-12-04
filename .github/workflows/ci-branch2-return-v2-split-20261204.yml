@@ -1,0 +1,27 @@
+name: Branch2 Return V2 split payments acceptance
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'worker/domains/return-v2-*.ts'
+      - 'src/features/sections/ReturnV2SplitPayment.tsx'
+      - '.github/workflows/ci-branch2-return-v2-split-20261204.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-return-v2-unified-finance-20261114.mjs
+      - run: node scripts/test-return-v2-unified-posting-prototype-20261114.mjs
+      - run: node scripts/test-branch2-return-v2-permanent-ux-20261117.mjs
+      - run: node scripts/test-main-source-picker-full-order-http-20261107.mjs
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=moderate
