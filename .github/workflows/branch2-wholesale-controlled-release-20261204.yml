@@ -93,15 +93,15 @@ jobs:
           pathlib.Path('/tmp/wholesale-migrations.txt').write_text('\n'.join(plan)+'\n')
           print('BRANCH2_BINDINGS_AND_SCHEMA_PASS plan='+','.join(plan))
           PY
-      - name: Capture Branch2 Time Travel recovery point and private temporary export
+      - name: Capture full recovery bookmark and export only affected nonvirtual tables
         run: |
           set -euo pipefail
           umask 077
           npx --no-install wrangler d1 time-travel info orders_db_branch2_mirror_20261027 --config wrangler.jsonc
-          npx --no-install wrangler d1 export orders_db_branch2_mirror_20261027 --config wrangler.jsonc --remote --output /tmp/branch2-wholesale-before.sql
+          npx --no-install wrangler d1 export orders_db_branch2_mirror_20261027 --config wrangler.jsonc --remote --table orders --table order_items --table retained_order_summaries --output /tmp/branch2-wholesale-before.sql
           test -s /tmp/branch2-wholesale-before.sql
-          grep -q 'CREATE TABLE.*orders' /tmp/branch2-wholesale-before.sql
-          echo BRANCH2_BACKUP_VERIFIED
+          for TABLE in orders order_items retained_order_summaries; do grep -Eq "CREATE TABLE.*$TABLE" /tmp/branch2-wholesale-before.sql; done
+          echo BRANCH2_AFFECTED_TABLE_BACKUP_AND_FULL_TIME_TRAVEL_VERIFIED
       - name: Apply only reviewed additive wholesale migrations
         run: |
           set -euo pipefail
