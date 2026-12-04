@@ -44,6 +44,7 @@ import { deleteOrderSafely } from './domains/order-delete.ts'
 import { confirmRetiredOrderItemDelivered } from './domains/retired-item-handover.ts'
 import { correctRetiredItem, previewRetiredItemCorrection } from './domains/retired-item-correction.ts'
 import { activeStocktakeSessionForHandover, confirmItemStillHere, fulfillOrderReservationsV2, getOrderShipmentInventoryBlockers, getOrderStockHandoverState, normalizeShipmentStockConfirmations, OrderRetiredCatalogConfirmationError, OrderStockShortageError, orderShipmentInventoryBlockerMessage, orderHandoverReviewBlockers, orderWorkshopPendingForShipping, reconcileIssuedBeforeCheckpoint } from './domains/order-reservations.ts'
+import { handleWholesaleRead } from './domains/wholesale-read.ts'
 import type { ArchiveRuleInput } from './domains/orders-read.ts'
 import { archiveOrders, getArchivePreview, listOpenDebtOrders, listOrders, restoreArchivedOrder } from './domains/orders-read.ts'
 import { createOrder, getOrder, updateOrderCritical } from './domains/orders-write.ts'
@@ -167,6 +168,7 @@ export default {
         }
       }
 
+      if(url.pathname.startsWith('/api/wholesale/'))return handleWholesaleRead(env.DB,request,authUser);
       if(url.pathname.startsWith('/api/target/')){
         const result=await handleTargetRoute(env.DB,request,authUser);if(result)return result;
       }

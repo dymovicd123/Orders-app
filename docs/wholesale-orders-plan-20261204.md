@@ -27,3 +27,6 @@ The existing critical-order creation plan now accepts wholesale only through a s
 
 ## Stage 3a — isolated wholesale create preview
 Reuses the existing create form, exact SKU selection, workshop input, item pricing, customer identity, payment and delivery fields. The wholesale draft is marked independently, resets on entry/clear and cannot invoke retail creation even on stale panel transitions. Manager selection is absent. Available only in local development or builds explicitly setting VITE_WHOLESALE_PREVIEW=true, restricted to admin and managers. Save remains disabled and the action rejects wholesale drafts before any network call. No wholesale list, public write enablement, cost display or lifecycle integration yet.
+
+## Stage 3b / 4a — read API and retail metric isolation
+Paginated wholesale-only read, details and admin channel summary. Return/exchange or unreconciled rows suppress margin until lifecycle integration. Summary uses current order rows, order-date sales/debt and event-date cash/refunds/latest delivery revision. Not a replacement for canonical reports or retained history. Plans, KPI, target live purchases and dashboard plan pace exclude wholesale; global cash remains global. Archive retention, ordinary list exclusion, full report integration, write lifecycle and workshop are still release gates.

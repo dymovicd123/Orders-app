@@ -25,6 +25,7 @@ INSERT INTO orders VALUES
 (3,1,'2026-10-31','2026-11-03','sent','active'),
 (4,1,'2026-11-02',NULL,'not_sent','deleted'),
 (5,1,'2026-11-02','2026-11-11','sent','active');
+ALTER TABLE orders ADD COLUMN sales_channel TEXT NOT NULL DEFAULT 'retail';
 INSERT INTO order_items(id,order_id,quantity,product_id) VALUES
 (11,1,3,10),(12,2,2,10),(13,3,7,10),(14,4,7,10),(15,5,1,10);
 INSERT INTO returns VALUES(101,'completed'),(102,'cancelled'),(103,'completed');

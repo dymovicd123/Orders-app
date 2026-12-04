@@ -17,7 +17,7 @@ const selection=`business_date AS date,budget_kzt_minor AS budgetKzt,budget_usd_
 const campaign=(v:unknown):Campaign=>{if(v!=='messages'&&v!=='traffic')throw Error('Выберите направление рекламы.');return v}
 export const targetPurchaseDaysSql=`WITH history AS (
  SELECT customer_id,order_date FROM orders
- WHERE order_status<>'deleted' AND total_amount>0 AND received_amount>return_amount
+ WHERE sales_channel='retail' AND order_status<>'deleted' AND total_amount>0 AND received_amount>return_amount
  UNION ALL
  SELECT customer_id,order_date FROM retained_order_summaries s
  WHERE COALESCE(order_status,'archived')<>'deleted' AND total_amount>0 AND received_amount>return_amount

@@ -55,7 +55,7 @@ export function calculateDashboardPace(
 // Both sums are bounded by business dates; no order-line or stock scans.
 export const dashboardPaceCashSql = `SELECT
   COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders o ON o.id = p.order_id
-    WHERE p.payment_date BETWEEN ? AND ? AND o.order_status <> 'deleted'), 0)
+    WHERE p.payment_date BETWEEN ? AND ? AND o.order_status <> 'deleted' AND o.sales_channel='retail'), 0)
   - COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id = r.order_id
     WHERE r.return_date BETWEEN ? AND ? AND COALESCE(r.status, 'completed') <> 'cancelled'
-    AND o.order_status <> 'deleted'), 0) AS net_cash`
+    AND o.order_status <> 'deleted' AND o.sales_channel='retail'), 0) AS net_cash`
