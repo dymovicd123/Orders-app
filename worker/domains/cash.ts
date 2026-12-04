@@ -1,3 +1,4 @@
+import { readFinanceChannel, financeOrderChannelSql } from './finance-channel.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
 import { mapSqlRows } from '../core/sql.ts'
@@ -426,6 +427,8 @@ export async function listFinancialHistory(db: D1Database, url: URL) {
     && Boolean(dateFrom)
     && dateFrom < currentMonthStart;
   const where: string[] = [];
+  const channel = readFinanceChannel(url);
+  if (channel !== 'all') where.push(financeOrderChannelSql(channel,'fe.order_id','fe.external_order_id'));
   const bindings: unknown[] = [];
   const legacySql = `(fe.is_backfill = 1 OR COALESCE(fe.reason, '') = 'baseline')`;
   const backdatedCreateInfoSql = `(
