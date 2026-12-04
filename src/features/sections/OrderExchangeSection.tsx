@@ -630,7 +630,7 @@ export function OrderExchangeSection({ ctx }: { ctx: SectionContext }) {
                       <details className={`history-card ${entry.status === 'cancelled' ? 'is-cancelled' : ''}`} key={`exchange-history-${entry.id}`}>
                         <summary>
                           <div className="history-card-date"><strong>{entry.exchangeDate || '—'}</strong><span>Обмен №{entry.id}</span></div>
-                          <div className="history-card-main"><strong>{entry.externalId}</strong><span>{entry.customer || '—'} · Менеджер: {entry.manager || '—'}</span></div>
+                          <div className="history-card-main"><strong>{entry.externalId}{entry.salesChannel==='wholesale'?' · Опт':''}</strong><span>{entry.customer || '—'}{entry.salesChannel!=='wholesale'&&<> · Менеджер: {entry.manager || '—'}</>}</span></div>
                           <div className="history-card-swap"><strong>{entry.oldProductName}</strong><span>→</span><strong>{entry.newProductName}</strong></div>
                           <span className={`status-pill ${entry.status === 'cancelled' ? 'status-offline' : 'status-online'}`}>{entry.status === 'cancelled' ? 'Отменён' : 'Проведён'}</span>
                           <span className="history-card-open">Подробнее</span>

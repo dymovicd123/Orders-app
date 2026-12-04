@@ -1,3 +1,4 @@
+import { readWholesaleCatalogUnitCost, normalizeSalesChannel, isWholesaleOrder, readWholesaleCostSnapshots } from './wholesale-margin.ts'
 import { normalizeDeliveryExpenses, requireDeliveryExpenseSchema, saveCreatedOrderDeliveryExpenses, type DeliveryExpense } from './delivery-expenses.ts'
 import { assertActivePaymentMethod, assertActivePaymentMethods } from './payment-method-validation.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
@@ -416,7 +417,11 @@ export async function insertOrderContent(
   criticalEntityPrefix = 'order_content',
   inventoryObligationLineage?: Array<{ key: string; originAt: string } | null>,
   itemizedWritePlan?: ItemizedOrderWritePlan | null,
+  wholesaleUnitCosts?: readonly (number | null)[],
 ) {
+  if (wholesaleUnitCosts && (!itemizedWritePlan || wholesaleUnitCosts.length !== items.length)) {
+    throw new CriticalOperationConflictError('Не совпадает сохранённый план себестоимости оптового заказа.');
+  }
   const stockResults: Array<{ source: string; productName: string; variantId: number | null; quantityBefore: number; quantityAfter: number }> = [];
   let workshopCount = 0;
   const humanInventoryModelEnabled = await isHumanInventoryModelEnabled(db);
@@ -457,8 +462,8 @@ export async function insertOrderContent(
           gender_snapshot, color_snapshot, material_snapshot, length_snapshot,
           size_snapshot, quantity, unit_price, line_total, catalog_price_snapshot, is_workshop,
           source_type, workshop_comment, workshop_urgent, workshop_due_date, workshop_due_time, stock_writeoff_status, created_at,
-          inventory_obligation_key, inventory_obligation_origin_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          inventory_obligation_key, inventory_obligation_origin_at${wholesaleUnitCosts ? ', wholesale_unit_cost_snapshot' : ''}
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${wholesaleUnitCosts ? ', ?' : ''})`
       , [
         ...commonOrderItemValues,
         itemizedLine?.catalogPriceSnapshot ?? null,
@@ -472,6 +477,7 @@ export async function insertOrderContent(
         timestamp,
         inventoryObligationLineage?.[itemIndex]?.key || `${externalId}:${stockReferenceType}:${timestamp}:item:${itemIndex + 1}`,
         inventoryObligationLineage?.[itemIndex]?.originAt || timestamp,
+        ...(wholesaleUnitCosts ? [wholesaleUnitCosts[itemIndex]] : []),
       ], criticalOperation, 'order_item', criticalItemKey)
       : prepareCriticalMappedInsert(db,
         `INSERT INTO order_items (
@@ -707,7 +713,22 @@ async function markCreateCustomerOrderCount(
 }
 
 
-export async function createOrder(db: D1Database, input: OrderInput, actor?: AuthUser | null) {
+export async function createOrder(db: D1Database, input: OrderInput, actor?: AuthUser | null, options: { allowWholesale?: boolean } = {}) {
+  let requestedChannel: 'retail' | 'wholesale';
+  try { requestedChannel = normalizeSalesChannel(input.salesChannel) }
+  catch { throw new OrderInputValidationError('Неизвестное направление продаж.'); }
+  const wholesale = requestedChannel === 'wholesale';
+  // The HTTP route enables creation only through an explicit deployment flag.
+  if (wholesale) {
+    if (!options.allowWholesale) throw new OrderInputValidationError('Создание оптовых заказов пока недоступно.');
+    if (!actor || !Number.isSafeInteger(actor.id) || actor.id <= 0 ||
+        (actor.role !== 'admin' && !(actor.role === 'manager' && actor.employeeRole === 'Менеджер'))) {
+      throw new OrderInputValidationError('Нет доступа к оформлению оптового заказа.');
+    }
+    if (input.managerId != null || cleanText(input.managerName)) throw new OrderInputValidationError('Оптовый заказ не привязывается к менеджеру.');
+    if (input.pricingMode !== 'itemized_v1') throw new OrderInputValidationError('Укажите цену каждой позиции оптового заказа.');
+    if (!['', 'active'].includes(cleanText(input.orderStatus))) throw new OrderInputValidationError('Создайте оптовый заказ с обычным активным статусом.');
+  }
   await ensureOrderItemWorkshopColumn(db);
   let criticalOperation: CriticalOperationHandle | null = null;
   try {
@@ -718,7 +739,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       db,
       'order_create',
       input.requestId,
-      input,
+      wholesale ? { ...input, wholesaleActorId: actor!.id } : input,
       { externalId: proposedExternalId, createdAt: requestedAt },
     );
     if (criticalOperation.cachedResponse) return criticalOperation.cachedResponse;
@@ -734,6 +755,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       const legacyInFlight = existingTargetId > 0 && ['order_created', 'content_written'].includes(criticalOperation.row.step);
 
       if (legacyInFlight) {
+        if (wholesale) throw new CriticalOperationConflictError('Не найден сохранённый план оптового заказа.');
         // Compatibility bridge for operations started by the pre-192B2A4 code. Those rows have an
         // order target but no persisted plan. Rebuild only from the already-created order + original
         // fingerprinted request; never run shortage preflight again because this order may already
@@ -834,14 +856,16 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       } else {
         const orderDate = normalizeDate(input.orderDate);
         const externalId = cleanText(operationContext.externalId) || proposedExternalId;
-        const managerName = upperText(input.managerName);
+        const managerName = wholesale ? '' : upperText(input.managerName);
         let managerId: number | null = null;
-        try {
-          managerId = await resolveActiveManagerId(db, input.managerId, managerName);
-        } catch (error) {
-          throw new OrderInputValidationError(error instanceof Error ? error.message : 'Выберите действующего менеджера перед созданием заказа.');
+        if (!wholesale) {
+          try {
+            managerId = await resolveActiveManagerId(db, input.managerId, managerName);
+          } catch (error) {
+            throw new OrderInputValidationError(error instanceof Error ? error.message : 'Выберите действующего менеджера перед созданием заказа.');
+          }
+          if (!managerId) throw new OrderInputValidationError('Выберите действующего менеджера перед созданием заказа.');
         }
-        if (!managerId) throw new OrderInputValidationError('Выберите действующего менеджера перед созданием заказа.');
 
         const customerPhone = typeof input.customerPhone === 'string' ? normalizePhone(input.customerPhone) : '';
         if (!customerPhone) {
@@ -1021,6 +1045,8 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         }
 
         await assertCreateOrderShortageDecisions(db, normalizedItems, preResolvedCatalog);
+        const wholesaleUnitCosts = wholesale ? await Promise.all(preResolvedCatalog.map(identity =>
+          readWholesaleCatalogUnitCost(db, identity.productId || 0, identity.variantId || 0))) : undefined;
         const customerId = await upsertCustomerIdentityForOrderCreate(db, customerPhone, customerName, city, createdAt);
         plan = {
           externalId,
@@ -1041,6 +1067,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
           normalizedPayments,
           deliveryExpenses,
           deliveryExpenseActorId:actor?.id??null,
+          ...(wholesale ? {salesChannel:'wholesale',wholesaleActorId:actor!.id,wholesaleUnitCosts} : {}),
           pricingMode,
           itemizedWritePlan,
           totals,
@@ -1053,6 +1080,11 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
     }
 
     if (!plan) throw new Error('Не удалось восстановить безопасный план создания заказа.');
+    const wholesalePlan = plan.salesChannel === 'wholesale';
+    if (wholesalePlan !== wholesale || (wholesalePlan && (plan.wholesaleActorId !== actor!.id ||
+        !Array.isArray(plan.wholesaleUnitCosts) || plan.wholesaleUnitCosts.length !== plan.normalizedItems.length))) {
+      throw new CriticalOperationConflictError('Не совпадает сохранённый план оптового заказа.');
+    }
     const externalId = cleanText(plan.externalId);
     const createdAt = cleanText(plan.createdAt) || requestedAt;
     const normalizedItems = plan.normalizedItems as ReturnType<typeof normalizeOrderItems>;
@@ -1079,7 +1111,21 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       if (criticalOperation.row.step !== 'validated') {
         throw new CriticalOperationConflictError('Безопасное создание заказа остановилось на неожиданном этапе. Повторите сохранение после обновления страницы.');
       }
-      const orderStatement = pricingMode === 'itemized_v1'
+      const orderStatement = wholesalePlan
+        ? db.prepare(
+          `INSERT INTO orders (
+            external_id, order_date, manager_id, manager_snapshot_name, customer_id, customer_name_override, city,
+            delivery_type, order_payment_method, source_type, workshop_status, order_status, pricing_mode, total_amount,
+            received_amount, debt_amount, return_amount, comment, shipping_status, created_at, updated_at, sales_channel, wholesale_created_by_user_id
+          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'itemized_v1', ?, ?, ?, 0, ?, 'not_sent', ?, ?, 'wholesale', ?
+          FROM critical_operations
+          WHERE request_id = ? AND status = 'started' AND step = 'validated' AND lease_token = ?`
+        ).bind(
+          externalId, orderDate, managerId, managerName, customerId, customerId ? null : (cleanText(plan.customerName) || cleanText(input.customerName) || null), city || null, deliveryType || null, orderPaymentMethod || null,
+          sourceType, workshopStatus, orderStatus, totals.totalAmount, totals.receivedAmount, totals.debtAmount,
+          comment || null, createdAt, createdAt, plan.wholesaleActorId, criticalOperation.requestId, criticalOperation.leaseToken,
+        )
+        : pricingMode === 'itemized_v1'
         ? db.prepare(
           `INSERT INTO orders (
             external_id, order_date, manager_id, manager_snapshot_name, customer_id, customer_name_override, city,
@@ -1130,6 +1176,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         'order_create',
         undefined,
         itemizedWritePlan,
+        wholesalePlan ? plan.wholesaleUnitCosts : undefined,
       );
       insertedContent = {
         stockResults: content.stockResults,
@@ -1155,6 +1202,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       debtAmount: totals.debtAmount,
       paymentStatus,
       pricingMode,
+      ...(wholesalePlan ? {salesChannel:'wholesale'} : {}),
       stockWriteOff: stockResults,
       workshopCount,
     };
@@ -1175,7 +1223,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       const existingCreateAudit = await db.prepare(
         `SELECT id FROM order_manager_audit WHERE order_id = ? AND action = 'created' AND source = 'order_create' ORDER BY id ASC LIMIT 1`
       ).bind(orderId).first<{ id: number }>();
-      if (!existingCreateAudit?.id) {
+      if (!wholesalePlan && !existingCreateAudit?.id) {
         await writeOrderManagerAudit(db, {
           orderId,
           externalId,
@@ -1245,6 +1293,7 @@ export async function updateOrderCritical(
   checkedBy: string,
   options: { lifecycleAction?: 'order_delete' } = {},
 ) {
+  if (input.salesChannel !== undefined) throw new OrderInputValidationError('Направление продажи нельзя изменять.');
   // A manager may only use the two narrow, optimistic-concurrency-corrected
   // forms. Never accept the legacy full editor as a manager, including crafted
   // requests that contain the right safe fields AND additional mutations.
@@ -1348,6 +1397,8 @@ export async function updateOrderCritical(
       if (isArchivedOrder(existing)) throw new CriticalOperationConflictError(`Заказ ${(existing as any).external_id} находится в архиве. Архивные заказы доступны только для просмотра.`);
 
       const existingAny = existing as any;
+      const wholesaleEdit = await isWholesaleOrder(db,id);
+      if(wholesaleEdit && (toInt(input.managerId,0)>0 || cleanText(input.managerName))) throw new OrderInputValidationError('Оптовый заказ не привязывается к менеджеру.');
       if(isolatedMetadataRequest && rawMetadata){
         if(['archived','deleted'].includes(normalizeOrderStatus(existingAny.order_status)))
           throw new CriticalOperationConflictError('Архивный или удалённый заказ нельзя изменять.');
@@ -1473,7 +1524,7 @@ export async function updateOrderCritical(
       const timestamp = new Date().toISOString();
       const nextOrderDate = normalizeDate(input.orderDate ?? existingAny.order_date);
       const existingManagerId = toInt(existingAny.manager_id ?? existingAny.managerId, 0) || null;
-      const existingManagerName = cleanText(existingAny.manager_snapshot_name || existingAny.manager_name);
+      const existingManagerName = wholesaleEdit ? '' : cleanText(existingAny.manager_snapshot_name || existingAny.manager_name);
       const submittedManagerId = input.managerId !== undefined ? (toInt(input.managerId, 0) || null) : undefined;
       const submittedManagerName = input.managerName !== undefined ? upperText(input.managerName) : undefined;
       const managerSelectionProvided = input.managerId !== undefined || input.managerName !== undefined;
@@ -2172,6 +2223,18 @@ export async function updateOrderCritical(
         }
       }
 
+      const wholesaleRewriteCosts = wholesaleEdit && rewriteItems ? await (async()=>{
+        if(!replacementItems || !rewritePreResolvedCatalog || !itemizedRewritePlan) throw new CriticalOperationConflictError('Для оптового заказа требуется безопасная замена состава.');
+        const priorCosts=await readWholesaleCostSnapshots(db,id);
+        return Promise.all(replacementItems.map(async(raw,index)=>{
+          const old=priorCosts.get(toInt(raw.orderItemId,0));
+          const resolved=rewritePreResolvedCatalog![index];
+          if(old && old.variant_id && old.product_id===resolved.productId && old.variant_id===resolved.variantId) return old.wholesale_unit_cost_snapshot;
+          if(old && !old.variant_id && !resolved.variantId) return null;
+          return readWholesaleCatalogUnitCost(db,resolved.productId||0,resolved.variantId||0);
+        }));
+      })():undefined;
+
       // Metadata edits belong to this order only: do not mutate shared clients.
       // New phone identities are created inside the final atomic CAS batch.
       nextCustomerId = isolatedMetadataRequest ? null
@@ -2229,6 +2292,7 @@ export async function updateOrderCritical(
         paymentCorrections,
         nextItems, nextPayments, totals, rewritePreResolvedCatalog: rewritePreResolvedCatalog || null,
         itemizedRewritePlan, preservedRewriteIndexes, preservedRewriteItemIds,
+        ...(wholesaleRewriteCosts ? {wholesaleRewriteCosts} : {}),
         inventoryObligationLineage, humanInventoryModelEnabled,
       };
       operationContext = { ...operationContext, plan };
@@ -2475,6 +2539,7 @@ export async function updateOrderCritical(
           criticalOperation, 'order_edit',
           newLineage,
           newPricing,
+          p.rewriteItems && Array.isArray(p.wholesaleRewriteCosts) ? newlyWritten(p.wholesaleRewriteCosts as Array<number|null>) : undefined,
         );
       }
       operationContext = { ...operationContext, insertedContent };
@@ -2670,10 +2735,11 @@ export async function getOrder(db: D1Database, id: number) {
   const pricingModeSelect = pricingFoundationEnabled
     ? 'o.pricing_mode'
     : "'legacy_manual_total' AS pricing_mode";
+  const salesChannel = await isWholesaleOrder(db,id) ? 'wholesale' : 'retail';
   const order = await db.prepare(
     `SELECT
-      o.id, o.external_id, o.order_date, o.manager_id, o.customer_id,
-      CASE WHEN m.id IS NOT NULL THEN m.name WHEN NULLIF(TRIM(COALESCE(o.manager_snapshot_name, '')), '') IS NOT NULL THEN o.manager_snapshot_name || ' · исторический менеджер' ELSE 'Менеджер требует уточнения' END AS manager_name,
+      '${salesChannel}' AS sales_channel, o.id, o.external_id, o.order_date, o.manager_id, o.customer_id,
+      CASE WHEN '${salesChannel}' = 'wholesale' THEN '' WHEN m.id IS NOT NULL THEN m.name WHEN NULLIF(TRIM(COALESCE(o.manager_snapshot_name, '')), '') IS NOT NULL THEN o.manager_snapshot_name || ' · исторический менеджер' ELSE 'Менеджер требует уточнения' END AS manager_name,
       o.manager_snapshot_name,
       COALESCE(m.color_key, '#64748B') AS manager_color,
       c.phone_normalized AS customer_phone,

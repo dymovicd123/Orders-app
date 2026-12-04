@@ -417,7 +417,7 @@ const mixedPostingInput={
  requestId:'v2u-cancel-proven-posting-0001',orderId:9855,
  expectedOrderVersion:mixedPreview.orderVersion,
  items:mixedPreview.lines.map(l=>({orderItemId:l.orderItemId,quantity:l.selectedQuantity,receiptIntent:'pending'})),
- refundAmount:1000,refundMethod:'KASPI'
+ refundAmount:1000,refundMethod:'KASPI',refundParts:[{method:'KASPI',amount:700},{method:'CASH',amount:300}]
 }
 // A payment that has been physically inserted but not fully completed is an
 // incompatible outstanding V1 saga, not permission to post a V2 Return.
@@ -445,7 +445,13 @@ await assert.rejects(postUnifiedReturnV2Prototype(DB,mixedPostingInput),/изм�
 assert.equal(sql.prepare('SELECT COUNT(*) n FROM returns WHERE order_id=9855').get().n,pendingBefore,
  'An in-flight V1 payment cannot be outpaced by Return V2 contract posting')
 sql.prepare("DELETE FROM critical_operations WHERE request_id='v2u-inflight-old-payment'").run()
+sql.prepare("INSERT INTO cash_register_settings(id,opening_amount,auto_tracking_enabled,updated_at) VALUES(1,0,1,'2026-11-01') ON CONFLICT(id) DO UPDATE SET auto_tracking_enabled=1").run()
+await assert.rejects(postUnifiedReturnV2Prototype(DB,{...mixedPostingInput,refundParts:[{method:'KASPI',amount:999},{method:'CASH',amount:300}]}),/не совпадают/)
 const mixedPost=await postUnifiedReturnV2Prototype(DB,mixedPostingInput)
+assert.deepEqual(sql.prepare("SELECT payment_method,amount_delta FROM financial_events WHERE source_type='return' AND source_id=? AND event_type='order_refund' ORDER BY event_key").all(mixedPost.returnId).map(r=>({...r})),[{payment_method:'KASPI',amount_delta:-700},{payment_method:'CASH',amount_delta:-300}])
+assert.equal(sql.prepare("SELECT amount FROM cash_register_entries WHERE source_key=?").get('return:'+mixedPost.returnId).amount,300)
+assert.equal((await postUnifiedReturnV2Prototype(DB,mixedPostingInput)).replayed,true)
+await assert.rejects(postUnifiedReturnV2Prototype(DB,{...mixedPostingInput,refundParts:[{method:'KASPI',amount:600},{method:'CASH',amount:400}]}),/Идентификатор/)
 assert.equal(mixedPost.remainingSale,0)
 assert.equal((await readVersionedReturnMoney(DB,9855)).customerOverpay,3000)
 const beforeCancelStock=mixedStock()
@@ -453,7 +459,7 @@ const mixedCancelInput={
  postingId:mixedPost.postingId,requestId:'v2u-mixed-cancellation-unique-01',
  reason:'Клиент возобновил покупку',
  shippedGoodsUnreceivedConfirmed:true,reservationsRestoreConfirmed:true,
- refundRecoveredConfirmed:true,recoveryMethod:'CASH'
+ refundRecoveredConfirmed:true,recoveryMethod:'CASH',recoveryParts:[{method:'CASH',amount:200},{method:'KASPI',amount:800}]
 }
 await assert.rejects(cancelUnifiedReturnV2Prototype(DB,{
  ...mixedCancelInput,refundRecoveredConfirmed:false
@@ -486,7 +492,9 @@ assert.equal(restoredMoney.customerDebt,0)
 assert.equal(restoredMoney.customerOverpay,0)
 assert.equal(restoredMoney.paidOut,0)
 assert.equal(restoredMoney.paidIn,4000)
-assert.equal(sql.prepare('SELECT amount_delta FROM financial_events WHERE event_key=?').get('return-v2:unified:cancelled:'+mixedPost.postingId).amount_delta,1000)
+assert.deepEqual(sql.prepare("SELECT payment_method,amount_delta FROM financial_events WHERE source_type='return' AND source_id=? AND event_type='refund_reversal' ORDER BY event_key").all(mixedPost.returnId).map(r=>({...r})),[{payment_method:'CASH',amount_delta:200},{payment_method:'KASPI',amount_delta:800}])
+assert.equal(sql.prepare("SELECT amount FROM cash_register_entries WHERE source_key=?").get('return-reversal:'+mixedPost.returnId).amount,200)
+await assert.rejects(cancelUnifiedReturnV2Prototype(DB,{...mixedCancelInput,recoveryParts:[{method:'CASH',amount:250},{method:'KASPI',amount:750}]}),/другими/)
 const repeatedCancel=await cancelUnifiedReturnV2Prototype(DB,mixedCancelInput)
 assert.equal(repeatedCancel.replayed,true)
 assert.deepEqual(mixedStock(),{quantity:beforeCancelStock.quantity,reserved_quantity:beforeCancelStock.reserved_quantity+1})
