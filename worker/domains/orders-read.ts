@@ -226,6 +226,7 @@ export function retainedOrderSummaryPayload(row: Record<string, unknown>) {
     id: -Math.abs(toInt(row.original_order_id, 0)),
     external_id: cleanText(row.external_id),
     order_date: cleanText(row.order_date),
+    sales_channel: row.sales_channel === 'wholesale' ? 'wholesale' : 'retail',
     manager_id: toInt(row.manager_id, 0) || null,
     manager_name: cleanText(row.manager_name) || 'Исторический менеджер',
     manager_snapshot_name: cleanText(row.manager_name) || null,
@@ -340,6 +341,8 @@ export async function listOrders(db: D1Database, url: URL) {
 
   // The visible list uses order_date. Cash cards use actual payment/return dates.
   const baseWhereParts: string[] = [];
+  const salesChannel = url.searchParams.get('salesChannel');
+  if (salesChannel === 'retail' || salesChannel === 'wholesale') baseWhereParts.push(`o.sales_channel = '${salesChannel}'`);
   const baseBindings: Array<string | number> = [];
 
   if (archiveMode === 'active') {
@@ -506,7 +509,7 @@ export async function listOrders(db: D1Database, url: URL) {
   const orders = rows.results || [];
   if (!orders.length && offset === 0 && q) {
     const retained = await findRetainedOrderSummary(db, q);
-    if (retained) {
+    if (retained && (!['retail','wholesale'].includes(salesChannel || '') || (retained.sales_channel || 'retail') === salesChannel)) {
       const retainedOrder = retainedOrderSummaryPayload(retained);
       return {
         ok: true,

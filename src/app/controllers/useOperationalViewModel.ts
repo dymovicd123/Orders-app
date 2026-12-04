@@ -85,7 +85,7 @@ type OperationalViewModelArgs = {
   setInventoryArrivalVariantOpen: Dispatch<SetStateAction<Record<string, boolean>>>
   setSelectedWorkshopTaskIds: Dispatch<SetStateAction<number[]>>
   workshopData: WorkshopResponse | null
-  workshopFilters: { view: WorkshopView; period: WorkshopPeriodPreset; dateFrom: string; dateTo: string; urgentOnly: boolean; q: string }
+  workshopFilters: { salesChannel: 'retail' | 'wholesale'; view: WorkshopView; period: WorkshopPeriodPreset; dateFrom: string; dateTo: string; urgentOnly: boolean; q: string }
   workshopInvoiceMode: 'urgent' | 'period' | 'kaspi'
   workshopSortDirection: 'oldest' | 'newest'
 }
@@ -253,7 +253,7 @@ const summary = useMemo(() => {
   }, [orders, selectedOrderId, editorOrderOverride])
 
   const activeWorkshopTasks = useMemo(() => {
-    const tasks = workshopData?.tasks || []
+    const tasks = (workshopData?.tasks || []).filter(task => (task.salesChannel || 'retail') === workshopFilters.salesChannel)
     const query = workshopFilters.q.trim().toLowerCase()
     if (!query) return tasks
     return tasks.filter((task) => [
@@ -261,7 +261,7 @@ const summary = useMemo(() => {
       task.comment, task.managerName, task.customerPhone, task.customerName, task.city, task.deliveryType, task.orderPaymentMethod,
       task.orderDate, task.exchangeDate,
     ].map((part) => String(part || '').toLowerCase()).join(' ').includes(query))
-  }, [workshopData, workshopFilters.q])
+  }, [workshopData, workshopFilters.q, workshopFilters.salesChannel])
   useEffect(() => {
     const visibleIds = new Set(activeWorkshopTasks.map((task) => task.id))
     setSelectedWorkshopTaskIds((current) => current.filter((id) => visibleIds.has(id)))
@@ -274,6 +274,7 @@ const summary = useMemo(() => {
   const workshopInvoiceIsKaspi = workshopFilters.view === 'invoice' && workshopInvoiceMode === 'kaspi'
   const workshopBaseScopeTasks = selectedWorkshopTasks.length ? selectedWorkshopTasks : activeWorkshopTasks
   const workshopScopeTasks = useMemo(() => {
+    if (workshopFilters.salesChannel === 'wholesale') return workshopBaseScopeTasks
     if (workshopInvoiceIsKaspi) {
       return workshopBaseScopeTasks.filter((task) => normalizeSuggestion(task.orderPaymentMethod) === 'КАСПИ МАГАЗИН')
     }
@@ -281,7 +282,7 @@ const summary = useMemo(() => {
       return workshopBaseScopeTasks.filter((task) => normalizeSuggestion(task.orderPaymentMethod) !== 'КАСПИ МАГАЗИН')
     }
     return workshopBaseScopeTasks
-  }, [workshopBaseScopeTasks, workshopFilters.view, workshopInvoiceIsKaspi])
+  }, [workshopBaseScopeTasks, workshopFilters.view, workshopInvoiceIsKaspi, workshopFilters.salesChannel])
   const workshopInvoiceRows = useMemo<WorkshopInvoiceRow[]>(() => {
     // Step 72: в накладной важность считается на уровне всего заказа.
     // Если в заказе есть хотя бы одна срочная позиция — все позиции этого заказа идут сверху и не суммируются.

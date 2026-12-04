@@ -1498,6 +1498,7 @@ export type CatalogResponse = {
 
 
 export type WorkshopTaskRecord = {
+  salesChannel?: 'retail' | 'wholesale'
   id: number
   orderId: number
   orderItemId?: number | null

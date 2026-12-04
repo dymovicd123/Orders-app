@@ -6,6 +6,7 @@ type ApiFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Respon
 type ReportReadFailure = (errorValue: unknown, label: string, hasPreviousData: boolean) => void
 
 type WorkshopReadFilters = {
+  salesChannel: 'retail' | 'wholesale'
   view: WorkshopView
   period: WorkshopPeriodPreset
   dateFrom: string
@@ -78,7 +79,7 @@ export function useWorkshopReads({ apiFetch, reportReadFailure }: Options) {
     sortDirection: WorkshopSortDirection,
     options: WorkshopLoadOptions = {},
   ) => {
-    const key = [filters.view, filters.period, filters.dateFrom, filters.dateTo, filters.urgentOnly ? '1' : '0', sortDirection].join('::')
+    const key = [filters.salesChannel, filters.view, filters.period, filters.dateFrom, filters.dateTo, filters.urgentOnly ? '1' : '0', sortDirection].join('::')
     const currentRequestId = ++requestId.current
     const force = options.force ?? true
     const cached = listCache.current.get(key)
@@ -106,6 +107,7 @@ export function useWorkshopReads({ apiFetch, reportReadFailure }: Options) {
     if (!request) {
       request = (async () => {
         const params = new URLSearchParams({
+          salesChannel: filters.salesChannel,
           view: filters.view,
           period: filters.period,
           dateFrom: filters.dateFrom,

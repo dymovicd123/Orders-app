@@ -145,6 +145,7 @@ function App() {
   const [inventoryLifecycleBusy, setInventoryLifecycleBusy] = useState(false)
   const [dashboardInsights, setDashboardInsights] = useState<DashboardInsightsResponse | null>(null)
   const [workshopFilters, setWorkshopFilters] = useState({
+    salesChannel: 'retail' as 'retail' | 'wholesale',
     view: 'active' as WorkshopView,
     period: 'all' as WorkshopPeriodPreset,
     dateFrom: '',
@@ -920,7 +921,7 @@ function App() {
       void loadWorkshopData(workshopFilters, { force: false })
     }, 100)
     return () => window.clearTimeout(timer)
-  }, [activeSector, authReady, workshopFilters.view, workshopFilters.period, workshopFilters.dateFrom, workshopFilters.dateTo, workshopFilters.urgentOnly, workshopSortDirection])
+  }, [activeSector, authReady, workshopFilters.view, workshopFilters.period, workshopFilters.dateFrom, workshopFilters.dateTo, workshopFilters.urgentOnly, workshopFilters.salesChannel, workshopSortDirection])
 
   useEffect(() => {
     setInventoryOperationSearch('')
@@ -2418,6 +2419,7 @@ function App() {
   const { copyWorkshopInvoiceText, exportWorkshopInvoiceWord, downloadWorkshopInvoicePdf, printWorkshopInvoice } = createWorkshopInvoiceActions({
     invoiceRows: workshopInvoiceRows,
     invoiceIsKaspi: workshopInvoiceIsKaspi,
+    invoiceIsWholesale: workshopFilters.salesChannel === 'wholesale',
     invoiceTaskCount: workshopScopeTasks.length,
     invoiceDateFrom: workshopFilters.dateFrom,
     invoiceDateTo: workshopFilters.dateTo,
@@ -2507,6 +2509,7 @@ function App() {
 
     try {
       const params = new URLSearchParams({
+        salesChannel: 'retail',
         limit: activeFilters.pageSize || '100',
         offset: String(Math.max(0, overrideOffset)),
         q: activeFilters.q.trim(),
@@ -3957,7 +3960,7 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'workshop'} label="Цех">
-        <WorkshopSection ctx={{ askActionConfirmation, askActionTextPrompt, activeWorkshopTasks, applyWorkshopPeriodPreset, copyWorkshopInvoiceText, downloadWorkshopInvoicePdf, exportWorkshopInvoiceWord, formatDateShort, getPeriodRange, getWorkshopInvoiceDeadlineLabel, getWorkshopInvoiceImportanceLabel, isAdmin, markWorkshopTaskDone, openWorkshopExchange, openWorkshopOrderEditor, openWorkshopCatalogPrice, printWorkshopInvoice, restoreWorkshopTaskActive, sectorStyle, setWorkshopFilters, setWorkshopInvoiceMode, setWorkshopSortDirection, workshopBusy, workshopCustomerIdentity, workshopData, workshopDetailRows, workshopFilters, workshopInvoiceIsKaspi, workshopInvoiceMode, workshopInvoiceRows, workshopScopeTasks, workshopSortDirection }} />
+        <WorkshopSection ctx={{ wholesalePreview, askActionConfirmation, askActionTextPrompt, activeWorkshopTasks, applyWorkshopPeriodPreset, copyWorkshopInvoiceText, downloadWorkshopInvoicePdf, exportWorkshopInvoiceWord, formatDateShort, getPeriodRange, getWorkshopInvoiceDeadlineLabel, getWorkshopInvoiceImportanceLabel, isAdmin, markWorkshopTaskDone, openWorkshopExchange, openWorkshopOrderEditor, openWorkshopCatalogPrice, printWorkshopInvoice, restoreWorkshopTaskActive, sectorStyle, setWorkshopFilters, setWorkshopInvoiceMode, setWorkshopSortDirection, workshopBusy, workshopCustomerIdentity, workshopData, workshopDetailRows, workshopFilters, workshopInvoiceIsKaspi, workshopInvoiceMode, workshopInvoiceRows, workshopScopeTasks, workshopSortDirection }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders'} label="Заказы">

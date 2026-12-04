@@ -20,7 +20,7 @@ export const targetPurchaseDaysSql=`WITH history AS (
  WHERE sales_channel='retail' AND order_status<>'deleted' AND total_amount>0 AND received_amount>return_amount
  UNION ALL
  SELECT customer_id,order_date FROM retained_order_summaries s
- WHERE COALESCE(order_status,'archived')<>'deleted' AND total_amount>0 AND received_amount>return_amount
+ WHERE s.sales_channel='retail' AND COALESCE(order_status,'archived')<>'deleted' AND total_amount>0 AND received_amount>return_amount
  AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)
  ), firsts AS (
  SELECT customer_id,MIN(order_date) AS first_date FROM history
