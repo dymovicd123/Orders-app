@@ -651,8 +651,14 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
     // The legacy header trigger has just recorded the combined amount. Correct
     // its newly-created row inside the same transaction, before it is visible.
     const cash=v2CashPart(wanted.parts)
-    if(cash>0)statements.push(db.prepare(`UPDATE cash_register_entries SET amount=?,payment_method='НАЛИЧКА'
-      WHERE source_key='return:'||(SELECT return_id FROM return_v2_unified_postings WHERE request_id=?)`).bind(cash,wanted.requestId))
+    if(cash>0){
+      statements.push(db.prepare(`UPDATE cash_register_entries SET amount=?,payment_method='НАЛИЧКА'
+        WHERE source_key='return:'||(SELECT return_id FROM return_v2_unified_postings WHERE request_id=?)`).bind(cash,wanted.requestId))
+      statements.push(db.prepare(`INSERT OR IGNORE INTO cash_register_entries(occurred_at,business_date,direction,amount,entry_type,source_type,source_id,source_key,order_id,external_order_id,payment_method,comment,created_by,created_at)
+        SELECT ?,?,'out',?,'order_refund','return',CAST(up.return_id AS TEXT),'return:'||up.return_id,up.order_id,o.external_id,'НАЛИЧКА','Возврат наличных','Автоучёт',?
+        FROM return_v2_unified_postings up JOIN orders o ON o.id=up.order_id WHERE up.request_id=?
+        AND EXISTS(SELECT 1 FROM cash_register_settings WHERE id=1 AND auto_tracking_enabled=1)`).bind(stamp,date,cash,stamp,wanted.requestId))
+    }
   }
   try { await db.batch(statements) }
   catch(error){
