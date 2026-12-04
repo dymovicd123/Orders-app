@@ -2726,6 +2726,7 @@ function App() {
 
   useEffect(() => {
     if (activeWholesalePanel(orderPanel) && !wholesalePreview) {
+      if(!authUser)return
       if(!wholesaleAuthorized || wholesaleCapability?.userId===authUser?.id){setOrderPanel('list');setWholesaleWorkspace(false);if(window.location.hash==='#wholesale')window.location.hash='#orders'}
       return
     }
@@ -3634,7 +3635,7 @@ function removeDebtPayment(index: number) {
               <span className="erp-nav-icon">{module.icon}</span>
               <span>{module.label}</span>
             </a>
-            {module.id==='orders'&&wholesalePreview&&<a href="#wholesale" className={\`erp-primary-nav-button \${activeSector==='orders'&&inWholesaleWorkspace?'is-current':''}\`} onClick={()=>{setMobileNavOpen(false);if(window.location.hash==='#wholesale'){setWholesaleOrder(null);setOrderPanel('wholesale-list')}}}><span className="erp-nav-icon">▦</span><span>Оптовые заказы</span></a>}
+            {module.id==='orders'&&wholesalePreview&&<a href="#wholesale" className={`erp-primary-nav-button ${activeSector==='orders'&&inWholesaleWorkspace?'is-current':''}`} onClick={()=>{setMobileNavOpen(false);if(window.location.hash==='#wholesale'){setWholesaleOrder(null);setOrderPanel('wholesale-list')}}}><span className="erp-nav-icon">▦</span><span>Оптовые заказы</span></a>}
             </Fragment>
           ))}
         </nav>
