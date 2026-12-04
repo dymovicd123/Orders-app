@@ -3,6 +3,11 @@
 import {spawnSync} from 'node:child_process'
 const tests=[
  'scripts/test-target-rnp-20261128.mjs',
+ 'scripts/test-wholesale-foundation-20261204.mjs',
+ 'scripts/test-wholesale-create-preview-20261204.mjs',
+ 'scripts/test-wholesale-read-20261204.mjs',
+ 'scripts/test-wholesale-operational-scope-20261204.mjs',
+ 'scripts/test-wholesale-operation-ui-20261204.mjs',
  'scripts/test-required-order-customer-name-20261130.mjs',
  'scripts/test-simple-dds-ledger-20261110.mjs',
  'scripts/test-dds-edit-pagination-supervisor-20261117.mjs',
