@@ -1,0 +1,23 @@
+# Wholesale orders — implementation contract (2026-12-04)
+
+## Agreed requirements
+- Same order, inventory, customer, payment, return/exchange and workshop lifecycle.
+- Retail remains the default; wholesale is explicit, no attributed sales manager. Audit actor is still recorded.
+- Catalog cost from the exact execution/stock position, not catalog sale price; persist per-line cost at acceptance. Unknown cost is null, not zero; corrections explicitly audited. Do not backfill legacy retail cost.
+- Managers who can create wholesale orders can read wholesale cost/margin, not arbitrary catalog valuation. Existing admin-only catalog valuation remains protected.
+- Weighted margin = (sales revenue - cost) / sales revenue; keep accounting for cash, customer debt and delivery separate. No false 100% margin on missing cost.
+- Exclude wholesale from retail manager/department plans, KPI, RNP, target conversion. Include in overall financial and warehouse reporting, with channel filter.
+- Wholesale workshop tab, same settlement obligations. Do not double-count catalog cost and workshop payable as two cost components.
+
+## Release gate
+Stage 1 adds channel and nullable per-line cost storage plus pure margin and tests. Wholesale write path remains closed.
+Before enabling wholesale creation:
+1. Atomic create plan / retries: persist channel, exact cost, actor and item identity; preserve all existing retail behavior.
+2. Create/edit/order list and detail with separate tabs; no manager selector for wholesale. Resolve unknown cost through audited confirmation. Prevent channel and manager changes through every editor.
+3. Audit every return/exchange/replacement/quantity split, shipment and cancellation path: retain cost on surviving quantities, snapshot new replacement cost; no double-subtraction. Workshop cost confirmation and settlement history are separate from sales margin.
+4. Audit all retail metrics on server, not just UI: manager and department plans, KPI, RNP, target and lead conversions. Preserve global totals; explicit all/retail/wholesale report scope includes payments, refunds, exchanges, delivery and debts with correct event dates and lineage.
+5. Workshop tabs and totals; shared inventory / obligations / queues.
+6. Exports PDF/Word and scoped margin visibility. Test unknown, zero, negative margin, mixed inventory/workshop, returns/exchanges, retry, role/API restrictions, no retail attribution, and global totals reconciliation.
+7. Deploy Branch2 only after full feature acceptance. No production release without owner approval.
+
+Stage 1 does not expose any wholesale API or UI, apply a live migration, or change existing data.

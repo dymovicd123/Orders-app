@@ -708,6 +708,9 @@ async function markCreateCustomerOrderCount(
 
 
 export async function createOrder(db: D1Database, input: OrderInput, actor?: AuthUser | null) {
+  if (input.salesChannel !== undefined && input.salesChannel !== 'retail') {
+    throw new OrderInputValidationError('Создание оптовых заказов пока недоступно.');
+  }
   await ensureOrderItemWorkshopColumn(db);
   let criticalOperation: CriticalOperationHandle | null = null;
   try {
@@ -1245,6 +1248,7 @@ export async function updateOrderCritical(
   checkedBy: string,
   options: { lifecycleAction?: 'order_delete' } = {},
 ) {
+  if (input.salesChannel !== undefined) throw new OrderInputValidationError('Направление продажи нельзя изменять.');
   // A manager may only use the two narrow, optimistic-concurrency-corrected
   // forms. Never accept the legacy full editor as a manager, including crafted
   // requests that contain the right safe fields AND additional mutations.

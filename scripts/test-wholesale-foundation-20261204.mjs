@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { calculateWholesaleMargin, normalizeSalesChannel } from '../worker/domains/wholesale-margin.ts'
+
+const migration='0145_wholesale_order_foundation.sql'
+const sql=new DatabaseSync(':memory:')
+try {
+ const files=fs.readdirSync('migrations').filter(x=>/^\d{4}.*\.sql$/.test(x)).sort()
+ assert.equal(files.filter(x=>x.startsWith('0145')).length,1)
+ assert.equal(files.at(-1),migration)
+ for(const file of files.filter(x=>x!==migration))sql.exec(fs.readFileSync('migrations/'+file,'utf8'))
+ sql.exec("INSERT INTO managers(id,name,is_active) VALUES(9981,'QA retail',1)")
+ sql.exec("INSERT INTO orders(id,external_id,order_date,source_type,manager_id,created_at,updated_at) VALUES(9981,'QA-PRE-CHANNEL','2026-12-04','warehouse',9981,'2026-12-04','2026-12-04')")
+ const before=sql.prepare('SELECT * FROM orders WHERE id=9981').get()
+ sql.exec(fs.readFileSync('migrations/'+migration,'utf8'))
+ const {sales_channel,...preserved}=sql.prepare('SELECT * FROM orders WHERE id=9981').get()
+ assert.equal(sales_channel,'retail')
+ assert.deepEqual(preserved,before)
+ const add=(id,channel,manager)=>sql.prepare("INSERT INTO orders(id,external_id,order_date,source_type,manager_id,created_at,updated_at,sales_channel) VALUES(?,?,'2026-12-04','warehouse',?,'2026-12-04','2026-12-04',?)").run(id,'QA-'+id,manager,channel)
+ add(9982,'wholesale',null)
+ assert.throws(()=>add(9983,'wholesale',9981),/CHECK constraint/)
+ assert.throws(()=>add(9984,'other',null),/CHECK constraint/)
+ assert.throws(()=>sql.exec("UPDATE orders SET manager_id=9981 WHERE id=9982"),/CHECK constraint/)
+ assert.throws(()=>sql.exec("UPDATE orders SET sales_channel='retail' WHERE id=9982"),/ORDER_SALES_CHANNEL_IMMUTABLE/)
+ assert.throws(()=>sql.exec("UPDATE orders SET sales_channel='wholesale',manager_id=NULL WHERE id=9981"),/ORDER_SALES_CHANNEL_IMMUTABLE/)
+ assert.equal(sql.prepare("SELECT COUNT(*) n FROM orders WHERE sales_channel='wholesale'").get().n,1)
+ assert(sql.prepare('PRAGMA table_info(order_items)').all().some(c=>c.name==='wholesale_unit_cost_snapshot'&&c.notnull===0))
+ console.log('WHOLESALE_ADDITIVE_SCHEMA_PASS: old rows preserved, channel immutable, no manager for wholesale, nullable cost')
+} finally {sql.close()}
+assert.equal(normalizeSalesChannel(undefined),'retail')
+assert.equal(normalizeSalesChannel('wholesale'),'wholesale')
+assert.throws(()=>normalizeSalesChannel(null))
+assert.throws(()=>normalizeSalesChannel('unknown'))
+const r=calculateWholesaleMargin([{quantity:3,saleAmount:180000,unitCostSnapshot:45000},{quantity:2,saleAmount:98000,unitCostSnapshot:41250}])
+assert.equal(r.revenue,278000)
+assert.equal(r.cost,217500)
+assert.equal(r.grossProfit,60500)
+assert.equal(r.marginPercent.toFixed(2),'21.76')
+assert.equal(calculateWholesaleMargin([{quantity:2,saleAmount:1000,unitCostSnapshot:600}]).marginPercent,-20)
+assert.equal(calculateWholesaleMargin([{quantity:1,saleAmount:1000,unitCostSnapshot:0}]).marginPercent,100)
+assert.equal(calculateWholesaleMargin([{quantity:1,saleAmount:1000,unitCostSnapshot:null}]).grossProfit,null)
+assert.equal(calculateWholesaleMargin([{quantity:1,saleAmount:0,unitCostSnapshot:500}]).marginPercent,null)
+assert.equal(calculateWholesaleMargin([{quantity:0,saleAmount:0,unitCostSnapshot:null}]).unpricedLines,0)
+assert.throws(()=>calculateWholesaleMargin([{quantity:1,saleAmount:1000,unitCostSnapshot:-1}]))
+assert.throws(()=>calculateWholesaleMargin([{quantity:2,saleAmount:1000,unitCostSnapshot:Number.MAX_SAFE_INTEGER}]))
+console.log('WHOLESALE_MARGIN_PASS: weighted margin, loss, confirmed zero cost, unknown cost, zero revenue and overflow')

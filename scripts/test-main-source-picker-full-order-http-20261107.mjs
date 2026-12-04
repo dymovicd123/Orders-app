@@ -92,6 +92,11 @@ const variants=[
  {id:98513,size:''}
 ]
 try{
+ const beforeWholesale=sql.prepare('SELECT COUNT(*) n FROM orders').get().n
+ const rejectedWholesale=await post({...make(98511,'СТАНДАРТ','qa-wholesale-stage1-disabled'),salesChannel:'wholesale',managerId:undefined,managerName:undefined})
+ assert.equal(rejectedWholesale.status,400,JSON.stringify(rejectedWholesale.body))
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM orders').get().n,beforeWholesale)
+ console.log('WHOLESALE_STAGE1_WRITE_CLOSED_PASS')
  for(const variant of variants){
   const requestId='qa-size-order-'+variant.id
   const payload=make(variant.id,variant.size,requestId)
@@ -100,6 +105,7 @@ try{
   const response=await post(payload)
   assert([200,201].includes(response.status),'Creating '+variant.size+' HTTP order failed '+JSON.stringify(response.body))
   assert(response.body.orderId>0)
+  assert.equal(sql.prepare('SELECT sales_channel FROM orders WHERE id=?').get(response.body.orderId).sales_channel,'retail')
   assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_delivery_expense_versions WHERE order_id=?').get(response.body.orderId).n,0,'Empty or zero delivery fields must never create a ledger record')
   const emptyExpenseResponse=await worker.fetch(new Request('https://test-only.invalid/api/orders/'+response.body.orderId+'/delivery-expenses',{method:'PUT',headers:{Cookie:'orders_session='+token,'Content-Type':'application/json'},body:JSON.stringify({requestId:'qa-empty-delivery-'+variant.id,expectedRevision:0,entries:[{date:'2026-11-07',method:'',amount:0}]})}),{DB:db})
   assert.equal(emptyExpenseResponse.status,200)

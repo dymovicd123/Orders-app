@@ -12,6 +12,7 @@ export interface Env {
 
 
 export type OrderInput = {
+  salesChannel?: 'retail' | 'wholesale';
   requestId?: string;
   externalId?: string;
   orderDate?: string;
