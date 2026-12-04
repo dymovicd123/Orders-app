@@ -12,10 +12,10 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {OrderReturnV2Flow} from './src/features/sections/OrderReturnV2Flow.tsx'
 const preview={ok:true,enabled:true,eligible:true,evidence:{orderVersion:'v1',lines:[{orderItemId:1,productName:'Платье',sourceType:'workshop',gender:'ЖЕН',color:'БЕЖЕВЫЙ',material:'СТАНДАРТ',length:'СТАНДАРТ',size:'40',proposedAction:'cancel_workshop_obligation',status:'Цех',message:'',requiresReview:false,availableQuantity:1,selectedQuantity:1,soldUnitPrice:9000,selectedSaleValue:9000}]},finance:{currentSale:9000,paidIn:3000,paidOut:0,netHeld:3000,maxRefund:3000,customerDebt:6000,customerOverpay:0}}
-window.__posts=[]
-window.fetch=async(url,init)=>{if(init?.method==='POST'){window.__posts.push(JSON.parse(init.body));return Response.json({ok:true,contractPosted:true,returnId:1,cashRefund:3000,remainingSale:0})}return Response.json(preview)}
+window.__posts=[];window.__referenceReads=0
+window.fetch=async(url,init)=>{if(url==='/api/reference-data'){window.__referenceReads++;await new Promise(r=>setTimeout(r,80));if(window.__referenceReads===1)return Response.json({ok:false},{status:503});return Response.json({ok:true,paymentMethods:['НАЛИЧКА','ТЕРМИНАЛ']})}if(init?.method==='POST'){window.__posts.push(JSON.parse(init.body));return Response.json({ok:true,contractPosted:true,returnId:1,cashRefund:3000,remainingSale:0})}return Response.json(preview)}
 const Picker=({value,onChange,disabled})=><select value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}><option value="">Выберите</option><option>НАЛИЧКА</option><option>ТЕРМИНАЛ</option></select>
-createRoot(document.getElementById('root')).render(<OrderReturnV2Flow order={{id:1,external_id:'ORD-1'}} formatMoney={n=>String(n)} SmartPickerInput={Picker} paymentMethods={['НАЛИЧКА','ТЕРМИНАЛ']} onSaved={()=>{}} onCancelled={()=>{}} onBack={()=>{}}/>)
+createRoot(document.getElementById('root')).render(<OrderReturnV2Flow order={{id:1,external_id:'ORD-1'}} formatMoney={n=>String(n)} SmartPickerInput={Picker} paymentMethods={[]} onSaved={()=>{}} onCancelled={()=>{}} onBack={()=>{}}/>)
 `
 const bundle=await build({stdin:{contents:app,loader:'jsx',resolveDir:process.cwd(),sourcefile:'return-payment-browser.jsx'},bundle:true,write:false,outdir:dir,format:'iife',platform:'browser',target:'chrome120',jsx:'automatic',logLevel:'error'})
 fs.writeFileSync(path.join(dir,'bundle.js'),bundle.outputFiles.find(x=>x.path.endsWith('.js')).text)
@@ -28,6 +28,12 @@ const edit=async(input,value)=>{input.focus();Object.getOwnPropertyDescriptor(HT
 const pick=async(i,value)=>{const sel=row(i).querySelector('select');sel.value=value;sel.dispatchEvent(new Event('change',{bubbles:true}));await wait(80)}
 ;(async()=>{try{
  await wait(350)
+ check(window.__referenceReads===1,'cold start must fetch canonical references')
+ check(row(1).querySelector('select').disabled,'unavailable dictionary disables payment selector')
+ check(btn('Оформить возврат').disabled,'unavailable dictionary blocks payout')
+ btn('Повторить загрузку').click();await wait(220)
+ check(window.__referenceReads===2,'retry must read reference API again')
+ check(row(1).querySelector('select').options.length===3&&!row(1).querySelector('select').disabled,'real dropdown must contain both active methods')
  check(row(1).querySelector('input').value==='3000','default refund must be 3000')
  await pick(1,'НАЛИЧКА')
  btn('+ Добавить ещё способ оплаты').click();await wait(80)

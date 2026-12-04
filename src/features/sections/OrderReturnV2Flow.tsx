@@ -66,6 +66,25 @@ export function OrderReturnV2Flow({
  const [manualRefund,setManualRefund]=useState(false)
  const [refundMethod,setRefundMethod]=useState('')
  const [split,setSplit]=useState<SplitMoneyDraft>(null)
+ const [loadedMethods,setLoadedMethods]=useState<string[]>([])
+ const [methodsState,setMethodsState]=useState<'loading'|'ready'|'error'>('loading')
+ const [methodsRetry,setMethodsRetry]=useState(0)
+ const suppliedMethods=(paymentMethods||[]).filter((v):v is string=>typeof v==='string'&&Boolean(v.trim()))
+ const availableMethods=suppliedMethods.length?suppliedMethods:loadedMethods
+ const haveSuppliedMethods=suppliedMethods.length>0
+ useEffect(()=>{
+   if(!orderId||haveSuppliedMethods)return
+   const controller=new AbortController()
+   setMethodsState('loading');setLoadedMethods([])
+   fetch('/api/reference-data',{credentials:'same-origin',cache:'no-store',signal:controller.signal}).then(async response=>{
+     if(!response.ok)throw Error('Справочник недоступен')
+     const data=await response.json()
+     const methods=Array.isArray(data.paymentMethods)?data.paymentMethods.filter((v:unknown)=>typeof v==='string'&&v.trim()):[]
+     if(data.ok!==true||!methods.length)throw Error('Нет активных способов оплаты')
+     if(!controller.signal.aborted){setLoadedMethods([...new Set<string>(methods)]);setMethodsState('ready')}
+   }).catch(()=>{if(!controller.signal.aborted)setMethodsState('error')})
+   return ()=>controller.abort()
+ },[orderId,haveSuppliedMethods,methodsRetry])
  const refundAmount=primaryAmount+(split?.amount||0)
  const [busy,setBusy]=useState(false)
  const [committed,setCommitted]=useState<any|null>(null)
@@ -162,7 +181,10 @@ export function OrderReturnV2Flow({
    if(!Number.isSafeInteger(refundAmount)||refundAmount<0||refundAmount>maxRefund){
      setError('Сумма возврата должна быть целой и не превышать полученные деньги.');return
    }
-   if(refundAmount>0&&!refundMethod.trim()){
+   if(refundAmount>0&&(!availableMethods.includes(refundMethod)||(split&&!availableMethods.includes(split.method)))){
+     setError('Выберите активные способы оплаты из справочника.');return
+   }
+   if(refundAmount>0&&(!availableMethods.includes(refundMethod)||(split&&!availableMethods.includes(split.method)))){
      setError('Выберите способ фактического возврата денег.');return
    }
    if(refundAmount>0&&!validSplit(refundAmount,refundMethod,split)){setError('Укажите другой второй способ и сумму меньше общей выплаты.');return}
@@ -320,8 +342,9 @@ export function OrderReturnV2Flow({
    </div>
    {eligible?<div className="mini-item order-payment-card">
       <div className="mini-item-head"><strong><span className="return-v2-step-number">2</span> Сколько денег возвращаем</strong></div>
-      <ReturnV2PaymentRow method={refundMethod} amount={primaryAmount} onMethod={value=>{if(busy||committed||unknownResult)return;setRefundMethod(value);requestRef.current=''}} onAmount={value=>{if(busy||committed||unknownResult)return;setManualRefund(true);setPrimaryAmount(value);requestRef.current=''}} max={maxRefund} disabled={busy||Boolean(committed)||unknownResult} index={1} SmartPickerInput={SmartPickerInput} paymentMethods={paymentMethods||[]}/>
-      <ReturnV2SplitPayment max={maxRefund} split={split} onChange={value=>{if(busy||committed||unknownResult)return;setManualRefund(true);if(value===null)setPrimaryAmount(refundAmount);setSplit(value);requestRef.current=''}} disabled={busy||Boolean(committed)||unknownResult} SmartPickerInput={SmartPickerInput} paymentMethods={paymentMethods||[]}/>
+      {!availableMethods.length&&<div role="status" className="field-hint">{methodsState==='error'?<>Не удалось загрузить способы оплаты. <button type="button" className="secondary compact" onClick={()=>setMethodsRetry(v=>v+1)}>Повторить загрузку</button></>:'Загрузка способов оплаты…'}</div>}
+      <ReturnV2PaymentRow method={refundMethod} amount={primaryAmount} onMethod={value=>{if(busy||committed||unknownResult)return;setRefundMethod(value);requestRef.current=''}} onAmount={value=>{if(busy||committed||unknownResult)return;setManualRefund(true);setPrimaryAmount(value);requestRef.current=''}} max={maxRefund} disabled={busy||Boolean(committed)||unknownResult} index={1} SmartPickerInput={SmartPickerInput} paymentMethods={availableMethods}/>
+      <ReturnV2SplitPayment max={maxRefund} split={split} onChange={value=>{if(busy||committed||unknownResult)return;setManualRefund(true);if(value===null)setPrimaryAmount(refundAmount);setSplit(value);requestRef.current=''}} disabled={busy||Boolean(committed)||unknownResult} SmartPickerInput={SmartPickerInput} paymentMethods={availableMethods}/>
       <div className="return-smart-summary" role="status" style={{margin:'12px 0'}}>
         <div><span>Всего выплатим клиенту</span><strong>{formatMoney(refundAmount)} ₸</strong></div>
         <div><span>Максимальная выплата</span><strong>{formatMoney(maxRefund)} ₸</strong></div>
@@ -346,7 +369,7 @@ export function OrderReturnV2Flow({
      key={`${orderId}:${preview.cancellation.postingId}`}
      orderId={orderId} cancellation={preview.cancellation}
      formatMoney={formatMoney} SmartPickerInput={SmartPickerInput}
-     paymentMethods={paymentMethods} onSaved={onCancelled}
+     paymentMethods={availableMethods} onSaved={onCancelled}
    />:null}
    {error?<div className="history-note is-danger" role="alert"><strong>{error}</strong>
      {unknownResult?<span>Не создавайте новый запрос. Повторите прежнее сохранение с теми же параметрами.</span>:null}

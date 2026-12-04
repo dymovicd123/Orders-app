@@ -53,7 +53,7 @@ export function OrderReturnV2Cancellation({
    if((cancellation.hasSent&&!shipped)||(cancellation.hasUnsent&&!reserved)){
      setError('Подтвердите отдельно статус отправленных и неотправленных товаров.');return
    }
-   if(cancellation.refundAmount>0&&(!cash||!method.trim())){
+   if(cancellation.refundAmount>0&&(!cash||!paymentMethods.includes(method)||(split&&!paymentMethods.includes(split.method)))){
      setError('До отмены деньги должны фактически вернуться магазину. Укажите способ поступления.');return
    }
    if(cancellation.refundAmount>0&&!validSplit(cancellation.refundAmount,method,split)){setError('Укажите другой второй способ и сумму меньше общей суммы.');return}
