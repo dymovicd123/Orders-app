@@ -1,5 +1,6 @@
 import type {AuthUser} from '../core/types.ts'
 import {json} from '../core/http.ts'
+import {readWholesaleReportExtras} from './wholesale-finance-report.ts'
 import {readWholesaleOrderMargin} from './wholesale-margin.ts'
 import {invalidWholesaleMarginOrders,wholesaleHistorySql} from './wholesale-lifecycle-margin.ts'
 const allowed=(user:AuthUser|null)=>user?.role==='admin'||(user?.role==='manager'&&user.employeeRole==='Менеджер')
@@ -94,6 +95,11 @@ export async function handleWholesaleRead(db:D1Database,request:Request,user:Aut
   if(url.pathname==='/api/wholesale/orders')return json(await listWholesaleOrders(db,url))
   const match=url.pathname.match(/^\/api\/wholesale\/orders\/(\d+)$/)
   if(match){const result=await readWholesaleDetails(db,Number(match[1]));return result?json({ok:true,...result}):json({ok:false,message:'Заказ не найден.'},{status:404})}
+  if(url.pathname==='/api/wholesale/report'){
+   if(user?.role!=='admin')return json({ok:false,message:'Нет доступа.'},{status:403})
+   const summary=await readSalesChannelSummary(db,url)
+   return json({...summary,...await readWholesaleReportExtras(db,summary.from,summary.to)})
+  }
   if(url.pathname==='/api/wholesale/summary'){
    if(user?.role!=='admin')return json({ok:false,message:'Нет доступа.'},{status:403})
    return json(await readSalesChannelSummary(db,url))

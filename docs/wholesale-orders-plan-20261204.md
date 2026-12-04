@@ -47,3 +47,6 @@ A paginated, set-based read validates completed exchange journals, rejects unpro
 
 ## Stage 6a — shared operational workspace
 Wholesale detail opens the existing operational table for exactly one wholesale order, with no manager column or retail aggregate and no duplicate shipment/return/edit engine. A separate selected wholesale record supplies the existing editor, debt, return and exchange forms without polluting retail state. The shared order detail returns the channel; editor payload omits manager fields. Existing preview section is explicitly unmounted outside its active tab. Full browser acceptance and activation still pending.
+
+## Stage 6b — channel finance report preview
+Admin reports now have retail, wholesale and combined views with current contract sales/debt, event-date payments/refunds/delivery, method totals and verified total wholesale gross margin (ratio of totals, not mean of percentages). Unverified costs suppress aggregate margin; >3000 wholesale orders require narrowing the period. Verified split-refund methods are allocated using existing financial evidence, otherwise the money remains unallocated. Word and PDF export the same visible selected data. Historical retained-only records are explicitly excluded and counted, so this is not yet a full retained-history report. No public write enabled. CI/browser export acceptance pending.
