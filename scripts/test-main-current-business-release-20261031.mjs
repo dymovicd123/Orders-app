@@ -7,6 +7,7 @@ const tests=[
  'scripts/test-wholesale-create-preview-20261204.mjs',
  'scripts/test-wholesale-read-20261204.mjs',
  'scripts/test-wholesale-operational-scope-20261204.mjs',
+ 'scripts/test-wholesale-operation-ui-20261204.mjs',
  'scripts/test-ci-historical-workflow-archive-20261108.mjs',
  'scripts/test-main-manager-three-workspaces-20261022.mjs',
  'scripts/test-main-product-kpi-20261027.mjs',

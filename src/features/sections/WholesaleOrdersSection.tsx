@@ -13,7 +13,7 @@ async function load<T>(apiFetch:Fetcher,path:string,signal:AbortSignal):Promise<
  if(!response.ok||!data.ok)throw new Error(data.message||'Не удалось загрузить данные.')
  return data as T
 }
-export function WholesaleOrdersSection({apiFetch,isAdmin,onCreate}:{apiFetch:Fetcher;isAdmin:boolean;onCreate:()=>void}){
+export function WholesaleOrdersSection({apiFetch,isAdmin,onCreate,onOpenOrder,refreshRevision=0}:{apiFetch:Fetcher;isAdmin:boolean;onCreate:()=>void;onOpenOrder:(id:number)=>Promise<boolean>;refreshRevision?:number}){
  const today=formatLocalDateInput()
  const [from,setFrom]=useState(today.slice(0,7)+'-01'),[to,setTo]=useState(today)
  const [offset,setOffset]=useState(0),[page,setPage]=useState<{orders:Order[];hasMore:boolean}|null>(null)
@@ -27,21 +27,21 @@ export function WholesaleOrdersSection({apiFetch,isAdmin,onCreate}:{apiFetch:Fet
   load<{orders:Order[];hasMore:boolean}>(apiFetch,'/api/wholesale/orders?'+new URLSearchParams({from,to,offset:String(offset)}),controller.signal)
    .then(value=>{if(!controller.signal.aborted)setPage(value)}).catch(e=>{if(!controller.signal.aborted)setError(String(e.message||e))})
   return ()=>controller.abort()
- },[apiFetch,from,to,offset,revision])
+ },[apiFetch,from,to,offset,revision,refreshRevision])
  useEffect(()=>{
   const controller=new AbortController()
   setDetail(null);setDetailError('')
   if(selected!==null)load<Detail>(apiFetch,'/api/wholesale/orders/'+selected,controller.signal)
    .then(value=>{if(!controller.signal.aborted)setDetail(value)}).catch(e=>{if(!controller.signal.aborted)setDetailError(String(e.message||e))})
   return ()=>controller.abort()
- },[apiFetch,selected,revision])
+ },[apiFetch,selected,revision,refreshRevision])
  useEffect(()=>{
   const controller=new AbortController()
   setSummary(null);setSummaryError('')
   if(isAdmin&&from&&to&&from<=to)load<{rows:Summary[];all:Summary}>(apiFetch,'/api/wholesale/summary?'+new URLSearchParams({from,to}),controller.signal)
    .then(value=>{if(!controller.signal.aborted)setSummary(value)}).catch(e=>{if(!controller.signal.aborted)setSummaryError(String(e.message||e))})
   return ()=>controller.abort()
- },[apiFetch,isAdmin,from,to,revision])
+ },[apiFetch,isAdmin,from,to,revision,refreshRevision])
  return <article className="card wide sector-orders" id="wholesale-list">
   <div className="create-hero"><div><div className="card-label">Оптовые заказы</div></div><button className="primary" type="button" onClick={onCreate}>Создать оптовый заказ</button></div>
   <div className="form-grid edit-grid">
@@ -50,8 +50,8 @@ export function WholesaleOrdersSection({apiFetch,isAdmin,onCreate}:{apiFetch:Fet
    <button type="button" className="secondary" onClick={()=>setRevision(v=>v+1)}>Обновить</button>
   </div>
   {error?<p role="alert">{error}</p>:!page?<p>Загрузка…</p>:<>
-   <div style={{overflowX:'auto'}}><table><thead><tr>{['Заказ','Дата','Клиент','Город','Кол-во','Сумма','Себестоимость','Валовая прибыль','Маржа','Оплачено','Долг'].map(x=><th key={x}>{x}</th>)}</tr></thead>
-   <tbody>{page.orders.map(o=><tr key={o.id}><td><button className="secondary compact" type="button" onClick={()=>setSelected(o.id)}>{o.external_id}</button></td><td>{o.order_date}</td><td>{o.customer_name||'—'}{o.customer_phone&&<div>{o.customer_phone}</div>}</td><td>{o.city||'—'}</td><td>{o.quantity}</td><td>{money(o.total_amount)}</td><td>{money(o.cost)}</td><td>{money(o.grossProfit)}</td><td>{percent(o.marginPercent)}</td><td>{money(o.received_amount)}</td><td>{money(o.debt_amount)}</td></tr>)}</tbody></table></div>
+   <div style={{overflowX:'auto'}}><table><thead><tr>{['Заказ','Дата','Клиент','Город','Кол-во','Сумма','Себестоимость','Валовая прибыль','Маржа','Оплачено','Долг','Действия'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+   <tbody>{page.orders.map(o=><tr key={o.id}><td><button className="secondary compact" type="button" onClick={()=>setSelected(o.id)}>{o.external_id}</button></td><td>{o.order_date}</td><td>{o.customer_name||'—'}{o.customer_phone&&<div>{o.customer_phone}</div>}</td><td>{o.city||'—'}</td><td>{o.quantity}</td><td>{money(o.total_amount)}</td><td>{money(o.cost)}</td><td>{money(o.grossProfit)}</td><td>{percent(o.marginPercent)}</td><td>{money(o.received_amount)}</td><td>{money(o.debt_amount)}</td><td><button className="secondary compact" type="button" onClick={()=>void onOpenOrder(o.id)}>Открыть</button></td></tr>)}</tbody></table></div>
    {!page.orders.length&&<p>Заказов за выбранный период нет.</p>}
    <div className="actions"><button className="secondary" disabled={offset===0} onClick={()=>setOffset(v=>Math.max(0,v-50))}>Назад</button><span>Страница {Math.floor(offset/50)+1}</span><button className="secondary" disabled={!page.hasMore} onClick={()=>setOffset(v=>v+50)}>Далее</button></div>
   </>}

@@ -2732,10 +2732,11 @@ export async function getOrder(db: D1Database, id: number) {
   const pricingModeSelect = pricingFoundationEnabled
     ? 'o.pricing_mode'
     : "'legacy_manual_total' AS pricing_mode";
+  const salesChannel = await isWholesaleOrder(db,id) ? 'wholesale' : 'retail';
   const order = await db.prepare(
     `SELECT
-      o.id, o.external_id, o.order_date, o.manager_id, o.customer_id,
-      CASE WHEN m.id IS NOT NULL THEN m.name WHEN NULLIF(TRIM(COALESCE(o.manager_snapshot_name, '')), '') IS NOT NULL THEN o.manager_snapshot_name || ' · исторический менеджер' ELSE 'Менеджер требует уточнения' END AS manager_name,
+      '${salesChannel}' AS sales_channel, o.id, o.external_id, o.order_date, o.manager_id, o.customer_id,
+      CASE WHEN '${salesChannel}' = 'wholesale' THEN '' WHEN m.id IS NOT NULL THEN m.name WHEN NULLIF(TRIM(COALESCE(o.manager_snapshot_name, '')), '') IS NOT NULL THEN o.manager_snapshot_name || ' · исторический менеджер' ELSE 'Менеджер требует уточнения' END AS manager_name,
       o.manager_snapshot_name,
       COALESCE(m.color_key, '#64748B') AS manager_color,
       c.phone_normalized AS customer_phone,

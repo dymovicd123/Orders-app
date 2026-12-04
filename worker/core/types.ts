@@ -79,6 +79,7 @@ export type OrderInput = {
 
 
 export type OrderListRow = {
+  sales_channel?: 'retail' | 'wholesale';
   id: number;
   external_id: string;
   order_date: string;

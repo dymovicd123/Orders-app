@@ -864,6 +864,7 @@ export type ExchangeHistoryEntry = {
 
 
 export type OrderRecord = {
+  sales_channel?: 'retail' | 'wholesale'
   id: number
   external_id: string
   order_date: string

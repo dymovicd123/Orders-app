@@ -986,7 +986,7 @@ export function createEditorDraft(order: OrderRecord): EditorDraft {
   return {
     orderDate: order.order_date,
     managerId: Number(order.manager_id || 0),
-    managerName: order.manager_name || '',
+    managerName: order.sales_channel === 'wholesale' ? '' : order.manager_name || '',
     customerPhone: order.customer_phone || '',
     customerName: order.customer_name || '',
     city: order.city || '',
