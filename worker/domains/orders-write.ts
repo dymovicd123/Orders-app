@@ -1111,19 +1111,33 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       if (criticalOperation.row.step !== 'validated') {
         throw new CriticalOperationConflictError('Безопасное создание заказа остановилось на неожиданном этапе. Повторите сохранение после обновления страницы.');
       }
-      const orderStatement = pricingMode === 'itemized_v1'
+      const orderStatement = wholesalePlan
         ? db.prepare(
           `INSERT INTO orders (
             external_id, order_date, manager_id, manager_snapshot_name, customer_id, customer_name_override, city,
             delivery_type, order_payment_method, source_type, workshop_status, order_status, pricing_mode, total_amount,
-            received_amount, debt_amount, return_amount, comment, shipping_status, created_at, updated_at${wholesalePlan ? ', sales_channel, wholesale_created_by_user_id' : ''}
-          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'itemized_v1', ?, ?, ?, 0, ?, 'not_sent', ?, ?${wholesalePlan ? ", 'wholesale', ?" : ''}
+            received_amount, debt_amount, return_amount, comment, shipping_status, created_at, updated_at, sales_channel, wholesale_created_by_user_id
+          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'itemized_v1', ?, ?, ?, 0, ?, 'not_sent', ?, ?, 'wholesale', ?
           FROM critical_operations
           WHERE request_id = ? AND status = 'started' AND step = 'validated' AND lease_token = ?`
         ).bind(
           externalId, orderDate, managerId, managerName, customerId, customerId ? null : (cleanText(plan.customerName) || cleanText(input.customerName) || null), city || null, deliveryType || null, orderPaymentMethod || null,
           sourceType, workshopStatus, orderStatus, totals.totalAmount, totals.receivedAmount, totals.debtAmount,
-          comment || null, createdAt, createdAt, ...(wholesalePlan ? [plan.wholesaleActorId] : []), criticalOperation.requestId, criticalOperation.leaseToken,
+          comment || null, createdAt, createdAt, plan.wholesaleActorId, criticalOperation.requestId, criticalOperation.leaseToken,
+        )
+        : pricingMode === 'itemized_v1'
+        ? db.prepare(
+          `INSERT INTO orders (
+            external_id, order_date, manager_id, manager_snapshot_name, customer_id, customer_name_override, city,
+            delivery_type, order_payment_method, source_type, workshop_status, order_status, pricing_mode, total_amount,
+            received_amount, debt_amount, return_amount, comment, shipping_status, created_at, updated_at
+          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'itemized_v1', ?, ?, ?, 0, ?, 'not_sent', ?, ?
+          FROM critical_operations
+          WHERE request_id = ? AND status = 'started' AND step = 'validated' AND lease_token = ?`
+        ).bind(
+          externalId, orderDate, managerId, managerName, customerId, customerId ? null : (cleanText(plan.customerName) || cleanText(input.customerName) || null), city || null, deliveryType || null, orderPaymentMethod || null,
+          sourceType, workshopStatus, orderStatus, totals.totalAmount, totals.receivedAmount, totals.debtAmount,
+          comment || null, createdAt, createdAt, criticalOperation.requestId, criticalOperation.leaseToken,
         )
         : db.prepare(
           `INSERT INTO orders (

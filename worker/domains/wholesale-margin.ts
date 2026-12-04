@@ -66,7 +66,7 @@ export async function readWholesaleOrderMargin(db: D1Database, orderId: number) 
     FROM order_items WHERE order_id=? AND quantity>0 ORDER BY id`).bind(orderId)
     .all<{id:number;product_name_snapshot:string;quantity:number;line_total:number;wholesale_unit_cost_snapshot:number|null}>()
   const lines = (result.results || []).map(row => ({
-    itemId:row.id, productName:row.product_name_snapshot, quantity:row.quantity,
+    itemId:row.id, productName:row.product_name_snapshot,
     saleAmount:row.line_total, unitCostSnapshot:row.wholesale_unit_cost_snapshot,
     ...calculateWholesaleMargin([{quantity:row.quantity,saleAmount:row.line_total,unitCostSnapshot:row.wholesale_unit_cost_snapshot}]),
   }))
