@@ -459,6 +459,38 @@ try{
  assert.equal(displayed.wholesaleMargin.grossProfit,16000)
  assert.equal((await enabledCall(98993,'GET',operationalPath)).status,403)
  console.log('WHOLESALE_OPERATIONAL_LIST_HTTP_PASS')
+ const channelPeriod='startDate=2026-11-07&endDate=2026-11-07'
+ const scopedReports={}
+ for(const channel of ['all','retail','wholesale']){
+  const response=await enabledCall(98501,'GET','/api/reports/finance?scope=finance&'+channelPeriod+'&salesChannel='+channel)
+  assert.equal(response.status,200,JSON.stringify(response.body))
+  assert.equal(response.body.salesChannel,channel)
+  scopedReports[channel]=response.body
+ }
+ const w=scopedReports.wholesale.overview,r=scopedReports.retail.overview,a=scopedReports.all.overview
+ assert.equal(w.totalSales,46000)
+ assert.equal(w.grossReceived,8000)
+ assert.equal(w.deliveryExpensesTotal,500)
+ assert.equal(w.orderCount,1)
+ for(const key of ['orderCount','totalSales','grossReceived','totalReturned','deliveryExpensesTotal','netCash','currentDebt']){
+  assert.equal(a[key],Number(w[key])+Number(r[key]),key+' must reconcile across channels')
+ }
+ const retailManagers=await enabledCall(98501,'GET','/api/reports/finance?reportType=managers&'+channelPeriod+'&salesChannel=all')
+ assert.equal(retailManagers.status,200,JSON.stringify(retailManagers.body))
+ assert.equal(retailManagers.body.salesChannel,'retail')
+ assert.equal(retailManagers.body.overview.totalSales,r.totalSales)
+ const products=await enabledCall(98501,'GET','/api/reports/finance?reportType=products&'+channelPeriod+'&salesChannel=wholesale')
+ assert.equal(products.status,200,JSON.stringify(products.body))
+ assert.equal(products.body.reports.products.reduce((sum,row)=>sum+Number(row.quantity),0),2)
+ const paymentReport=await enabledCall(98501,'GET','/api/reports/finance?reportType=payments&'+channelPeriod+'&salesChannel=wholesale')
+ assert.equal(paymentReport.status,200,JSON.stringify(paymentReport.body))
+ assert.equal(paymentReport.body.overview.grossReceived,8000)
+ assert.equal(paymentReport.body.overview.deliveryExpensesTotal,500)
+ const history=await enabledCall(98501,'GET','/api/finance/money-history?dateFrom=2026-11-07&dateTo=2026-11-07&salesChannel=wholesale&includeLegacy=1')
+ assert.equal(history.status,200,JSON.stringify(history.body))
+ assert(history.body.events.every(event=>event.orderId===made.orderId))
+ console.log('FINANCE_CHANNEL_HTTP_RECONCILIATION_PASS')
+
  sql.prepare("UPDATE catalog_execution_prices SET cost_price=17000 WHERE stock_position_id=? AND category='adult'").run(executionId)
  const replayHttp=await enabledCall(98992,'POST','/api/orders',payload)
  assert.equal(replayHttp.status,201,JSON.stringify(replayHttp.body))

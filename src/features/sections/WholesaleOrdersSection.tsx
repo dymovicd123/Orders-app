@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import type {WholesaleOrderPage} from '../../app/types'
 import {formatLocalDateInput,formatMoney} from '../../app/utils'
 type Fetcher=(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>
@@ -15,6 +15,7 @@ async function load<T>(apiFetch:Fetcher,path:string,signal:AbortSignal):Promise<
  return data as T
 }
 export function WholesaleOrdersSection({apiFetch,costCorrectionEnabled=false,onCreate,refreshRevision=0,offset,onOffsetChange,onPage,selected,onSelect}:{apiFetch:Fetcher;costCorrectionEnabled?:boolean;onCreate:()=>void;refreshRevision?:number;offset:number;onOffsetChange:(offset:number)=>void;onPage:(page:WholesaleOrderPage|null)=>void;selected:number|null;onSelect:(id:number|null)=>void}){
+ const dialogRef=useRef<HTMLDialogElement>(null)
  const today=formatLocalDateInput()
  const [from,setFrom]=useState(today.slice(0,7)+'-01'),[to,setTo]=useState(today)
  const [query,setQuery]=useState(''),[shippingStatus,setShippingStatus]=useState('all'),[search,setSearch]=useState('')
@@ -22,6 +23,13 @@ export function WholesaleOrdersSection({apiFetch,costCorrectionEnabled=false,onC
  const [detail,setDetail]=useState<Detail|null>(null)
  const [error,setError]=useState(''),[detailError,setDetailError]=useState(''),[revision,setRevision]=useState(0)
  const [costDraft,setCostDraft]=useState<CostDraft|null>(null),[costBusy,setCostBusy]=useState(false),[costError,setCostError]=useState(''),[costHistoryOpen,setCostHistoryOpen]=useState(false)
+ useEffect(()=>{
+  const dialog=dialogRef.current
+  if(!dialog||selected===null)return
+  const previous=document.activeElement as HTMLElement|null
+  if(!dialog.open)dialog.showModal()
+  return ()=>{if(dialog.open)dialog.close();if(previous?.isConnected)previous.focus({preventScroll:true})}
+ },[selected])
  async function saveCost(){
   if(!costCorrectionEnabled||!costDraft||selected===null||costBusy)return
   const {line,value,reason,requestId}=costDraft
@@ -63,10 +71,10 @@ export function WholesaleOrdersSection({apiFetch,costCorrectionEnabled=false,onC
    <div className="actions"><button type="button" className="secondary" disabled={costBusy} onClick={()=>{onOffsetChange(0);onSelect(null);setSearch(query.trim());setRevision(v=>v+1)}}>Показать</button><button type="button" className="secondary" disabled={costBusy} onClick={()=>{setFrom(today.slice(0,7)+'-01');setTo(today);setQuery('');setSearch('');setShippingStatus('all');onOffsetChange(0);onSelect(null)}}>Сбросить</button><button type="button" className="primary" onClick={onCreate}>Создать оптовый заказ</button></div>
   </div>
   {error?<p role="alert">{error}</p>:loading?<p role="status">Загрузка заказов…</p>:null}
-  {selected!==null&&<section className="order-step-card" id="wholesale-cost-details"><div className="actions"><h3>Себестоимость и прибыль по товарам</h3><button className="secondary compact" disabled={costBusy} onClick={()=>{onSelect(null);setCostDraft(null)}}>Закрыть</button></div>
+  {selected!==null&&<dialog ref={dialogRef} className="order-step-card" id="wholesale-cost-details" aria-labelledby="wholesale-cost-title" onCancel={e=>{e.preventDefault();if(!costBusy)onSelect(null)}} onClick={e=>{if(e.target===e.currentTarget&&!costBusy)onSelect(null)}} style={{width:'min(980px, calc(100vw - 32px))',maxHeight:'85dvh',overflow:'auto',margin:'auto',padding:20,border:'1px solid #cbd5e1',borderRadius:16,boxShadow:'0 20px 80px #0004',color:'inherit',background:'var(--card, #fff)'}}><style>{'#wholesale-cost-details::backdrop{background:rgba(15,23,42,.55)}'}</style><div className="actions" style={{justifyContent:'space-between',alignItems:'center'}}><h3 id="wholesale-cost-title">Себестоимость и прибыль по товарам</h3><button className="secondary compact" disabled={costBusy} onClick={()=>{onSelect(null);setCostDraft(null)}}>Закрыть</button></div>
    {detailError?<p role="alert">{detailError}</p>:!detail?<p>Загрузка…</p>:!detail.reconciled?<p>Расчёт требует проверки.</p>:<div className="table-shell" style={{overflowX:'auto'}}><table className="data-table" style={{minWidth:760,width:'100%'}}><thead><tr>{['Товар','Кол-во','Продажа','Себест. за шт.','Себестоимость','Прибыль','Маржа'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{detail.lines.map(l=><tr key={l.itemId}><td>{l.productName}</td><td>{l.quantity}</td><td>{money(l.saleAmount)}</td><td>{money(l.unitCostSnapshot)}{costCorrectionEnabled&&<div><button type="button" className="secondary compact" disabled={costBusy} onClick={()=>{setCostError('');setCostDraft({line:l,value:l.unitCostSnapshot===null?'':String(l.unitCostSnapshot),reason:'',requestId:crypto.randomUUID()})}}>Исправить</button></div>}</td><td>{money(l.cost)}</td><td>{money(l.grossProfit)}</td><td>{percent(l.marginPercent)}</td></tr>)}</tbody></table></div>}
    {costCorrectionEnabled&&costDraft&&<div className="order-step-card"><h3>Коррекция себестоимости</h3><div>{costDraft.line.productName} · текущая за шт.: {money(costDraft.line.unitCostSnapshot)}</div><div className="form-grid"><label><span>Новая себестоимость за шт.</span><input type="number" min="0" max="1000000000" step="1" value={costDraft.value} disabled={costBusy} onChange={e=>setCostDraft(d=>d?{...d,value:e.target.value,requestId:crypto.randomUUID()}:null)}/></label><label><span>Причина</span><input maxLength={500} value={costDraft.reason} disabled={costBusy} onChange={e=>setCostDraft(d=>d?{...d,reason:e.target.value,requestId:crypto.randomUUID()}:null)}/></label></div>{costError&&<p role="alert">{costError}</p>}<div className="actions"><button className="primary" disabled={costBusy} onClick={()=>void saveCost()}>{costBusy?'Сохраняю…':'Сохранить'}</button><button className="secondary" disabled={costBusy} onClick={()=>setCostDraft(null)}>Отмена</button></div></div>}
    {costCorrectionEnabled&&!!detail?.costHistory?.length&&<><button className="secondary compact" onClick={()=>setCostHistoryOpen(v=>!v)}>{costHistoryOpen?'Скрыть историю':'История себестоимости'}</button>{costHistoryOpen&&<div style={{overflowX:'auto'}}><table className="data-table"><thead><tr>{['Дата','Товар','Было за шт.','Стало за шт.','Причина','Пользователь'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{detail.costHistory.map(h=><tr key={h.request_id}><td>{h.created_at}</td><td>{h.product_name}</td><td>{money(h.previous_cost)}</td><td>{money(h.next_cost)}</td><td>{h.reason}</td><td>{h.actor_user_id}</td></tr>)}</tbody></table></div>}</>}
-  </section>}
+  </dialog>}
  </article>
 }

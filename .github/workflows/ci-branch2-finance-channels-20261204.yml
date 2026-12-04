@@ -1,0 +1,25 @@
+name: Branch2 finance channel acceptance
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'worker/domains/finance-channel.ts'
+      - 'src/features/finance/SalesChannelSelector.tsx'
+      - '.github/workflows/ci-branch2-finance-channels-20261204.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-main-source-picker-full-order-http-20261107.mjs
+      - run: node scripts/test-wholesale-browser-20261204.mjs
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=moderate

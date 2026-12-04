@@ -1,3 +1,4 @@
+import { retailOnlyReport, type SalesChannel } from './features/finance/SalesChannelSelector'
 import {TargetSection} from './features/sections/TargetSection'
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from 'react'
 import './styles/00-foundation.css'
@@ -626,6 +627,9 @@ function App() {
   const [activityFilters, setActivityFilters] = useState({ q: '', eventType: 'all', orderId: '' })
   const [financeReportFilters, setFinanceReportFilters] = useState({ dateFrom: getPeriodRange('month').dateFrom, dateTo: getPeriodRange('month').dateTo })
   const [financeReportType, setFinanceReportType] = useState<FinanceReportType>('payments')
+  const [financeSalesChannel,setFinanceSalesChannel] = useState<SalesChannel>('all')
+  const [reportSalesChannel,setReportSalesChannel] = useState<SalesChannel>('all')
+  const effectiveReportChannel = retailOnlyReport(financeReportType) ? 'retail' : reportSalesChannel
   const {
     moneyHistory,
     moneyHistoryBusy,
@@ -637,7 +641,7 @@ function App() {
     moneyHistoryHasMore,
     moneyHistorySummary,
     loadMoneyHistory,
-  } = useMoneyHistoryWorkspace({ apiFetch, financeReportFilters })
+  } = useMoneyHistoryWorkspace({ apiFetch, financeReportFilters, salesChannel: wholesalePreview&&isAdmin ? financeSalesChannel : 'all' })
   const [financeMode, setFinanceMode] = useState<'summary' | 'payments' | 'debts' | 'returns' | 'methods' | 'cash' | 'dds'>('summary')
   const [cashRegister, setCashRegister] = useState<CashRegisterResponse | null>(null)
   const [cashRegisterBusy, setCashRegisterBusy] = useState(false)
@@ -1880,7 +1884,7 @@ function App() {
     if (activeSector === 'reports') {
       void loadFinanceReports()
     }
-  }, [activeSector, authReady, financeReportType, isAdmin])
+  }, [activeSector, authReady, financeReportType, effectiveReportChannel, wholesalePreview, isAdmin])
 
   useEffect(() => {
     if (!authReady || activeSector !== 'finance' || financeMode !== 'cash') return
@@ -1902,7 +1906,7 @@ function App() {
       void loadFinanceReports(financeReportFilters)
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [activeSector, authReady, financeMode, financeReportFilters.dateFrom, financeReportFilters.dateTo])
+  }, [activeSector, authReady, financeMode, financeSalesChannel, wholesalePreview, financeReportFilters.dateFrom, financeReportFilters.dateTo])
 
 
   useEffect(() => {
@@ -1912,7 +1916,7 @@ function App() {
       void loadMoneyHistory()
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [activeSector, authReady, financeMode, financeReportFilters.dateFrom, financeReportFilters.dateTo, moneyHistoryQuery, moneyHistoryType.flow, moneyHistoryType.operation, moneyHistoryType.trace])
+  }, [activeSector, authReady, financeMode, financeSalesChannel, wholesalePreview, financeReportFilters.dateFrom, financeReportFilters.dateTo, moneyHistoryQuery, moneyHistoryType.flow, moneyHistoryType.operation, moneyHistoryType.trace])
 
   const {
     loadReferencesData: loadReferencesDataAction,
@@ -2100,7 +2104,7 @@ function App() {
 
   function loadFinanceReports(nextFilters = financeReportFilters, options: { force?: boolean; scope?: 'full' | 'finance' } = {}) {
     const scope = options.scope || (activeSector === 'finance' ? 'finance' : 'full')
-    return loadFinanceReportsForRange(nextFilters, { ...options, scope, reportType: activeSector === 'reports' ? financeReportType : undefined })
+    return loadFinanceReportsForRange(nextFilters, { ...options, scope, reportType: activeSector === 'reports' ? financeReportType : undefined, salesChannel: wholesalePreview&&isAdmin ? (activeSector === 'reports' ? effectiveReportChannel : financeSalesChannel) : undefined })
   }
 
   function refreshFinanceReportsIfVisible() {
@@ -4063,7 +4067,7 @@ function removeDebtPayment(index: number) {
         <OrdersTableSection key={orderPanel==='wholesale-list'?'wholesale':'retail'} ctx={{ correctMistakenOrderShipping, correctOrderMetadata, correctRecordedOrderItemPrice, correctRecordedOrderItemPrices, loadRetiredExchangePriceOptions, correctRecordedPaymentMethod, correctRetiredExchangePrice, loadExchangeCancellationPreview, loadOrderExchangeCancellationPlan, cancelOrderExchangeChain, loadOrderReturnCancellationChoices, cancelOrderReturnChoice, loadAdminOrderDeletePreview, deleteOrderAsAdmin, executeAdminDeleteChain, confirmAdminDeletePhysicalBeforeChain, expandedOrderItemCounts, expandOrderItems, filters, formatDateShort, formatMoney, handleEditOrder, handleOpenDebt, handleOpenExchange, handleOpenReturn, isAdmin, canManageOrderEdit, ManagerBadge, markOrderSentToClient, apiFetch, askActionConfirmation, askStockResolution,
         onShipmentChange: async () => { invalidateInventoryStockCaches(true); if(orderPanel==='wholesale-list'){setWholesaleOrder(null);setWholesaleReadRevision(v=>v+1);return true} return (await loadDashboard(false)) != null },
         onDeliveryExpenseChange: () => { invalidateFinanceReadCaches(); if(orderPanel==='wholesale-list')setWholesaleReadRevision(v=>v+1) },
-        setMessage, setOrderCatalogResolutionOrder, openOrderStockHandover, normalizeSuggestion, ordinaryOrdersSeparated: true, wholesaleMode: orderPanel==='wholesale-list', onWholesaleMargin:(id:number)=>{setWholesaleCostOrderId(id);window.setTimeout(()=>document.getElementById('wholesale-cost-details')?.scrollIntoView({behavior:'smooth',block:'start'}),100)}, orderFinanceBusy: ordersFinanceBusy, orderFinanceReport: ordersFinanceReport, orderPanelStyle, orders: orderPanel==='wholesale-list' ? (wholesalePage?.orders||[]) : orders, restoreArchivedOrder, savingOrder, sectorStyle, selectedOrderId, setExpandedOrderItemCounts, shippingStatusLabel, suggestionValues, busy, changeOrderPage: orderPanel==='wholesale-list' ? async (direction:'previous'|'next')=>{setWholesaleCostOrderId(null);setWholesaleOffset(v=>Math.max(0,v+(direction==='next'?50:-50)))} : changeOrderPage, orderPageInfo: orderPanel==='wholesale-list' ? wholesalePage||{offset:0,limit:50,totalCount:0,hasMore:false,hasPrevious:false} : orderPageInfo, summarizeOrderItemLines, summarizeOrderPaymentLines, summary, waitingDaysLabel }} />
+        setMessage, setOrderCatalogResolutionOrder, openOrderStockHandover, normalizeSuggestion, ordinaryOrdersSeparated: true, wholesaleMode: orderPanel==='wholesale-list', onWholesaleMargin:(id:number)=>setWholesaleCostOrderId(id), orderFinanceBusy: ordersFinanceBusy, orderFinanceReport: ordersFinanceReport, orderPanelStyle, orders: orderPanel==='wholesale-list' ? (wholesalePage?.orders||[]) : orders, restoreArchivedOrder, savingOrder, sectorStyle, selectedOrderId, setExpandedOrderItemCounts, shippingStatusLabel, suggestionValues, busy, changeOrderPage: orderPanel==='wholesale-list' ? async (direction:'previous'|'next')=>{setWholesaleCostOrderId(null);setWholesaleOffset(v=>Math.max(0,v+(direction==='next'?50:-50)))} : changeOrderPage, orderPageInfo: orderPanel==='wholesale-list' ? wholesalePage||{offset:0,limit:50,totalCount:0,hasMore:false,hasPrevious:false} : orderPageInfo, summarizeOrderItemLines, summarizeOrderPaymentLines, summary, waitingDaysLabel }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'list'} label="Детали заказа">
@@ -4094,11 +4098,11 @@ function removeDebtPayment(index: number) {
         <PlanSection ctx={{ apiFetch, askActionConfirmation, currentManagerId: authUser?.managerId || 0, deleteDepartmentPlan, deleteManagerPlan, departmentPlanDraft, editDepartmentPlan, editManagerPlan, exportPlanReportWord, formatDateShort, formatMoney, formatPercent, FriendlyNumberInput, isAdmin, loadPlans, ManagerBadge, ManagerPicker, managerPlanDraft, planBusy, planFilters, planReport, printPlanReportPdf, references, saveDepartmentPlan, saveManagerPlan, sectorStyle, setDepartmentPlanDraft, setManagerPlanDraft, setPlanFilters }} />
         </DeferredSection>
         <DeferredSection active={activeSector === 'finance'} label="Финансы">
-        <FinanceSection ctx={{ apiFetch, active: activeSector === 'finance' && authReady, accessRole, financeMode, financeReportBusy, financeReportFilters, getPeriodRange, sectorStyle, setFinanceReportFilters, financeDashboardCtx: { apiFetch, canManageFinance, cashMovementDraft, cashRegister, cashRegisterBusy, cashRegisterCycles, cashRegisterCyclesBusy, cashRegisterCyclesHasMore, cashRegisterCyclesOpen, cashSetupAmount, cashReconcileAmount, cashReconcileComment, financeMethodDraft, financeMethodsBusy, financeMode, financePaymentMethods, financeReport, financeReportBusy, moneyHistory, moneyHistoryBusy, moneyHistoryError, moneyHistoryHasMore, moneyHistoryQuery, moneyHistorySummary, moneyHistoryType, loadMoneyHistory, setMoneyHistoryQuery, setMoneyHistoryType, reloadFinanceReports, formatDateShort, formatMoney, formatPercent, FriendlyNumberInput, isAdmin, loadCashRegister, loadCashRegisterCycles, loadFinancePaymentMethods, ManagerBadge, managerColorFor, normalizeSuggestion, openOrderFromFinance, removeFinancePaymentMethod, saveCashRegisterMovement, saveFinancePaymentMethod, setCashMovementDraft, setCashRegisterCyclesOpen, setCashSetupAmount, setCashReconcileAmount, setCashReconcileComment, setupCashRegister, activateCashRegister, setCashAutoTracking, reconcileCashRegister, reverseCashRegisterMovement, resetCashRegisterCycle, setFinanceMethodDraft, setFinanceMode } }} />
+        <FinanceSection ctx={{ salesChannelsEnabled: wholesalePreview&&isAdmin, salesChannel: financeSalesChannel, setSalesChannel: setFinanceSalesChannel, apiFetch, active: activeSector === 'finance' && authReady, accessRole, financeMode, financeReportBusy, financeReportFilters, getPeriodRange, sectorStyle, setFinanceReportFilters, financeDashboardCtx: { apiFetch, canManageFinance, cashMovementDraft, cashRegister, cashRegisterBusy, cashRegisterCycles, cashRegisterCyclesBusy, cashRegisterCyclesHasMore, cashRegisterCyclesOpen, cashSetupAmount, cashReconcileAmount, cashReconcileComment, financeMethodDraft, financeMethodsBusy, financeMode, financePaymentMethods, financeReport, financeReportBusy, moneyHistory, moneyHistoryBusy, moneyHistoryError, moneyHistoryHasMore, moneyHistoryQuery, moneyHistorySummary, moneyHistoryType, loadMoneyHistory, setMoneyHistoryQuery, setMoneyHistoryType, reloadFinanceReports, formatDateShort, formatMoney, formatPercent, FriendlyNumberInput, isAdmin, loadCashRegister, loadCashRegisterCycles, loadFinancePaymentMethods, ManagerBadge, managerColorFor, normalizeSuggestion, openOrderFromFinance, removeFinancePaymentMethod, saveCashRegisterMovement, saveFinancePaymentMethod, setCashMovementDraft, setCashRegisterCyclesOpen, setCashSetupAmount, setCashReconcileAmount, setCashReconcileComment, setupCashRegister, activateCashRegister, setCashAutoTracking, reconcileCashRegister, reverseCashRegisterMovement, resetCashRegisterCycle, setFinanceMethodDraft, setFinanceMode } }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'reports'} label="Отчёты">
-        <ReportsSection ctx={{ wholesaleReportsEnabled: wholesalePreview&&isAdmin, reportsActive: activeSector==='reports', financeReportBusy, financeReportFilters, financeReportOptions, financeReportType, getPeriodRange, reloadFinanceReports, sectorStyle, setFinanceReportFilters, setFinanceReportType, financeReportContentCtx: { apiFetch, openOrderFromFinance, exportSelectedFinanceReportWord, financeReport, financeReportOptions, financeReportType, formatDateShort, formatMoney, formatPercent, ManagerBadge, managerColorFor, printSelectedFinanceReportPdf } }} />
+        <ReportsSection ctx={{ salesChannel: reportSalesChannel, setSalesChannel: setReportSalesChannel, effectiveReportChannel, wholesaleReportsEnabled: wholesalePreview&&isAdmin, reportsActive: activeSector==='reports', financeReportBusy, financeReportFilters, financeReportOptions, financeReportType, getPeriodRange, reloadFinanceReports, sectorStyle, setFinanceReportFilters, setFinanceReportType, financeReportContentCtx: { apiFetch, openOrderFromFinance, exportSelectedFinanceReportWord, financeReport, financeReportOptions, financeReportType, formatDateShort, formatMoney, formatPercent, ManagerBadge, managerColorFor, printSelectedFinanceReportPdf } }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && orderPanel === 'activity'} label="Журнал действий">

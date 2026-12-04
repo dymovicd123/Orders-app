@@ -5,11 +5,12 @@ import { formatLocalDateInput, readJsonResponse } from '../utils'
 type MoneyHistoryWorkspaceArgs = {
   apiFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
   financeReportFilters: { dateFrom: string; dateTo: string }
+  salesChannel?: 'all'|'retail'|'wholesale'
 }
 
 // Read-only money journal pagination and request sequence protection.
 // Payment mutations, cash ledger and report reconciliation remain in App.
-export function useMoneyHistoryWorkspace({ apiFetch, financeReportFilters }: MoneyHistoryWorkspaceArgs) {
+export function useMoneyHistoryWorkspace({ apiFetch, financeReportFilters, salesChannel='all' }: MoneyHistoryWorkspaceArgs) {
   const [moneyHistory, setMoneyHistory] = useState<FinancialHistoryEntry[]>([])
   const [moneyHistoryBusy, setMoneyHistoryBusy] = useState(false)
   const [moneyHistoryError, setMoneyHistoryError] = useState('')
@@ -18,9 +19,10 @@ export function useMoneyHistoryWorkspace({ apiFetch, financeReportFilters }: Mon
   const [moneyHistoryHasMore, setMoneyHistoryHasMore] = useState(false)
   const [moneyHistorySummary, setMoneyHistorySummary] = useState({ count: 0, totalIn: 0, totalOut: 0, net: 0 })
   const moneyHistoryRequestIdRef = useRef(0)
+  const [loadedChannel,setLoadedChannel] = useState<string>('all')
 
   async function loadMoneyHistory(options: { append?: boolean } = {}) {
-    const append = Boolean(options.append)
+    const append = Boolean(options.append && loadedChannel === salesChannel)
     if (!financeReportFilters.dateFrom || !financeReportFilters.dateTo) return null
     const requestId = ++moneyHistoryRequestIdRef.current
     const offset = append ? moneyHistory.length : 0
@@ -40,11 +42,13 @@ export function useMoneyHistoryWorkspace({ apiFetch, financeReportFilters }: Mon
         includeLegacy: includeLegacy ? '1' : '0',
         limit: '50',
         offset: String(offset),
+        salesChannel,
       })
       const response = await apiFetch(`/api/finance/money-history?${params.toString()}`)
       const data = await readJsonResponse<FinancialHistoryResponse & { message?: string }>(response, 'История денег')
       if (!response.ok) throw new Error(data.message || 'Не удалось загрузить историю денег.')
       if (requestId !== moneyHistoryRequestIdRef.current) return data
+      setLoadedChannel(salesChannel)
       setMoneyHistory((current) => append ? [...current, ...(data.events || [])] : (data.events || []))
       setMoneyHistoryHasMore(Boolean(data.hasMore))
       setMoneyHistorySummary({
@@ -66,7 +70,7 @@ export function useMoneyHistoryWorkspace({ apiFetch, financeReportFilters }: Mon
   }
 
   return {
-    moneyHistory,
+    moneyHistory: loadedChannel===salesChannel ? moneyHistory : [],
     setMoneyHistory,
     moneyHistoryBusy,
     setMoneyHistoryBusy,
@@ -76,9 +80,9 @@ export function useMoneyHistoryWorkspace({ apiFetch, financeReportFilters }: Mon
     setMoneyHistoryQuery,
     moneyHistoryType,
     setMoneyHistoryType,
-    moneyHistoryHasMore,
+    moneyHistoryHasMore: loadedChannel===salesChannel && moneyHistoryHasMore,
     setMoneyHistoryHasMore,
-    moneyHistorySummary,
+    moneyHistorySummary: loadedChannel===salesChannel ? moneyHistorySummary : { count:0,totalIn:0,totalOut:0,net:0 },
     setMoneyHistorySummary,
     moneyHistoryRequestIdRef,
     loadMoneyHistory,

@@ -1,3 +1,4 @@
+import { readFinanceChannel, prepareChannelFinanceRead } from './finance-channel.ts'
 import { readDeliveryExpensesForPeriod } from './delivery-expenses.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
@@ -40,6 +41,11 @@ export async function listFinanceReports(db: D1Database, url: URL) {
   const requestedReport = cleanText(url.searchParams.get('reportType'));
   const reportType = !financeWorkspaceOnly && ['payments', 'managers', 'products', 'cities', 'returns', 'debts', 'leads', 'callCentre'].includes(requestedReport)
     ? requestedReport : '';
+  const requestedChannel = readFinanceChannel(url);
+  const retailOnly = ['managers', 'leads', 'callCentre'].includes(reportType);
+  if (retailOnly && requestedChannel === 'wholesale') throw new Error('Отчёт доступен только для розницы.');
+  const salesChannel = retailOnly && url.searchParams.has('salesChannel') ? 'retail' : requestedChannel;
+  const prepare = (sql: string) => prepareChannelFinanceRead(db, salesChannel, sql);
   const needsReport = (...types: string[]) => !reportType || types.includes(reportType);
   const emptyRowsResult = () => Promise.resolve({ results: [] } as any);
   const productPricingFoundationEnabled = !financeWorkspaceOnly && needsReport('products')
@@ -61,7 +67,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
   const [overviewRow, paymentMethods, productRows, cityRows, cityCashRows, dayRows, returnsRows,
     exchangeRows, closedDebtRows, currentDebtRow, currentDebtTopRows, inventoryRows, repeatClientRows,
     activityRows] = await runD1Bounded([
-    () => !needsReport('managers', 'products', 'cities') ? emptyRowsResult() : db.prepare(
+    () => !needsReport('managers', 'products', 'cities') ? emptyRowsResult() : prepare(
       `SELECT
          COUNT(*) AS order_count,
          COALESCE(SUM(total_amount), 0) AS total_sales,
@@ -74,7 +80,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
          AND order_status <> 'deleted'`
     ).bind(startDate, endDate).first<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('payments') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('payments') ? emptyRowsResult() : prepare(
       `SELECT p.method AS method, COUNT(*) AS count, COALESCE(SUM(p.amount), 0) AS total
        FROM payments p
        JOIN orders o ON o.id = p.order_id
@@ -84,7 +90,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY total DESC, count DESC, method ASC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('products') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('products') ? emptyRowsResult() : prepare(
       `SELECT oi.product_name_snapshot AS product,
               COALESCE(SUM(oi.quantity), 0) AS quantity,
               COUNT(DISTINCT oi.order_id) AS order_count,
@@ -99,7 +105,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        LIMIT 250`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('cities') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('cities') ? emptyRowsResult() : prepare(
       `SELECT COALESCE(NULLIF(o.city, ''), 'Не указан') AS city,
               COUNT(*) AS order_count,
               COUNT(DISTINCT o.customer_id) AS clients,
@@ -115,7 +121,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY order_count DESC, total_sales DESC, city ASC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('cities') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('cities') ? emptyRowsResult() : prepare(
       `SELECT x.city AS city,
               COALESCE(SUM(x.total_received), 0) AS total_received,
               COALESCE(SUM(x.total_returns), 0) AS total_returns
@@ -134,7 +140,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY total_received DESC, x.city ASC`
     ).bind(startDate, endDate, startDate, endDate).all<any>(),
 
-    () => !needsReport() ? emptyRowsResult() : db.prepare(
+    () => !needsReport() ? emptyRowsResult() : prepare(
       `SELECT o.order_date AS date,
               COUNT(*) AS order_count,
               COALESCE(SUM(o.total_amount), 0) AS total_sales,
@@ -148,7 +154,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY o.order_date ASC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => !needsReport('payments', 'managers', 'returns') ? emptyRowsResult() : db.prepare(
+    () => !needsReport('payments', 'managers', 'returns') ? emptyRowsResult() : prepare(
       `SELECT r.id, r.order_id, o.external_id, o.order_date, r.return_date, r.amount, r.payment_method, r.status,
               COALESCE(r.comment, '') AS comment,
               COALESCE(m.name, '') AS manager,
@@ -171,7 +177,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY r.return_date DESC, r.id DESC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => !needsReport() ? emptyRowsResult() : db.prepare(
+    () => !needsReport() ? emptyRowsResult() : prepare(
       `SELECT e.id, e.order_id, o.external_id, o.order_date, e.exchange_date, e.old_quantity,
               e.old_return_source, e.new_source_type, e.financial_action,
               e.financial_amount, e.status, COALESCE(e.comment, '') AS comment
@@ -182,7 +188,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY e.exchange_date DESC, e.id DESC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => !needsReport('debts') ? emptyRowsResult() : db.prepare(
+    () => !needsReport('debts') ? emptyRowsResult() : prepare(
       `SELECT p.id, p.order_id, o.external_id, o.order_date, p.payment_date, p.method, p.amount,
               COALESCE(p.comment, '') AS comment
        FROM payments p
@@ -205,14 +211,14 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY p.payment_date DESC, p.id DESC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => !needsReport() ? emptyRowsResult() : db.prepare(
+    () => !needsReport() ? emptyRowsResult() : prepare(
       `SELECT COUNT(*) AS order_count, COALESCE(SUM(debt_amount), 0) AS total_debt
        FROM orders
        WHERE debt_amount > 0
          AND order_status <> 'deleted'`
     ).first<any>(),
 
-    () => !needsReport() ? emptyRowsResult() : db.prepare(
+    () => !needsReport() ? emptyRowsResult() : prepare(
       `SELECT o.id, o.external_id, o.order_date, COALESCE(m.name, '') AS manager,
               COALESCE(c.display_name, c.phone_normalized, '') AS customer,
               o.debt_amount
@@ -225,7 +231,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        LIMIT 30`
     ).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport() ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport() ? emptyRowsResult() : prepare(
       `SELECT movement_type, inventory_source,
               COUNT(*) AS count,
               COALESCE(SUM(quantity_delta), 0) AS quantity_delta
@@ -235,7 +241,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY movement_type ASC, inventory_source ASC`
     ).bind(startAt, endAt).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport() ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport() ? emptyRowsResult() : prepare(
       `SELECT COALESCE(c.phone_normalized, '') AS client_key,
               COALESCE(c.display_name, c.phone_normalized, 'Не указан') AS client,
               COUNT(o.id) AS period_orders,
@@ -253,7 +259,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        LIMIT 100`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport() ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport() ? emptyRowsResult() : prepare(
       `SELECT event_type, COUNT(*) AS count
        FROM activity_log
        WHERE created_at BETWEEN ? AND ?
@@ -264,7 +270,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
 
 
   const [paymentByDayRows, paymentOperationRows, beforeOrderOutsidePeriodRows, managerOrderDayRows, managerPaymentDayRows, managerReturnDayRows, productDayRows, cityDayRows, cityCashDayRows, returnsDetailRows, closedDebtDetailRows, paymentEventRows] = await runD1Bounded([
-    () => financeWorkspaceOnly || reportType === 'payments' ? emptyRowsResult() : !needsReport('payments') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly || reportType === 'payments' ? emptyRowsResult() : !needsReport('payments') ? emptyRowsResult() : prepare(
       `SELECT p.payment_date AS date, p.method AS method, COALESCE(SUM(p.amount), 0) AS total
        FROM payments p
        JOIN orders o ON o.id = p.order_id
@@ -274,7 +280,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY p.payment_date ASC, total DESC, p.method ASC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => !needsReport('payments', 'managers', 'cities') ? emptyRowsResult() : db.prepare(
+    () => !needsReport('payments', 'managers', 'cities') ? emptyRowsResult() : prepare(
       `SELECT p.id,
               p.order_id,
               o.external_id,
@@ -334,7 +340,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY p.payment_date DESC, p.id DESC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => !needsReport() ? emptyRowsResult() : db.prepare(
+    () => !needsReport() ? emptyRowsResult() : prepare(
       `SELECT p.id,
               p.order_id,
               o.external_id,
@@ -380,7 +386,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY p.payment_date DESC, p.id DESC`
     ).bind(startDate, endDate, startDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('managers') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('managers') ? emptyRowsResult() : prepare(
       `SELECT o.order_date AS date,
               o.manager_id,
               COALESCE(m.name, o.manager_snapshot_name, 'Не указан') AS manager,
@@ -400,7 +406,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY o.order_date ASC, total_sales DESC, manager ASC, o.manager_id ASC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('managers') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('managers') ? emptyRowsResult() : prepare(
       `SELECT p.payment_date AS date,
               o.manager_id,
               COALESCE(m.name, o.manager_snapshot_name, 'Не указан') AS manager,
@@ -457,7 +463,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY p.payment_date ASC, manager ASC, o.manager_id ASC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('managers') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('managers') ? emptyRowsResult() : prepare(
       `SELECT r.return_date AS date,
               COALESCE(r.manager_id, o.manager_id) AS manager_id,
               COALESCE(m.name, o.manager_snapshot_name, 'Не указан') AS manager,
@@ -473,7 +479,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY r.return_date ASC, manager ASC, manager_id ASC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('products') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('products') ? emptyRowsResult() : prepare(
       `SELECT o.order_date AS date,
               TRIM(oi.product_name_snapshot || ' ' || COALESCE(oi.material_snapshot, '') || ' ' || COALESCE(oi.gender_snapshot, '')) AS product,
               COALESCE(SUM(oi.quantity), 0) AS quantity,
@@ -486,7 +492,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY o.order_date ASC, quantity DESC, order_count DESC, product ASC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('cities') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('cities') ? emptyRowsResult() : prepare(
       `SELECT o.order_date AS date,
               COALESCE(NULLIF(o.city, ''), 'Не указан') AS city,
               COUNT(o.id) AS order_count,
@@ -503,7 +509,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY o.order_date ASC, order_count DESC, total_sales DESC, city ASC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('cities') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('cities') ? emptyRowsResult() : prepare(
       `SELECT x.date AS date, x.city AS city,
               COALESCE(SUM(x.total_received), 0) AS total_received,
               COALESCE(SUM(x.total_returns), 0) AS total_returns
@@ -522,7 +528,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY x.date ASC, x.city ASC`
     ).bind(startDate, endDate, startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('returns') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('returns') ? emptyRowsResult() : prepare(
       `SELECT r.id,
               r.order_id,
               o.external_id,
@@ -553,7 +559,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY r.return_date DESC, r.id DESC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('debts') ? emptyRowsResult() : db.prepare(
+    () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('debts') ? emptyRowsResult() : prepare(
       `SELECT p.id,
               p.order_id,
               o.external_id,
@@ -588,7 +594,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY p.payment_date DESC, p.id DESC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => !needsReport() ? emptyRowsResult() : db.prepare(
+    () => !needsReport() ? emptyRowsResult() : prepare(
       `SELECT id, order_id, external_order_id, event_date, event_at, event_type, related_type,
               amount_delta, payment_method, source_type, source_id, source_ref, reason, is_backfill, created_at
        FROM financial_events
@@ -911,7 +917,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
   const refundPartsByReturnId = new Map<number, Array<{ method: string; amount: number }>>();
   if (splitReturnRows.length) {
     const returnIds = JSON.stringify(splitReturnRows.map((row: any) => toInt(row.id, 0)));
-    const splitResult = await db.prepare(`
+    const splitResult = await prepare(`
       SELECT co.target_id AS return_id, fe.payment_method, -fe.amount_delta AS amount
       FROM financial_events fe
       JOIN critical_operations co ON fe.source_ref='critical-operation:' || co.request_id
@@ -1000,7 +1006,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
       paymentMethodReconciliationMap.set(method, current);
     }
   }
-  const deliveryExpenseRows = needsReport('payments') ? await readDeliveryExpensesForPeriod(db,startDate,endDate) : [];
+  const deliveryExpenseRows = needsReport('payments') ? await readDeliveryExpensesForPeriod(db,startDate,endDate,salesChannel) : [];
   let deliveryExpensesTotal=0;
   for(const row of deliveryExpenseRows){
     const method=canonicalPaymentMethodName(row.method);
@@ -1321,6 +1327,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
   return {
     ok: true,
     type: 'finance',
+    salesChannel,
     ...(reportType ? { reportType } : {}),
     startDate,
     endDate,
@@ -1414,7 +1421,7 @@ export async function listCityReportOrders(db: D1Database, url: URL) {
   const limit = Number.isSafeInteger(requestedLimit) ? Math.min(50, Math.max(1, requestedLimit)) : 25;
   const offset = Number.isSafeInteger(requestedOffset) ? Math.max(0, requestedOffset) : 0;
   if (offset > 100000) return { ok: false, message: 'Слишком большой номер страницы.', status: 400 };
-  const result = await db.prepare(
+  const result = await prepareChannelFinanceRead(db, readFinanceChannel(url),
     `SELECT o.id, o.external_id, o.order_date, o.order_status, o.shipping_status,
             o.total_amount, o.received_amount, o.debt_amount,
             CASE WHEN o.customer_name_override IS NOT NULL

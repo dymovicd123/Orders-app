@@ -1,5 +1,6 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import {useState} from 'react'
+import {SalesChannelSelector,retailOnlyReport} from '../finance/SalesChannelSelector'
 import {WholesaleFinanceReport} from './WholesaleFinanceReport'
 import { FinanceReportContentRenderer } from '../renderers/FinanceReportContentRenderer'
 type SectionContext = Record<string, any>
@@ -28,7 +29,7 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
                 Отчёты вынесены в отдельный раздел: показываются только нужные отчёты из старой системы, без лишних таблиц.
               </div>
     
-              {ctx.wholesaleReportsEnabled&&<div className="actions"><button className={'secondary compact '+(!channelMode?'is-active':'')} onClick={()=>setSalesChannels(false)}>Обычные отчёты</button><button className={'secondary compact '+(channelMode?'is-active':'')} onClick={()=>setSalesChannels(true)}>Розница и опт</button></div>}
+              {ctx.wholesaleReportsEnabled && (channelMode || !retailOnlyReport(financeReportType) ? <SalesChannelSelector value={ctx.salesChannel} onChange={ctx.setSalesChannel}/> : <div className="muted-note">Только розничные продажи</div>)}
               <div className="orders-filter-panel reports-workspace-panel">
                 <div className="reports-filter-header">
                   <div>
@@ -44,12 +45,13 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
                 </div>
     
                 <div className="orders-filter-grid reports-main-filter-grid">
-                  {!channelMode&&<label>
+                  <label>
                     Тип отчёта
-                    <select value={financeReportType} onChange={(event) => setFinanceReportType(event.target.value as FinanceReportType)}>
+                    <select value={channelMode?'sales-channels':financeReportType} onChange={(event) => {const value=event.target.value;setSalesChannels(value==='sales-channels');if(value!=='sales-channels')setFinanceReportType(value as FinanceReportType)}}>
+                      {ctx.wholesaleReportsEnabled&&<option value="sales-channels">Продажи и маржинальность</option>}
                       {financeReportOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
-                  </label>}
+                  </label>
                   <label>
                     Начало периода
                     <input
@@ -74,7 +76,7 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
                 </div>
               </div>
     
-              {channelMode ? (ctx.reportsActive&&<WholesaleFinanceReport apiFetch={financeReportContentCtx.apiFetch} from={financeReportFilters.dateFrom} to={financeReportFilters.dateTo} revision={salesRevision}/>) : FinanceReportContentRenderer(financeReportContentCtx)}
+              {channelMode ? (ctx.reportsActive&&<WholesaleFinanceReport apiFetch={financeReportContentCtx.apiFetch} from={financeReportFilters.dateFrom} to={financeReportFilters.dateTo} revision={salesRevision} selectedChannel={ctx.salesChannel}/>) : FinanceReportContentRenderer({...financeReportContentCtx,financeReport:ctx.wholesaleReportsEnabled&&(financeReportContentCtx.financeReport?.salesChannel||'all')!==ctx.effectiveReportChannel?null:financeReportContentCtx.financeReport})}
             </article>
   )
 }
