@@ -1,3 +1,5 @@
+import {v2MoneyParts,moneyMethodsSummary,v2MoneyEvidenceSql,v2CashPart} from './return-v2-money-parts.ts'
+import {assertActivePaymentMethod} from './payment-method-validation.ts'
 // Isolated unified Return V2 cancellation. NO HTTP route or live caller.
 // Only a pending physical return may be undone: goods already received by the
 // store require a separate evidenced correction, never a fictional reverse stock.
@@ -22,7 +24,7 @@ function checked(db:D1Database,stage:string){
 type Input={
  postingId:number;requestId:string;reason:string;
  shippedGoodsUnreceivedConfirmed:boolean;reservationsRestoreConfirmed:boolean;
- refundRecoveredConfirmed:boolean;recoveryMethod?:string
+ refundRecoveredConfirmed:boolean;recoveryMethod?:string;recoveryParts?:unknown
 }
 type Posting={
  id:number;request_id:string;return_id:number;order_id:number;posted_at:string;
@@ -64,7 +66,7 @@ const standardized=(input:Input)=>{
  if(!reason||reason.length>300)fail('Укажите причину отмены.')
  const method=String(input.recoveryMethod||'').trim().toLocaleUpperCase('ru-RU')
  if(method.length>100)fail('Некорректный способ поступления денег.')
- return {postingId,requestId,reason,method,
+ return {postingId,requestId,reason,method,rawParts:input.recoveryParts,
   shipped:Boolean(input.shippedGoodsUnreceivedConfirmed),
   reservations:Boolean(input.reservationsRestoreConfirmed),
   refunded:Boolean(input.refundRecoveredConfirmed)}
@@ -76,13 +78,24 @@ async function findCancel(db:D1Database,postingId:number){
      reversed_amount,recovery_method
    FROM return_v2_unified_cancellations WHERE posting_id=?`).bind(postingId).first<Saved>()
 }
+function recoveryParts(w:Wanted,total:number){
+ try{return v2MoneyParts(w.rawParts,total,w.method)}catch(e){fail(e instanceof Error?e.message:'Некорректный способ поступления.')}
+}
 async function replay(db:D1Database,w:Wanted,s:Saved){
+ const parts=recoveryParts(w,s.reversed_amount)
+ const summary=moneyMethodsSummary(parts)
  if(s.request_id!==w.requestId||s.reason!==w.reason||
-   String(s.recovery_method||'')!==w.method||
+   String(s.recovery_method||'')!==summary||
    Boolean(s.shipped_goods_unreceived_confirmed)!==w.shipped||
    Boolean(s.reservations_restore_confirmed)!==w.reservations||
    Boolean(s.reversed_amount>0)!==w.refunded)
    fail('Возврат уже отменён с другими подтверждениями.')
+ if(parts.length>1){
+   const events=(await db.prepare("SELECT payment_method,amount_delta FROM financial_events WHERE event_key IN (?,?) ORDER BY event_key")
+     .bind('return-v2:unified:cancelled:'+s.posting_id,'return-v2:unified:cancelled:'+s.posting_id+':2').all<{payment_method:string;amount_delta:number}>()).results||[]
+   if(events.length!==parts.length||events.some((e,i)=>e.payment_method!==parts[i].method||e.amount_delta!==parts[i].amount))
+     fail('Возврат уже отменён с другими подтверждениями.')
+ }
  const ledger=await readVersionedReturnMoney(db,s.order_id)
  if(ledger.kind!=='return_v2')fail('Журнал отменённого Return V2 не подтверждён.')
  return {ok:true,replayed:true,cancelled:true,postingId:s.posting_id,
@@ -133,10 +146,12 @@ export async function cancelUnifiedReturnV2Prototype(db:D1Database,input:Input){
    ['archived','deleted'].includes(p.order_status)||orig<final||
    ledger.currentSale!==final||ledger.paidIn!==paid||ledger.paidOut!==refund+previousRefund)
    fail('Заказ, деньги или другая операция уже изменились. Автоматическая отмена запрещена.')
- if(refund>0&&(!w.refunded||!w.method))
+ if(refund>0&&(!w.refunded||(!w.method&&w.rawParts===undefined)))
    fail('Сначала подтвердите фактический возврат выплаченных денег магазину и способ поступления.')
  if(refund===0&&(w.refunded||w.method))
    fail('Денежной выплаты не было: нельзя создавать обратный платёж.')
+ const parts=recoveryParts(w,refund),summary=moneyMethodsSummary(parts)
+ if(parts.length>1)for(const part of parts)await assertActivePaymentMethod(db,part.method,'Способ поступления денег')
  const lines=(await db.prepare(`SELECT ul.id,ul.order_item_id,COALESCE(ao.semantic_action,ul.action) AS action,ul.contracted_quantity,
    ul.original_line_quantity,ul.sold_unit_price,ul.contract_reduction,
    ul.reservation_id,ul.reservation_release,ul.receipt_intent,
@@ -244,11 +259,8 @@ export async function cancelUnifiedReturnV2Prototype(db:D1Database,input:Input){
      fail('Резерв нельзя восстановить: товар уже зарезервирован, выдан или пересчитан.')
  }
  if(refund>0){
-  const e=await db.prepare(`SELECT amount_delta,payment_method,event_type,source_id
-    FROM financial_events WHERE event_key=?`).bind('return-v2:unified:'+p.request_id)
-    .first<{amount_delta:number;payment_method:string;event_type:string;source_id:number}>()
-  if(!e||e.amount_delta!==-refund||e.event_type!=='order_refund'||
-     e.source_id!==p.return_id||e.payment_method!==p.refund_method)
+  const e=await db.prepare(`SELECT 1 AS ok FROM return_v2_unified_postings up WHERE up.id=? AND ${v2MoneyEvidenceSql("'return-v2:unified:'||up.request_id",'up.order_id','up.return_id','up.cash_refund','up.refund_method')}`).bind(p.id).first<{ok:number}>()
+  if(!e)
     fail('Первоначальное денежное событие не подтверждено.')
  }
  const stamp=new Date().toISOString(),date=stamp.slice(0,10)
@@ -276,14 +288,10 @@ export async function cancelUnifiedReturnV2Prototype(db:D1Database,input:Input){
               EXISTS(SELECT 1 FROM inventory_lifecycle_events le
                WHERE le.operation_type='return' AND le.operation_id=up.return_id
                  AND le.operation_item_id=ri.id)))
-           AND (?=0 OR EXISTS(SELECT 1 FROM financial_events fe
-             WHERE fe.event_key='return-v2:unified:'||up.request_id
-               AND fe.order_id=o.id AND fe.source_id=up.return_id
-               AND fe.event_type='order_refund' AND fe.amount_delta=-?
-               AND fe.payment_method=up.refund_method))
+           AND (?=0 OR ${v2MoneyEvidenceSql("'return-v2:unified:'||up.request_id",'o.id','up.return_id','up.cash_refund','up.refund_method')})
        )`)
       .bind(stamp,w.reason,p.return_id,p.order_id,refund,p.refund_method,
-        p.id,final,paid,refund,refund),
+        p.id,final,paid,refund),
    checked(db,'return_header'),
    db.prepare(`INSERT INTO return_v2_unified_cancellations(
      posting_id,request_id,return_id,order_id,cancelled_at,reason,
@@ -291,7 +299,7 @@ export async function cancelUnifiedReturnV2Prototype(db:D1Database,input:Input){
      refund_recovered_at,recovery_method,reversed_amount,initial_total,initial_received)
      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .bind(p.id,w.requestId,p.return_id,p.order_id,stamp,w.reason,
-        shipped?1:0,reserved?1:0,refund>0?stamp:null,refund>0?w.method:null,
+        shipped?1:0,reserved?1:0,refund>0?stamp:null,refund>0?summary:null,
         refund,orig,paid),
    checked(db,'cancel_provenance'),
  ]
@@ -357,23 +365,31 @@ export async function cancelUnifiedReturnV2Prototype(db:D1Database,input:Input){
      .bind(orig,paid,previousRefund,orig,paid,previousRefund,stamp,p.order_id,
         final,p.posted_at,orig,paid,p.id,p.return_id))
  statements.push(checked(db,'restore_order_total'))
- if(refund>0){
+ for(const [index,part] of parts.entries()){
    statements.push(db.prepare(`INSERT INTO financial_events(event_key,order_id,external_order_id,
       event_date,event_at,event_type,related_type,amount_delta,payment_method,
       source_type,source_id,source_ref,reason,comment,is_backfill,created_at)
-      SELECT 'return-v2:unified:cancelled:'||uc.posting_id,uc.order_id,o.external_id,
+      SELECT 'return-v2:unified:cancelled:'||uc.posting_id||?,uc.order_id,o.external_id,
        ?,?,'refund_reversal','order_refund',?,?,'return',uc.return_id,
        'returns:'||uc.return_id,'return_cancel',?,0,?
       FROM return_v2_unified_cancellations uc JOIN orders o ON o.id=uc.order_id
       WHERE uc.posting_id=? AND uc.return_id=? AND uc.reversed_amount=?
         AND uc.recovery_method=?
-        AND EXISTS(SELECT 1 FROM financial_events fe
-         WHERE fe.event_key='return-v2:unified:'||?
-           AND fe.order_id=uc.order_id AND fe.source_id=uc.return_id
-           AND fe.event_type='order_refund' AND fe.amount_delta=-uc.reversed_amount)`)
-     .bind(date,stamp,refund,w.method,w.reason,stamp,p.id,p.return_id,refund,
-       w.method,p.request_id))
+        AND EXISTS(SELECT 1 FROM return_v2_unified_postings up WHERE up.id=uc.posting_id
+         AND ${v2MoneyEvidenceSql("'return-v2:unified:'||up.request_id",'uc.order_id','uc.return_id','uc.reversed_amount','up.refund_method')})`)
+     .bind(index?':2':'',date,stamp,part.amount,part.method,w.reason,stamp,p.id,p.return_id,refund,summary))
    statements.push(checked(db,'cash_recovered'))
+ }
+ if(refund>0){
+   const cashAmount=v2CashPart(parts)
+   if(cashAmount===0)statements.push(db.prepare("DELETE FROM cash_register_entries WHERE source_key=?").bind('return-reversal:'+p.return_id))
+   else{
+     statements.push(db.prepare("UPDATE cash_register_entries SET amount=?,payment_method='НАЛИЧКА' WHERE source_key=?").bind(cashAmount,'return-reversal:'+p.return_id))
+     statements.push(db.prepare(`INSERT OR IGNORE INTO cash_register_entries(occurred_at,business_date,direction,amount,entry_type,source_type,source_id,source_key,order_id,external_order_id,payment_method,comment,created_by,created_at)
+       SELECT ?,?,'in',?,'return_reversal','return_reversal',CAST(r.id AS TEXT),'return-reversal:'||r.id,o.id,o.external_id,'НАЛИЧКА','Отмена возврата наличных','Автоучёт',?
+       FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.id=? AND r.status='cancelled'
+       AND EXISTS(SELECT 1 FROM cash_register_settings WHERE id=1 AND auto_tracking_enabled=1)`).bind(stamp,date,cashAmount,stamp,p.return_id))
+   }
  }
  try{await db.batch(statements)}
  catch(error){

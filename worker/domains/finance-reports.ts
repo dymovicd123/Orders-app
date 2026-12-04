@@ -930,7 +930,11 @@ export async function listFinanceReports(db: D1Database, url: URL) {
       WHERE fe.source_type='exchange' AND fe.event_type='exchange_refund'
         AND fe.event_key LIKE '1901:%:exchange-set-refund%'
         AND e.refund_return_id IN (SELECT value FROM json_each(?))
-    `).bind(returnIds, returnIds).all<any>();
+      UNION ALL
+      SELECT fe.source_id AS return_id,fe.payment_method,-fe.amount_delta AS amount
+      FROM financial_events fe WHERE fe.source_type='return' AND fe.event_type='order_refund'
+        AND fe.reason='return_v2_unified' AND fe.source_id IN (SELECT value FROM json_each(?))
+    `).bind(returnIds, returnIds, returnIds).all<any>();
     for (const part of mapSqlRows(splitResult) as any[]) {
       const id = toInt(part.return_id, 0);
       const parts = refundPartsByReturnId.get(id) || [];
