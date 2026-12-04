@@ -26,7 +26,7 @@ import './styles/189b-business-history.css'
 import './styles/189c-reliable-money-history.css'
 import './styles/finance-f4-money-journal.css'
 import './styles/189d-team-activity-cleanup.css'
-import type { AccessRole, ActivityLogEntry, ApiState, AppSector, ArchiveMode, ArchivePreviewResponse, AuthUser, CallCentreRecord, CatalogResponse, CatalogReviewResponse, ClientDetailsResponse, ClientMode, ClientOrderRecord, ClientsResponse, DashboardInsightsResponse, DashboardLowStockItem, DashboardWorkshopWarning, DepartmentPlanRecord, EditorDraft, EditorItem, EditorPayment, CashRegisterResponse, CashRegisterCycle, FinanceReportType, InventoryAuditResponse, InventoryCategoryFilter, InventoryControlSettings, InventoryLifecyclePendingResponse, InventoryArrivalPosition, InventoryDraft, InventoryMatrixDraft, InventoryOperationVariantDraft, InventoryPanel, InventorySortMode, InventorySourceKey, InventoryStatusFilter, InventoryStockGroup, LeadRecord, ManagedAuthUser, ManagerPlanRecord, OrderListResponse, OrderPanel, OrderPeriodPreset, OrderPeriodStats, OrderRecord, ReferenceData, ReferenceKind, ReferenceListItem, AuthStatusResponse, TeamActivityResponse, TeamActivityType, TeamEmployee, TeamMode, TeamSalaryResponse, TeamTimesheetResponse, WorkshopPeriodPreset, WorkshopTaskRecord, WorkshopView } from './app/types'
+import type { AccessRole, ActivityLogEntry, ApiState, AppSector, ArchiveMode, ArchivePreviewResponse, AuthUser, CallCentreRecord, CatalogResponse, CatalogReviewResponse, ClientDetailsResponse, ClientMode, ClientOrderRecord, WholesaleOrderPage, ClientsResponse, DashboardInsightsResponse, DashboardLowStockItem, DashboardWorkshopWarning, DepartmentPlanRecord, EditorDraft, EditorItem, EditorPayment, CashRegisterResponse, CashRegisterCycle, FinanceReportType, InventoryAuditResponse, InventoryCategoryFilter, InventoryControlSettings, InventoryLifecyclePendingResponse, InventoryArrivalPosition, InventoryDraft, InventoryMatrixDraft, InventoryOperationVariantDraft, InventoryPanel, InventorySortMode, InventorySourceKey, InventoryStatusFilter, InventoryStockGroup, LeadRecord, ManagedAuthUser, ManagerPlanRecord, OrderListResponse, OrderPanel, OrderPeriodPreset, OrderPeriodStats, OrderRecord, ReferenceData, ReferenceKind, ReferenceListItem, AuthStatusResponse, TeamActivityResponse, TeamActivityType, TeamEmployee, TeamMode, TeamSalaryResponse, TeamTimesheetResponse, WorkshopPeriodPreset, WorkshopTaskRecord, WorkshopView } from './app/types'
 import { MANAGER_COLOR_OPTIONS, orderPanelOptions, wholesaleCreatePanelOption, wholesaleListPanelOption, workspaceModules } from './app/constants'
 import { canOpenWorkspaceSector, canSeeWorkspaceMenuItem } from './app/managerWorkspaceAccess'
 import { createDebtClosePayment, createEditorDraft, createEmptyInventoryItem, createEmptyInventoryMatrixDraft, createEmptyOrderDraft, createExchangeDraft, createReturnDraft, formatDateShort, formatLocalDateInput, formatMoney, formatOrderItemDetails, formatOrderItemTitle, formatPercent, getCatalogVariantCategory, getClosedArchiveMonth, getPeriodRange, inventoryMatrixAxisLabel, inventoryMatrixCellKey, isArchivedOrderRecord, isLikelyAdultSizeValue, monthEndFromInput, monthLabelFromInput, normalizeAccessRole, normalizeAudienceTypeValue, normalizeSearchText, normalizeSuggestion, orderLifecycleLabel, productCategoryLabel, readJsonResponse, isTransientApiError, sectorFromHash, shippingStatusLabel, sourceLabel, summarizeOrderItemLines, summarizeOrderPaymentLines, waitingDaysLabel, workshopCustomerIdentity, workshopDetailRows, } from './app/utils'
@@ -118,6 +118,9 @@ function App() {
   const [orders, setOrders] = useState<OrderRecord[]>([])
   const [wholesaleOrder,setWholesaleOrder] = useState<OrderRecord|null>(null)
   const [wholesaleReadRevision,setWholesaleReadRevision] = useState(0)
+  const [wholesalePage,setWholesalePage] = useState<WholesaleOrderPage|null>(null)
+  const [wholesaleOffset,setWholesaleOffset] = useState(0)
+  const [wholesaleCostOrderId,setWholesaleCostOrderId] = useState<number|null>(null)
   const [orderPeriodStats, setOrderPeriodStats] = useState<OrderPeriodStats | null>(null)
   const [orderPageOffset, setOrderPageOffset] = useState(0)
   const [orderPageInfo, setOrderPageInfo] = useState({ offset: 0, limit: 100, totalCount: 0, hasMore: false, hasPrevious: false })
@@ -777,7 +780,7 @@ function App() {
       }
       setWholesaleWorkspace(wholesaleHash)
       if(rawHash==='wholesale'){
-        setWholesaleOrder(null);setSelectedOrderId(null);setEditorOpen(false);setEditorOrderOverride(null);setEditorDraft(null)
+        setWholesaleOrder(null);setWholesalePage(null);setWholesaleOffset(0);setWholesaleCostOrderId(null);setSelectedOrderId(null);setEditorOpen(false);setEditorOrderOverride(null);setEditorDraft(null)
         setDebtSelectedOrderId(null);setReturnSelectedOrderId(null);setExchangeSelectedOrderId(null)
         setOrderPanel('wholesale-list');setActiveSector('orders');setMobileNavOpen(false);return
       }
@@ -1730,13 +1733,13 @@ function App() {
 
   useEffect(() => {
     if (!selectedOrderId) return
-    const exists = orders.some((order) => order.id === selectedOrderId) || editorOrderOverride?.id === selectedOrderId || wholesaleOrder?.id === selectedOrderId
+    const exists = orders.some((order) => order.id === selectedOrderId) || editorOrderOverride?.id === selectedOrderId || wholesaleOrder?.id === selectedOrderId || wholesalePage?.orders.some(order=>order.id===selectedOrderId)
     if (!exists) {
       setSelectedOrderId(null)
       setEditorOpen(false)
       setEditorOrderOverride(null)
     }
-  }, [orders, selectedOrderId, editorOrderOverride, wholesaleOrder])
+  }, [orders, selectedOrderId, editorOrderOverride, wholesaleOrder, wholesalePage])
 
   useEffect(() => {
     if (selectedOrder) {
@@ -2950,7 +2953,7 @@ function removeDebtPayment(index: number) {
     })
   }
 
-  async function openWholesaleOrder(id:number){
+  async function fetchCompleteWholesaleOrder(id:number):Promise<OrderRecord|null>{
     setError(null)
     try {
       const response=await apiFetch('/api/orders/'+id)
@@ -2958,8 +2961,8 @@ function removeDebtPayment(index: number) {
       if(!response.ok || !result.order || result.order.sales_channel!=='wholesale' || result.order.id!==id)throw new Error(result.message||'Оптовый заказ не найден.')
       setWholesaleOrder(result.order)
       setSelectedOrderId(id)
-      return true
-    }catch(err){setError(err instanceof Error?err.message:'Не удалось открыть оптовый заказ.');return false}
+      return result.order
+    }catch(err){setError(err instanceof Error?err.message:'Не удалось открыть оптовый заказ.');return null}
   }
 
   function closeDebtForm(returnToList = false) {
@@ -3022,6 +3025,7 @@ function removeDebtPayment(index: number) {
   }
 
   async function handleOpenDebt(order: OrderRecord) {
+    if(order.sales_channel==='wholesale'){const full=await fetchCompleteWholesaleOrder(order.id);if(!full)return;order=full}
     const projection = await getOrderOperationalProjection(order)
     if (!projection.canOpenDebt) {
       setSelectedOrderId(order.id)
@@ -3040,6 +3044,7 @@ function removeDebtPayment(index: number) {
   }
 
   async function handleOpenReturn(order: OrderRecord) {
+    if(order.sales_channel==='wholesale'){const full=await fetchCompleteWholesaleOrder(order.id);if(!full)return;order=full}
     const projection = await getOrderOperationalProjection(order)
     if (!projection.canOpenReturn) {
       setSelectedOrderId(order.id)
@@ -3054,6 +3059,7 @@ function removeDebtPayment(index: number) {
   }
 
   async function handleOpenExchange(order: OrderRecord) {
+    if(order.sales_channel==='wholesale'){const full=await fetchCompleteWholesaleOrder(order.id);if(!full)return;order=full}
     const projection = await getOrderOperationalProjection(order)
     if (!projection.canOpenExchange) {
       setSelectedOrderId(order.id)
@@ -3074,6 +3080,7 @@ function removeDebtPayment(index: number) {
   function upsertOrderInState(nextOrder: OrderRecord) {
     if(nextOrder.sales_channel==='wholesale'){
       setWholesaleOrder(nextOrder.order_status==='deleted'?null:nextOrder)
+      setWholesalePage(current=>current?{...current,orders:current.orders.map(row=>row.id===nextOrder.id?{...nextOrder,wholesaleMargin:row.wholesaleMargin}:row)}:current)
       setWholesaleReadRevision(v=>v+1)
       return
     }
@@ -4040,7 +4047,7 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && wholesalePreview && orderPanel === 'wholesale-list'} label="Оптовые заказы">
-        {activeSector==='orders' && wholesalePreview && orderPanel==='wholesale-list' && <WholesaleOrdersSection apiFetch={apiFetch} isAdmin={isAdmin} costCorrectionEnabled={wholesaleCreateEnabled&&isAdmin} refreshRevision={wholesaleReadRevision} onOpenOrder={openWholesaleOrder} onCreate={() => {setWholesaleOrder(null);setOrderPanel('wholesale-create')}} />}
+        {activeSector==='orders' && wholesalePreview && orderPanel==='wholesale-list' && <WholesaleOrdersSection apiFetch={apiFetch} costCorrectionEnabled={wholesaleCreateEnabled&&isAdmin} refreshRevision={wholesaleReadRevision} offset={wholesaleOffset} onOffsetChange={setWholesaleOffset} onPage={setWholesalePage} selected={wholesaleCostOrderId} onSelect={setWholesaleCostOrderId} onCreate={() => {setWholesaleOrder(null);setWholesaleCostOrderId(null);setOrderPanel('wholesale-create')}} />}
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && (orderPanel === 'create' || (wholesalePreview && orderPanel === 'wholesale-create'))} label="Создание заказа">
@@ -4051,11 +4058,11 @@ function removeDebtPayment(index: number) {
         <OrderEditorSection ctx={{ addEditorItem, addEditorPayment, applyEditorProductPick, ChoicePills, closeOrderEditor, createEditorDraft, editorDraft, editorFormRef, editorOpen, editorReturnSector, formatMoney, formatOrderItemTitle, FriendlyNumberInput, isAdmin: canManageOrderEdit, isArchivedOrderRecord, ManagerPicker, normalizeAudienceTypeValue, normalizeSuggestion, orderPanelStyle, references, removeEditorItem, removeEditorPayment, renderOrderSizeSelect, renderOrderSourceAvailability, saveEditorPayment, saveSelectedOrder, savingOrder, sectorStyle, selectedOrder, setEditorDraft, SmartPickerInput, sourceLabel, suggestionValues, updateEditorDraft, updateEditorItem, updateEditorPayment }} />
         </DeferredSection>
 
-        <DeferredSection active={activeSector === 'orders' && (orderPanel === 'list' || (orderPanel==='wholesale-list' && !!wholesaleOrder))} label="Список заказов">
+        <DeferredSection active={activeSector === 'orders' && (orderPanel === 'list' || (orderPanel==='wholesale-list' && wholesalePreview && wholesalePage!==null))} label="Список заказов">
         <OrdersTableSection key={orderPanel==='wholesale-list'?'wholesale':'retail'} ctx={{ correctMistakenOrderShipping, correctOrderMetadata, correctRecordedOrderItemPrice, correctRecordedOrderItemPrices, loadRetiredExchangePriceOptions, correctRecordedPaymentMethod, correctRetiredExchangePrice, loadExchangeCancellationPreview, loadOrderExchangeCancellationPlan, cancelOrderExchangeChain, loadOrderReturnCancellationChoices, cancelOrderReturnChoice, loadAdminOrderDeletePreview, deleteOrderAsAdmin, executeAdminDeleteChain, confirmAdminDeletePhysicalBeforeChain, expandedOrderItemCounts, expandOrderItems, filters, formatDateShort, formatMoney, handleEditOrder, handleOpenDebt, handleOpenExchange, handleOpenReturn, isAdmin, canManageOrderEdit, ManagerBadge, markOrderSentToClient, apiFetch, askActionConfirmation, askStockResolution,
-        onShipmentChange: async () => { invalidateInventoryStockCaches(true); if(orderPanel==='wholesale-list' && wholesaleOrder){const ok=await openWholesaleOrder(wholesaleOrder.id);setWholesaleReadRevision(v=>v+1);return ok} return (await loadDashboard(false)) != null },
+        onShipmentChange: async () => { invalidateInventoryStockCaches(true); if(orderPanel==='wholesale-list'){setWholesaleOrder(null);setWholesaleReadRevision(v=>v+1);return true} return (await loadDashboard(false)) != null },
         onDeliveryExpenseChange: () => { invalidateFinanceReadCaches(); if(orderPanel==='wholesale-list')setWholesaleReadRevision(v=>v+1) },
-        setMessage, setOrderCatalogResolutionOrder, openOrderStockHandover, normalizeSuggestion, ordinaryOrdersSeparated: true, wholesaleMode: orderPanel==='wholesale-list', onCloseWholesale:()=>setWholesaleOrder(null), orderFinanceBusy: ordersFinanceBusy, orderFinanceReport: ordersFinanceReport, orderPanelStyle, orders: orderPanel==='wholesale-list' ? (wholesaleOrder?[wholesaleOrder]:[]) : orders, restoreArchivedOrder, savingOrder, sectorStyle, selectedOrderId, setExpandedOrderItemCounts, shippingStatusLabel, suggestionValues, busy, changeOrderPage, orderPageInfo, summarizeOrderItemLines, summarizeOrderPaymentLines, summary, waitingDaysLabel }} />
+        setMessage, setOrderCatalogResolutionOrder, openOrderStockHandover, normalizeSuggestion, ordinaryOrdersSeparated: true, wholesaleMode: orderPanel==='wholesale-list', onWholesaleMargin:(id:number)=>{setWholesaleCostOrderId(id);window.setTimeout(()=>document.getElementById('wholesale-cost-details')?.scrollIntoView({behavior:'smooth',block:'start'}),100)}, orderFinanceBusy: ordersFinanceBusy, orderFinanceReport: ordersFinanceReport, orderPanelStyle, orders: orderPanel==='wholesale-list' ? (wholesalePage?.orders||[]) : orders, restoreArchivedOrder, savingOrder, sectorStyle, selectedOrderId, setExpandedOrderItemCounts, shippingStatusLabel, suggestionValues, busy, changeOrderPage: orderPanel==='wholesale-list' ? async (direction:'previous'|'next')=>{setWholesaleCostOrderId(null);setWholesaleOffset(v=>Math.max(0,v+(direction==='next'?50:-50)))} : changeOrderPage, orderPageInfo: orderPanel==='wholesale-list' ? wholesalePage||{offset:0,limit:50,totalCount:0,hasMore:false,hasPrevious:false} : orderPageInfo, summarizeOrderItemLines, summarizeOrderPaymentLines, summary, waitingDaysLabel }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'list'} label="Детали заказа">

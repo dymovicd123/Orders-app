@@ -1,5 +1,6 @@
 import type {AuthUser} from '../core/types.ts'
 import {json} from '../core/http.ts'
+import {listOrders} from './orders-read.ts'
 import {correctWholesaleCost,readWholesaleCostHistory} from './wholesale-cost-correction.ts'
 import {readWholesaleReportExtras} from './wholesale-finance-report.ts'
 import {readWholesaleOrderMargin} from './wholesale-margin.ts'
@@ -45,6 +46,32 @@ export async function listWholesaleOrders(db:D1Database,url:URL){
   const grossProfit=cost===null?null:r.total_amount-cost
   return {...r,cost,grossProfit,marginPercent:grossProfit===null||r.total_amount===0?null:grossProfit/r.total_amount*100,reconciled}
  })}
+}
+// Reuse the operational list projection, including item cards, payments and lifecycle flags.
+export async function listWholesaleOperationalOrders(db:D1Database,url:URL){
+ const {from,to}=period(url),offset=Number(url.searchParams.get('offset')||0)
+ if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)throw Error('Некорректная страница.')
+ const params=new URL(url)
+ params.search=new URLSearchParams({salesChannel:'wholesale',archiveMode:'active',dateFrom:from,dateTo:to,limit:'50',offset:String(offset),includePeriodStats:'0',includePaymentCount:'0',q:(url.searchParams.get('q')||'').slice(0,120),shippingStatus:url.searchParams.get('shippingStatus')||'all'}).toString()
+ const result=await listOrders(db,params)
+ const orders=result.orders.filter(o=>o.sales_channel==='wholesale'&&!o.retained_only&&o.order_status!=='archived')
+ const ids=orders.map(o=>o.id)
+ const invalid=await invalidWholesaleMarginOrders(db,ids)
+ const rows=ids.length?(await db.prepare(`
+  SELECT o.id,o.total_amount,${wholesaleHistorySql} changed,
+   COALESCE(SUM(i.quantity),0) quantity,COALESCE(SUM(i.line_total),0) line_revenue,
+   COALESCE(SUM(CASE WHEN i.id IS NOT NULL AND (i.wholesale_unit_cost_snapshot IS NULL OR i.line_total IS NULL) THEN 1 ELSE 0 END),0) unknown_lines,
+   SUM(i.quantity*i.wholesale_unit_cost_snapshot) cost
+  FROM orders o LEFT JOIN order_items i ON i.order_id=o.id AND i.quantity>0
+  WHERE o.sales_channel='wholesale' AND o.id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))
+  GROUP BY o.id`).bind(JSON.stringify(ids)).all<ListRow>()).results||[]:[]
+ const margins=new Map(rows.map(r=>{
+  const reconciled=!invalid.has(r.id)&&(r.quantity>0||(r.changed===1&&r.total_amount===0))&&r.line_revenue===r.total_amount
+  const cost=reconciled&&r.unknown_lines===0?(r.cost??0):null
+  const grossProfit=cost===null?null:r.total_amount-cost
+  return [r.id,{cost,grossProfit,marginPercent:grossProfit===null||r.total_amount===0?null:grossProfit/r.total_amount*100,reconciled}]
+ }))
+ return {ok:true,from,to,offset,limit:result.limit,totalCount:result.totalCount,hasMore:result.hasMore,hasPrevious:result.hasPrevious,orders:orders.map(o=>({...o,wholesaleMargin:margins.get(o.id)||null}))}
 }
 export async function readWholesaleDetails(db:D1Database,id:number){
  if(!Number.isSafeInteger(id)||id<=0)return null
@@ -107,7 +134,7 @@ export async function handleWholesaleRead(db:D1Database,request:Request,user:Aut
   }
   if(request.method!=='GET')return json({ok:false,message:'Операция недоступна.'},{status:405})
   if(url.pathname==='/api/wholesale/capabilities')return json({ok:true,createEnabled},{headers:{'Cache-Control':'no-store'}})
-  if(url.pathname==='/api/wholesale/orders')return json(await listWholesaleOrders(db,url))
+  if(url.pathname==='/api/wholesale/orders')return json(await (url.searchParams.get('view')==='operational'?listWholesaleOperationalOrders(db,url):listWholesaleOrders(db,url)))
   const match=url.pathname.match(/^\/api\/wholesale\/orders\/(\d+)$/)
   if(match){const id=Number(match[1]),result=await readWholesaleDetails(db,id);return result?json({ok:true,...result,...(user?.role==='admin'&&createEnabled?{costHistory:await readWholesaleCostHistory(db,id,user)}:{})}):json({ok:false,message:'Заказ не найден.'},{status:404})}
   if(url.pathname==='/api/wholesale/report'){
