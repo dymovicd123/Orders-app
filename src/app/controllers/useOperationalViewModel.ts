@@ -249,7 +249,8 @@ const summary = useMemo(() => {
     if (!selectedOrderId) return null
     // A freshly fetched full order must win over an incomplete list preview.
     if (editorOrderOverride?.id === selectedOrderId) return editorOrderOverride
-    const fromList = wholesaleOrder?.id === selectedOrderId ? wholesaleOrder : orders.find((order) => order.id === selectedOrderId)
+    if (wholesaleOrder?.id === selectedOrderId) return wholesaleOrder
+    const fromList = orders.find((order) => order.id === selectedOrderId)
     if (fromList) return fromList
     return null
   }, [orders, selectedOrderId, editorOrderOverride, wholesaleOrder])
@@ -415,7 +416,11 @@ const summary = useMemo(() => {
   )
 
   const returnOrders = useMemo(
-    () => [...orders, ...(wholesaleOrder && !orders.some(order=>order.id===wholesaleOrder.id) ? [wholesaleOrder] : [])].filter((order) => order.order_status !== 'deleted' && order.order_status !== 'archived'),
+    () => {
+      const candidates = orders.filter((order) => order.order_status !== 'deleted' && order.order_status !== 'archived')
+      if(wholesaleOrder && wholesaleOrder.order_status !== 'deleted' && wholesaleOrder.order_status !== 'archived' && !candidates.some(order=>order.id===wholesaleOrder.id)) candidates.push(wholesaleOrder)
+      return candidates
+    },
     [orders, wholesaleOrder],
   )
 
@@ -425,7 +430,11 @@ const summary = useMemo(() => {
   )
 
   const exchangeOrders = useMemo(
-    () => [...orders, ...(wholesaleOrder && !orders.some(order=>order.id===wholesaleOrder.id) ? [wholesaleOrder] : [])].filter((order) => order.order_status !== 'deleted' && order.order_status !== 'archived'),
+    () => {
+      const candidates = orders.filter((order) => order.order_status !== 'deleted' && order.order_status !== 'archived')
+      if(wholesaleOrder && wholesaleOrder.order_status !== 'deleted' && wholesaleOrder.order_status !== 'archived' && !candidates.some(order=>order.id===wholesaleOrder.id)) candidates.push(wholesaleOrder)
+      return candidates
+    },
     [orders, wholesaleOrder],
   )
 

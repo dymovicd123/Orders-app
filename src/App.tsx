@@ -1,5 +1,5 @@
 import {TargetSection} from './features/sections/TargetSection'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from 'react'
 import './styles/00-foundation.css'
 import './styles/10-workshop-reports-team.css'
 import './styles/20-inventory-dashboard.css'
@@ -1552,7 +1552,7 @@ function App() {
     correctMistakenOrderShipping,
   } = createOrderShippingHandoverActions({
     askActionConfirmation,
-    orders,
+    orders: wholesaleOrder ? [...orders,wholesaleOrder] : orders,
     stockHandoverOrder,
     stockHandoverActionItemId,
     savingOrder,
@@ -2908,7 +2908,7 @@ function removeDebtPayment(index: number) {
     setDebtSelectedOrderId(orderId)
   }
 
-  function setOperationalOrderPanel(next: React.SetStateAction<OrderPanel>) {
+  function setOperationalOrderPanel(next: SetStateAction<OrderPanel>) {
     setOrderPanel(current => {
       const target=typeof next==='function'?next(current):next
       return target==='list' && wholesaleOrder && (selectedOrderId===wholesaleOrder.id || returnSelectedOrderId===wholesaleOrder.id || exchangeSelectedOrderId===wholesaleOrder.id || debtSelectedOrderId===wholesaleOrder.id) ? 'wholesale-list' : target
@@ -2997,6 +2997,7 @@ function removeDebtPayment(index: number) {
     }
     setActiveSector('orders')
     setOrderPanel('debt')
+    if(order.sales_channel==='wholesale')setDebtFilters({q:'',manager:'',orderDate:''})
     setDebtSelectedOrderId(order.id)
     setDebtPayments([createDebtClosePayment(formatLocalDateInput(), Number(order.debt_amount || 0))])
     setSelectedOrderId(order.id)
