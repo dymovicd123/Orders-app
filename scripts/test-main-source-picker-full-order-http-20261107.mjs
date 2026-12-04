@@ -426,6 +426,7 @@ try{
  console.log('NORMAL_ORDER_READ_ONLY_CATALOG_PASS: exact already-known SKU or unresolved; never implicit catalog variant')
  console.log('MANUAL_ALL_SOURCE_HTTP_PASS: external-source SKU reused; new variation unresolved; no-color explicit; direct-HTTP required fields')
  console.log('EXACT_SIZE_HTTP_ORDER_PASS: persisted STANDARD, zero, no-size and safe incomplete Workshop tasks, no invented SKU or stock writes')
+ {
  const employeeBefore=sql.prepare('SELECT COUNT(*) n FROM managers').get().n
  const accountBefore=sql.prepare('SELECT COUNT(*) n FROM app_users').get().n
  for(const [id,job] of [[98991,'Завсклад'],[98992,'Менеджер'],[98993,'Упаковщик'],[98994,'Завсклад']]){
@@ -458,4 +459,5 @@ try{
  assert.equal(sql.prepare('SELECT is_active FROM managers WHERE id=?').get(newId).is_active,1)
  assert.equal((await callEmployee(98501,'POST',employeePath,{...employee,id:newId,name:'QA Changed'})).status,201)
  console.log('SUPERVISOR_EMPLOYEE_CREATE_ONLY_HTTP_PASS')
+ }
 }finally{sql.close()}
