@@ -3,6 +3,7 @@ import type { OrderRecord, WorkshopPeriodPreset, WorkshopTaskRecord, WorkshopVie
 import { getPeriodRange, readJsonResponse } from '../../app/utils'
 
 export type WorkshopActionFilters = {
+  salesChannel: 'retail' | 'wholesale'
   view: WorkshopView
   period: WorkshopPeriodPreset
   dateFrom: string

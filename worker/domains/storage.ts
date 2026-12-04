@@ -6,6 +6,7 @@ import { chunksOf, sqlQuestionMarks } from '../core/sql.ts'
 import { cleanText, normalizeImportConfirmText, toInt } from '../core/text.ts'
 import type { Env } from '../core/types.ts'
 import { writeActivityLog } from './activity.ts'
+import {prepareRetainedFinanceBeforeCleanup,prepareRetainedFinanceStatements,retainedFinanceSchemaAvailable} from './retained-sales-finance.ts'
 import { randomToken, sha256Base64Url, verifySimpleAdminPassword } from './auth.ts'
 
 export const D1_FREE_DATABASE_LIMIT_BYTES = 500_000_000;
@@ -583,6 +584,7 @@ export async function prepareDatabaseStorageCleanupPendingBatch(db: D1Database, 
   })).filter((row) => row.id > 0);
   if (!orderRows.length) return null;
   const orderIds = orderRows.map((row) => row.id);
+  await prepareRetainedFinanceBeforeCleanup(db,orderIds);
   const relatedRows = await db.prepare(
     `WITH target_orders(id) AS (VALUES ${orderIds.map(() => '(?)').join(', ')})
      SELECT 'return' AS kind, id FROM returns WHERE order_id IN (SELECT id FROM target_orders)
@@ -726,12 +728,18 @@ export async function retainOrderSummariesForStorageCleanup(db: D1Database, orde
   const pricingModeInsertColumn = retainedPricingModeEnabled ? ', pricing_mode' : '';
   const pricingModeSelectValue = retainedPricingModeEnabled ? ", COALESCE(o.pricing_mode, 'legacy_manual_total')" : '';
   const pricingModeConflictUpdate = retainedPricingModeEnabled ? ', pricing_mode = excluded.pricing_mode' : '';
+  let channelEnabled = false;
+  try { await db.prepare('SELECT sales_channel FROM orders LIMIT 1').first(); channelEnabled = true; } catch { /* legacy schema */ }
+  if (channelEnabled) await db.prepare('SELECT sales_channel FROM retained_order_summaries LIMIT 1').first();
+  const channelColumn = channelEnabled ? ', sales_channel' : '';
+  const channelValue = channelEnabled ? ', o.sales_channel' : '';
+  const channelUpdate = channelEnabled ? ', sales_channel = excluded.sales_channel' : '';
   for (const chunk of chunksOf(uniqueIds, 70)) {
     const marks = sqlQuestionMarks(chunk.length);
     await db.prepare(
       `INSERT INTO retained_order_summaries (
          original_order_id, external_id, order_date, customer_id, customer_phone, customer_name,
-         manager_id, manager_name, city, delivery_type, source_type${pricingModeInsertColumn},
+         manager_id, manager_name, city, delivery_type, source_type${pricingModeInsertColumn}${channelColumn},
          total_amount, received_amount, debt_amount, return_amount,
          order_status, shipping_status, shipping_date,
          item_count, payment_count, return_count, item_summary,
@@ -740,7 +748,7 @@ export async function retainOrderSummariesForStorageCleanup(db: D1Database, orde
        SELECT
          o.id, o.external_id, o.order_date, o.customer_id, c.phone_normalized, c.display_name,
          o.manager_id, COALESCE(NULLIF(m.name, ''), NULLIF(o.manager_snapshot_name, ''), ''),
-         o.city, o.delivery_type, o.source_type${pricingModeSelectValue},
+         o.city, o.delivery_type, o.source_type${pricingModeSelectValue}${channelValue},
          o.total_amount, o.received_amount, o.debt_amount, o.return_amount,
          o.order_status, o.shipping_status, o.shipping_date,
          (SELECT COUNT(*) FROM order_items oi WHERE oi.order_id = o.id AND oi.quantity > 0),
@@ -771,7 +779,7 @@ export async function retainOrderSummariesForStorageCleanup(db: D1Database, orde
          manager_name = excluded.manager_name,
          city = excluded.city,
          delivery_type = excluded.delivery_type,
-         source_type = excluded.source_type${pricingModeConflictUpdate},
+         source_type = excluded.source_type${pricingModeConflictUpdate}${channelUpdate},
          total_amount = excluded.total_amount,
          received_amount = excluded.received_amount,
          debt_amount = excluded.debt_amount,
@@ -800,6 +808,19 @@ export async function retainOrderSummariesForStorageCleanup(db: D1Database, orde
 export async function processDatabaseStorageCorePhase(db: D1Database, pending: DatabaseStorageCleanupPendingBatch) {
   const orderIds = pending.orderRows.map((row) => row.id);
   await retainOrderSummariesForStorageCleanup(db, orderIds);
+  if(await retainedFinanceSchemaAvailable(db)){
+    const statements=await prepareRetainedFinanceStatements(db,orderIds,false);
+    const addDeletes=(table:string,column:string,ids:number[])=>{
+      for(const chunk of chunksOf(ids,70))statements.push(db.prepare(`DELETE FROM ${table} WHERE ${column} IN (${sqlQuestionMarks(chunk.length)})`).bind(...chunk));
+    };
+    addDeletes('exchange_items','exchange_id',pending.exchangeIds);
+    addDeletes('return_items','return_id',pending.returnIds);
+    for(const table of ['exchanges','returns','workshop_tasks','payments','order_items'])addDeletes(table,'order_id',orderIds);
+    addDeletes('orders','id',orderIds);
+    if(statements.length)await db.batch(statements);
+    await recalculateCustomersAfterStorageCleanup(db,pending.customerIds);
+    return orderIds.length;
+  }
   if (pending.exchangeIds.length) await deleteByNumericIds(db, 'exchange_items', 'exchange_id', pending.exchangeIds);
   if (pending.returnIds.length) await deleteByNumericIds(db, 'return_items', 'return_id', pending.returnIds);
   await deleteByNumericIds(db, 'exchanges', 'order_id', orderIds);

@@ -1,3 +1,4 @@
+import {v2MoneyEvidenceSql} from './return-v2-money-parts.ts'
 // The original unified Return V2 ledger has 22 immutable integrity
 // predicates. Cloudflare D1 rejects them as one nested SQL expression tree
 // (max depth 100). Each smaller read-only SELECT checks exactly the same
@@ -22,13 +23,7 @@ export const RETURN_V2_UNIFIED_INTEGRITY_QUERIES:readonly string[]=[
                          AND c.recovery_method IS NULL)
                      OR (up.cash_refund>0 AND c.refund_recovered_at IS NOT NULL
                          AND c.recovery_method IS NOT NULL
-                         AND EXISTS(SELECT 1 FROM financial_events fe
-                           WHERE fe.event_key='return-v2:unified:cancelled:'||up.id
-                             AND fe.order_id=o.id AND fe.source_id=ret.id
-                             AND fe.event_type='refund_reversal'
-                             AND fe.related_type='order_refund'
-                             AND fe.amount_delta=up.cash_refund
-                             AND fe.payment_method=c.recovery_method)))))
+                         AND ${v2MoneyEvidenceSql("'return-v2:unified:cancelled:'||up.id",'o.id','ret.id','up.cash_refund','c.recovery_method',true)}))))
      )`,
   `SELECT COUNT(*) AS invalid_count FROM orders o
      JOIN return_v2_unified_postings up ON up.order_id=o.id

@@ -1,3 +1,5 @@
+import {v2MoneyEvidenceSql} from './return-v2-money-parts.ts'
+import { readTableColumnSet } from '../core/sql.ts'
 import { cleanText, normalizeSourceType, toInt } from '../core/text.ts'
 import { getOrder } from './orders-write.ts'
 import { buildOrderShipmentPlan } from './order-shipment-plan.ts'
@@ -285,10 +287,7 @@ export async function dispatchSelectedCompleteOrderLines(
            AND uc.reservations_restore_confirmed=1
            AND (up.cash_refund=0 OR
              (uc.refund_recovered_at IS NOT NULL AND uc.recovery_method IS NOT NULL
-              AND EXISTS(SELECT 1 FROM financial_events fe
-               WHERE fe.order_id=o.id AND fe.event_key='return-v2:unified:cancelled:'||up.id
-                 AND fe.event_type='refund_reversal' AND fe.amount_delta=up.cash_refund
-                 AND fe.payment_method=uc.recovery_method)))
+              AND ${v2MoneyEvidenceSql("'return-v2:unified:cancelled:'||up.id",'o.id','up.return_id','up.cash_refund','uc.recovery_method',true)}))
            AND (SELECT COUNT(*) FROM return_v2_unified_postings h WHERE h.order_id=o.id)=1
            AND (SELECT COUNT(*) FROM return_v2_postings h WHERE h.order_id=o.id)=0
            AND (SELECT COUNT(*) FROM returns h WHERE h.order_id=o.id)=1
@@ -404,6 +403,9 @@ export async function dispatchSelectedCompleteOrderLines(
   // Split each selected stock row BEFORE fulfilling it. The original item ID
   // remains the issued item; a newly minted item ID owns the remaining hold.
   // Both rows have unambiguous full-line status for legacy Return/Exchange UI.
+  const copyWholesaleCost = selectedPhysicalStock.some(item=>item.originalQuantity>item.quantity)
+    && (await readTableColumnSet(db,'order_items')).has('wholesale_unit_cost_snapshot');
+  const wholesaleCostColumn = copyWholesaleCost ? ',wholesale_unit_cost_snapshot' : '';
   for (const item of selectedPhysicalStock) {
     const remaining = item.originalQuantity - item.quantity
     if (remaining <= 0) continue
@@ -420,13 +422,13 @@ export async function dispatchSelectedCompleteOrderLines(
         color_snapshot,material_snapshot,length_snapshot,size_snapshot,quantity,unit_price,line_total,
         catalog_price_snapshot,is_workshop,source_type,workshop_comment,workshop_urgent,
         workshop_due_date,workshop_due_time,stock_writeoff_status,created_at,
-        inventory_obligation_key,inventory_obligation_origin_at
+        inventory_obligation_key,inventory_obligation_origin_at${wholesaleCostColumn}
       ) SELECT order_id,product_id,variant_id,product_name_snapshot,audience_type,gender_snapshot,
         color_snapshot,material_snapshot,length_snapshot,size_snapshot,?,unit_price,
         line_total - CAST(line_total * ? / quantity AS INTEGER),
         catalog_price_snapshot,0,source_type,workshop_comment,workshop_urgent,
         workshop_due_date,workshop_due_time,?, ?,
-        ?,inventory_obligation_origin_at
+        ?,inventory_obligation_origin_at${wholesaleCostColumn}
         FROM order_items WHERE id=? AND order_id=? AND quantity=? AND stock_writeoff_status=?`
       ).bind(remaining,item.quantity,itemState,stamp,splitKey,item.orderItemId,orderId,item.originalQuantity,itemState),
       db.prepare(`INSERT INTO inventory_reservations(

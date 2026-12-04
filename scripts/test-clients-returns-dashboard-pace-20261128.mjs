@@ -44,6 +44,9 @@ db.exec(`
  CREATE TABLE payments(order_id INTEGER,payment_date TEXT,amount INTEGER);
  CREATE TABLE returns(order_id INTEGER,return_date TEXT,amount INTEGER,status TEXT);
  INSERT INTO orders VALUES(1,'active'),(2,'archived'),(3,'deleted');
+ ALTER TABLE orders ADD COLUMN sales_channel TEXT NOT NULL DEFAULT 'retail';
+ INSERT INTO orders VALUES(99,'active','wholesale');
+ INSERT INTO payments VALUES(99,'2026-11-02',99999);
  INSERT INTO payments VALUES(1,'2026-10-26',1000),(1,'2026-10-27',5000),(2,'2026-10-01',2000),(3,'2026-10-01',9000),(1,'2026-11-01',2000);
  INSERT INTO returns VALUES(1,'2026-10-26',300,'completed'),(1,'2026-10-26',800,'cancelled'),(2,'2026-10-26',200,NULL),(3,'2026-10-26',800,'completed'),(1,'2026-10-27',500,'completed');
 `)

@@ -4,7 +4,7 @@ import { LinkedTableScroll } from '../../components/tables/LinkedTableScroll'
 import { WorkshopSettlementsPanel } from '../workshop/WorkshopSettlementsPanel'
 
 type SectionContext = Record<string, any>
-type WorkshopChannel = 'regular' | 'kaspi' | 'settlements'
+type WorkshopChannel = 'regular' | 'kaspi' | 'wholesale' | 'settlements'
 type WorkshopPanel = 'orders' | 'invoice'
 
 export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
@@ -38,7 +38,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
     workshopSortDirection,
   } = ctx
 
-  const [workshopChannel, setWorkshopChannel] = useState<WorkshopChannel>(workshopInvoiceIsKaspi ? 'kaspi' : 'regular')
+  const [workshopChannel, setWorkshopChannel] = useState<WorkshopChannel>(workshopFilters.salesChannel === 'wholesale' ? 'wholesale' : workshopInvoiceIsKaspi ? 'kaspi' : 'regular')
   const [workshopPanel, setWorkshopPanel] = useState<WorkshopPanel>(workshopFilters.view === 'invoice' ? 'invoice' : 'orders')
   // Both authenticated roles may review the debt and record workshop payouts.
   const canSeeSettlements = true
@@ -79,7 +79,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
 
   const isKaspiTask = (task: any) => String(task.orderPaymentMethod || '').trim().toUpperCase() === 'КАСПИ МАГАЗИН'
   const visibleWorkshopTasks = useMemo(
-    () => activeWorkshopTasks.filter((task: any) => workshopChannel === 'kaspi' ? isKaspiTask(task) : !isKaspiTask(task)),
+    () => activeWorkshopTasks.filter((task: any) => workshopChannel === 'wholesale' ? task.salesChannel === 'wholesale' : task.salesChannel !== 'wholesale' && (workshopChannel === 'kaspi' ? isKaspiTask(task) : !isKaspiTask(task))),
     [activeWorkshopTasks, workshopChannel],
   )
   const visibleWorkshopUnits = visibleWorkshopTasks.reduce((sum: number, task: any) => sum + Number(task.quantity || 0), 0)
@@ -128,6 +128,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
   const changeChannel = (channel: WorkshopChannel) => {
     setWorkshopChannel(channel)
     if (channel === 'settlements') return
+    const salesChannel = channel === 'wholesale' ? 'wholesale' : 'retail'
     if (workshopPanel === 'invoice') {
       setWorkshopInvoiceMode(channel === 'kaspi' ? 'kaspi' : 'period')
       setWorkshopFilters((current: any) => {
@@ -135,6 +136,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
         return {
           ...current,
           ...range,
+          salesChannel,
           view: 'invoice' as WorkshopView,
           urgentOnly: false,
         }
@@ -144,6 +146,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
 
     setWorkshopFilters((current: any) => ({
       ...current,
+      salesChannel,
       view: current.view === 'done' ? 'done' as WorkshopView : 'active' as WorkshopView,
       urgentOnly: false,
     }))
@@ -184,6 +187,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
 
   const invoiceTitle = workshopChannel === 'kaspi'
     ? 'Накладная Kaspi магазина'
+    : workshopChannel === 'wholesale' ? 'Накладная оптовых заказов'
     : workshopInvoiceMode === 'urgent'
       ? 'Срочная накладная'
       : 'Обычная накладная'
@@ -215,6 +219,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           <span>Kaspi магазин</span>
           <small>Отдельная приоритетная очередь</small>
         </button>
+        {ctx.wholesalePreview && <button type="button" className={'workshop-channel-tab '+(workshopChannel === 'wholesale' ? 'is-active' : '')} onClick={() => changeChannel('wholesale')}><span>Оптовые заказы</span></button>}
         {canSeeSettlements && <button type="button" className={'workshop-channel-tab is-settlements ' + (workshopChannel === 'settlements' ? 'is-active' : '')} onClick={() => changeChannel('settlements')} aria-pressed={workshopChannel === 'settlements'}>
           <span>Расчёты с Цехом {unpricedCount !== null && unpricedCount > 0 ? <em className="ws-unpriced-tab-count">{unpricedCount} без цены</em> : null}</span>
           <small>Готовые изделия, выплаты и долги</small>
@@ -429,7 +434,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
                     </td>
                   </tr>
                 )) : (
-                  <tr><td colSpan={5} className="empty-state">{workshopChannel === 'kaspi' ? 'Заказы Kaspi магазина по текущему фильтру не найдены.' : 'Обычные заказы по текущему фильтру не найдены.'}</td></tr>
+                  <tr><td colSpan={5} className="empty-state">{workshopChannel === 'kaspi' ? 'Заказы Kaspi магазина по текущему фильтру не найдены.' : workshopChannel === 'wholesale' ? 'Оптовые заказы по текущему фильтру не найдены.' : 'Обычные заказы по текущему фильтру не найдены.'}</td></tr>
                 )}
               </tbody>
             </table>
@@ -459,7 +464,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
                     </button>
                   </div>
                 ) : (
-                  <span className="workshop-kaspi-invoice-note">Отдельная накладная Kaspi магазина · заказы идут по сроку.</span>
+                  <span className="workshop-kaspi-invoice-note">{workshopChannel === 'wholesale' ? 'Оптовые заказы' : 'Отдельная накладная Kaspi магазина · заказы идут по сроку.'}</span>
                 )}
               </div>
 

@@ -17,10 +17,10 @@ const selection=`business_date AS date,budget_kzt_minor AS budgetKzt,budget_usd_
 const campaign=(v:unknown):Campaign=>{if(v!=='messages'&&v!=='traffic')throw Error('Выберите направление рекламы.');return v}
 export const targetPurchaseDaysSql=`WITH history AS (
  SELECT customer_id,order_date FROM orders
- WHERE order_status<>'deleted' AND total_amount>0 AND received_amount>return_amount
+ WHERE sales_channel='retail' AND order_status<>'deleted' AND total_amount>0 AND received_amount>return_amount
  UNION ALL
  SELECT customer_id,order_date FROM retained_order_summaries s
- WHERE COALESCE(order_status,'archived')<>'deleted' AND total_amount>0 AND received_amount>return_amount
+ WHERE s.sales_channel='retail' AND COALESCE(order_status,'archived')<>'deleted' AND total_amount>0 AND received_amount>return_amount
  AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)
  ), firsts AS (
  SELECT customer_id,MIN(order_date) AS first_date FROM history
@@ -66,14 +66,22 @@ export async function readTargetBusiness(db:D1Database,dates:string[],today:stri
  const complete=expectedBudgets>0&&knownBudgets===expectedBudgets
  const leadRecords=sum(d=>d.lead?.records||0),accepted=sum(d=>d.lead?.accepted||0),bad=sum(d=>d.lead?.bad||0),qualified=sum(d=>d.lead?.qualified||0),invalid=sum(d=>d.lead?.invalid||0)
  const newCustomers=sum(d=>d.newCustomers),anonymousOrders=sum(d=>d.anonymousOrders)
- const cost=(n:number)=>complete&&budget!==null&&n>0?budget/100/n:null
+ const calculateCost=(qualifiedOnly:boolean)=>{
+  const usable=days.filter(d=>d.budget!==null&&(!qualifiedOnly||(d.lead!==null&&d.lead.invalid===0)))
+  const full=usable.filter(d=>d.complete)
+  const selected=full.length?full:usable
+  const spend=selected.reduce((n,d)=>n+(d.budget??0),0)
+  const count=selected.reduce((n,d)=>n+(qualifiedOnly?(d.lead?.qualified??0):d.newCustomers),0)
+  return {value:count>0?spend/100/count:null,dates:selected.map(d=>d.date),complete:selected.length>0&&selected.every(d=>d.complete),budget:spend,count}
+ }
+ const customerCost=calculateCost(false),qualifiedCost=calculateCost(true)
  return {days,lead:{records:leadRecords,accepted,bad,qualified,invalid,reportedDays:days.filter(d=>d.lead).length},
    sales:{orders:sum(d=>d.orders),newCustomers,anonymousOrders},
    budget,complete,knownBudgets,expectedBudgets,
    messagesBudget:days.some(d=>d.messagesBudget!==null)?sum(d=>d.messagesBudget??0):null,
    trafficBudget:days.some(d=>d.trafficBudget!==null)?sum(d=>d.trafficBudget??0):null,
-   costPerCustomer:cost(newCustomers),
-   costPerQualified:leadRecords>0&&invalid===0&&days.every(d=>d.lead!==null)?cost(qualified):null,
+   costPerCustomer:customerCost.value,customerCost,
+   costPerQualified:qualifiedCost.value,qualifiedCost,
    buyerLeadRatio:qualified>0&&invalid===0?newCustomers/qualified*100:null}
 }
 export async function handleTargetRoute(db:D1Database,request:Request,user:AuthUser|null){
