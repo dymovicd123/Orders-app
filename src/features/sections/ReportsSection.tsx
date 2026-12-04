@@ -29,7 +29,7 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
                 Отчёты вынесены в отдельный раздел: показываются только нужные отчёты из старой системы, без лишних таблиц.
               </div>
     
-              {ctx.wholesaleReportsEnabled&&(channelMode||!retailOnlyReport(financeReportType)?<SalesChannelSelector value={ctx.salesChannel} onChange={ctx.setSalesChannel}/>:<div className="muted-note">Только розничные продажи</div>)}
+              {ctx.wholesaleReportsEnabled && (channelMode || !retailOnlyReport(financeReportType) ? <SalesChannelSelector value={ctx.salesChannel} onChange={ctx.setSalesChannel}/> : <div className="muted-note">Только розничные продажи</div>)}
               <div className="orders-filter-panel reports-workspace-panel">
                 <div className="reports-filter-header">
                   <div>
