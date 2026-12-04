@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {createHash} from 'node:crypto'
 import worker from '../worker/index.ts'
+import {createOrder} from '../worker/domains/orders-write.ts'
+import {readWholesaleOrderMargin} from '../worker/domains/wholesale-margin.ts'
 import {planOrderManagerSchemaReconciliation} from './order-manager-schema-reconciliation-20261030.mjs'
 
 const sql=new DatabaseSync(':memory:')
@@ -237,3 +239,29 @@ assert.deepEqual([
 assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM inventory_reservations WHERE order_id=? AND status=\'unresolved\'').get(bulk.id).n,2)
 
 console.log('SELECTIVE_SHIPPING_HTTP_SHORTAGE_PASS: zero free, bounded zero stock with confirmation, idempotency, undo without phantom stock, unresolved known SKU and another order reserve preserved')
+
+// Wholesale partial dispatch keeps the accepted cost, even after catalog price changes.
+sql.prepare("UPDATE inventory_stock SET quantity=3 WHERE variant_id=98983 AND inventory_source='warehouse'").run()
+sql.prepare("INSERT INTO catalog_execution_prices(stock_position_id,category,cost_price,sale_price,created_at,updated_at) VALUES(?,'adult',11000,30000,?,?) ON CONFLICT(stock_position_id,category) DO UPDATE SET cost_price=11000").run(execution,stamp,stamp)
+const wholesalePayload={...payload(98983,'44','qa-wholesale-partial-create-0001',3),salesChannel:'wholesale',managerId:undefined,managerName:undefined}
+const wholesaleActor={id:actor,role:'admin',login:'qa-dispatch',email:'qa-dispatch@invalid',displayName:'QA Dispatch Manager',managerId:actor,managerName:'QA Dispatch Manager',employeeRole:'',mustChangePassword:false}
+const wholesaleMade=await createOrder(DB,wholesalePayload,wholesaleActor,{allowWholesale:true})
+const wholesaleOrder={id:wholesaleMade.orderId,itemId:sql.prepare('SELECT id FROM order_items WHERE order_id=?').get(wholesaleMade.orderId).id}
+const wholesaleBefore=await readWholesaleOrderMargin(DB,wholesaleOrder.id)
+assert.equal(wholesaleBefore.totals.cost,33000)
+assert.equal(wholesaleBefore.totals.grossProfit,21000)
+sql.prepare("UPDATE catalog_execution_prices SET cost_price=15000 WHERE stock_position_id=? AND category='adult'").run(execution)
+const wholesaleSelection=[{orderItemId:wholesaleOrder.itemId,quantity:1}]
+const wholesaleRequest='qa-wholesale-partial-dispatch-0001'
+const wholesaleSent=await dispatch(wholesaleOrder,wholesaleRequest,wholesaleSelection)
+assert.equal(wholesaleSent.status,200,JSON.stringify(wholesaleSent))
+assert.deepEqual(sql.prepare('SELECT quantity,wholesale_unit_cost_snapshot FROM order_items WHERE order_id=? ORDER BY id').all(wholesaleOrder.id).map(x=>[x.quantity,x.wholesale_unit_cost_snapshot]),[[1,11000],[2,11000]])
+assert.deepEqual((await readWholesaleOrderMargin(DB,wholesaleOrder.id)).totals,wholesaleBefore.totals)
+const wholesaleReplay=await dispatch(wholesaleOrder,wholesaleRequest,wholesaleSelection)
+assert.equal(wholesaleReplay.status,200)
+assert.equal(wholesaleReplay.body.alreadyCommitted,true)
+const wholesaleDispatchItem=sql.prepare('SELECT id FROM order_dispatch_items WHERE order_item_id=?').get(wholesaleOrder.itemId)
+const wholesaleUndo=await call('/api/orders/'+wholesaleOrder.id+'/shipping/dispatch-items/'+wholesaleDispatchItem.id+'/correct','POST',{requestId:'qa-wholesale-partial-undo-0001',reason:'QA wholesale cost preservation'})
+assert.equal(wholesaleUndo.status,200,JSON.stringify(wholesaleUndo))
+assert.deepEqual((await readWholesaleOrderMargin(DB,wholesaleOrder.id)).totals,wholesaleBefore.totals)
+console.log('WHOLESALE_PARTIAL_DISPATCH_COST_PASS: unchanged frozen cost across split, replay and correction')

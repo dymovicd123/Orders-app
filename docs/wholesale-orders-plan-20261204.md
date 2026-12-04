@@ -35,3 +35,6 @@ The preview tab now opens a paginated list, with a create button and return-to-l
 
 ## Stage 4b — workshop scope and retained channel
 Workshop list requests are keyed by retail/wholesale scope, with server filtering before the row limit, isolated invoice contents and title, shared task statuses and settlement queue. The wholesale tab remains preview-only. The ordinary list explicitly requests retail; exact retained search respects scope. Migration 0146 retains channel identity before storage cleanup; target purchases exclude retained wholesale rows. Full wholesale cost-preserving edits, returns, exchanges, sending acceptance, finance exports and live write enablement are still pending.
+
+## Stage 4c — partial dispatch cost snapshot
+The existing atomic split copies the frozen cost field from its originating order item, including null, with no catalog reread. A real Worker HTTP + SQLite scenario covers wholesale creation, partial dispatch after catalog cost change, idempotent replay and undo. Validation via CI pending. Other cost-changing lifecycle paths remain release blockers.
