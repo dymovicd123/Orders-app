@@ -1,0 +1,18 @@
+name: DOMPurify production advisory patch metadata
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/dompurify-patch-metadata-20261204.yml']
+permissions:
+  contents: read
+jobs:
+  metadata:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/dompurify-patch-metadata-20261204'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Fetch official registry metadata for minimum patched version
+        run: |
+          npm view dompurify@3.4.19 version dist.integrity dist.tarball license optionalDependencies dependencies --json --registry=https://registry.npmjs.org
