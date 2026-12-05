@@ -518,6 +518,7 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
    const i=add([T(label,13),T(''),T(''),T(''),N(n,4)])
    overview.merges!.push('A'+i+':D'+i,'E'+i+':H'+i)
  }
+ if(args.coverage.days>=60){full('ЗАПАСЫ БЕЗ ДВИЖЕНИЯ',7);for(const [label,value] of [['Вариантов',totals.idleCount],['Свободно, шт.',totals.idleQuantity],['Стоимость известной части, ₸',totals.idleQuantity>totals.idleUnknownCost?totals.idleCost:null],['Без себестоимости, шт.',totals.idleUnknownCost],['История не подтверждена',totals.agingUnknown]] as [string,number|null][]){const i=add([T(label,13),T(''),T(''),T(''),coverageNumber(value)]);overview.merges!.push('A'+i+':D'+i,'E'+i+':H'+i)}}
  full('КАК ЧИТАТЬ ОТЧЁТ',7)
  full('Сформировано: '+d.when+' · Выборка: '+d.selection,2)
  for(const note of d.notes){const i=add([T(note,11)]);add([]);overview.merges!.push('A'+i+':H'+(i+1))}
@@ -539,11 +540,12 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  }
  const detailHeaders=['Модель','Категория','Пол','Материал','Длина','Цвет','Размер','Остаток','Резерв','Свободно','Выдано','Розница','Опт','Канал неизвестен','Из них замены','Обычная розница','Последняя выдача','Розница/день','Дней запаса','Состояние','Каталог']
  const detailWidths=[35,17,12,24,20,23,15,13,13,14,13,13,13,18,18,18,18,14,16,34,15]
+ const agingSheets=args.coverage.days>=60?[reportSheet('Без движения','СВОБОДНЫЕ ЗАПАСЫ БЕЗ ДВИЖЕНИЯ',sub,['Модель','Исполнение','Цвет','Размер','Последнее движение','Последнее увеличение','Свободно, шт.','Себестоимость каталога, ₸','Стоимость, ₸'],models.flatMap(m=>variantGroups(m.rows).flatMap(g=>g.rows.filter(r=>r.agingState==='idle').map(r=>[T(m.name),T(g.title),T(colorTitle(r)),T(sizeTitle(r)),T(r.lastMovement??'—'),T(r.lastAddition??'—'),N(r.idleQuantity??0),coverageNumber(r.currentUnitCost??null),coverageNumber(r.idleCost??null)]))),[35,50,24,15,20,20,15,23,24])]:[]
  return packageSheets([overview,
  reportSheet('Модели','ЗАПАСЫ ПО МОДЕЛЯМ',sub,['Модель',...coverageHeaders],modelRecords,[38,...coverageWidths]),
  reportSheet('Исполнения','МОДЕЛЬ · МАТЕРИАЛ · ДЛИНА',sub,['Модель','Исполнение',...coverageHeaders],groupRecords,[35,52,...coverageWidths]),
  reportSheet('Цвета','ЦВЕТА ВНУТРИ ИСПОЛНЕНИЙ',sub,['Модель','Исполнение','Цвет',...coverageHeaders],colorRecords,[35,48,24,...coverageWidths]),
  reportSheet('Требуют внимания','РИСК ДЕФИЦИТА И СВЕРКА',sub,detailHeaders,riskRecords,detailWidths),
- reportSheet('Все варианты','ВСЕ ВАРИАНТЫ ВЫБОРКИ',sub,detailHeaders,variantRecords,detailWidths)
+ reportSheet('Все варианты','ВСЕ ВАРИАНТЫ ВЫБОРКИ',sub,detailHeaders,variantRecords,detailWidths),...agingSheets
  ],true)
 }

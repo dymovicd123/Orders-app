@@ -14,7 +14,7 @@ const entry=`
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {InventoryStockCoverage} from './src/features/inventory/views/InventoryStockCoverage.tsx'
-window.fetch=async url=>{const params=new URL(String(url),location.origin).searchParams;window.lastCoverageDays=params.get('days');return Response.json({...${JSON.stringify(fixture)},days:Number(window.lastCoverageDays)})}
+window.fetch=async url=>{const params=new URL(String(url),location.origin).searchParams;window.lastCoverageDays=params.get('days');const data=${JSON.stringify(fixture)};const days=Number(window.lastCoverageDays);if(days>=60){data.agingCostsVisible=true;data.rows=data.rows.map(row=>({...row,agingState:row.variantId===12347?'idle':row.variantId===12348?'unknown':'not-applicable',idleQuantity:row.variantId===12347?30:0,idleCost:row.variantId===12347?30000:null,currentUnitCost:row.variantId===12347?1000:null,lastMovement:'2026-08-01'}))}return Response.json({...data,days})}
 createRoot(document.getElementById('mount')).render(React.createElement(InventoryStockCoverage,{active:true}))
 `
 const bundle=await build({stdin:{contents:entry,loader:'jsx',resolveDir:process.cwd(),sourcefile:'coverage-test.jsx'},bundle:true,write:false,outdir:dir,format:'iife',platform:'browser',target:'chrome120',jsx:'automatic',logLevel:'error'})
@@ -29,7 +29,13 @@ const click=async el=>{check(el,'Missing click target');el.click();await sleep(1
  const period=document.querySelector('.coverage-period-control');check(period.textContent.includes('Период выдач')&&period.textContent.includes('3 месяца'),'Clear history period labels')
  await click(period.querySelector('button:nth-child(2)'))
  check(window.lastCoverageDays==='60'&&document.querySelector('.coverage-date').textContent.includes('60 дней'),'Month label preserves exact 60-day API window')
+ check(document.querySelector('.coverage-aging-summary').textContent.includes('30 шт.'),'Aging quantity appears for 60 days')
+ await click(document.querySelector('.coverage-aging-choice'))
+ check(document.querySelector('.coverage-filter select').value==='idle'&&document.querySelectorAll('.coverage-model').length===1,'Idle filter selects only proven variants')
+ await click(document.querySelectorAll('.coverage-aging-choice')[1])
+ check(document.querySelector('.coverage-filter select').value==='aging-unknown'&&document.querySelector('.coverage-model').textContent.includes('ЖИЛЕТ'),'Unknown aging is separate')
  await click(period.querySelector('button:first-child'))
+ check(document.querySelector('.coverage-filter select').value==='all'&&!document.querySelector('.coverage-aging-summary'),'30-day period resets aging filter')
  check(window.lastCoverageDays==='30','Default period restored')
  const downloads=[];const makeUrl=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>{downloads.push({blob});return makeUrl(blob)};HTMLAnchorElement.prototype.click=function(){downloads[downloads.length-1].name=this.download}
  for(const [label,ext] of [['Отчёт Excel','.xlsx'],['Отчёт Word','.docx']]){
@@ -60,7 +66,7 @@ const click=async el=>{check(el,'Missing click target');el.click();await sleep(1
  check(!document.getElementById('mount').textContent.includes('12345')&&!document.getElementById('mount').textContent.includes('SKU'),'No internal IDs in user text')
  await click(document.querySelector('.coverage-assortment-actions .coverage-switch button:nth-child(2)'))
  check([...cards()].every(row=>row.getAttribute('aria-label').includes('Выдано за 30 дн.')),'Metric switch changes size value')
- await click(document.querySelector('.coverage-extra-toggle'))
+ await click(document.querySelector('.coverage-assortment-actions .coverage-extra-toggle'))
  check([...cards()].some(row=>row.classList.contains('is-dimmed')),'Risk highlight dims other sizes')
  await click(cards()[0])
  check(document.querySelector('.coverage-size-detail').textContent.includes('Розница/день')&&document.querySelector('.coverage-size-detail').textContent.includes('Опт'),'Exact variant details and channels available')

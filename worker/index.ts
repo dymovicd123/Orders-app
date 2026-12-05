@@ -605,7 +605,7 @@ export default {
       }
 
       if (url.pathname === '/api/reports/warehouse-demand' && request.method === 'GET') {
-        const result = await listWarehouseDemand(env.DB, url);
+        const result = await listWarehouseDemand(env.DB, url, !requireAdminUser(authUser, 'Себестоимость доступна только администратору.'));
         return json(result, result.ok ? undefined : { status: 400 });
       }
       // Inventory valuation exposes confidential costs and margins: administrator only.

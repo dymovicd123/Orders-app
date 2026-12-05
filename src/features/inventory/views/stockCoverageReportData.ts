@@ -3,13 +3,14 @@ export type Row = {
   active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number; issueDays:number; forecastState:'unavailable'|'no-evidence'|'empty'|'estimated'|'insufficient'|'history-gap';
   retailIssued?:number; wholesaleIssued?:number; unknownChannelIssued?:number; replacementIssued?:number;
   regularRetailIssued?:number; regularRetailDays?:number; regularRetailOrders?:number; lastIssueDate?:string|null; historyIncomplete?:boolean;
+  agingState?:'idle'|'recent'|'unknown'|'not-applicable';lastMovement?:string|null;lastAddition?:string|null;currentUnitCost?:number|null;idleQuantity?:number;idleCost?:number|null;
   free:number|null; rate:number|null; daysLeft:number|null; risk:string
 }
 export type Coverage = {
   ok:boolean; message?:string; source:string; days:number; start:string; end:string; reserveModel:boolean;
-  gaps:{unjournaledLines:number;partiallyJournaledLines?:number;unidentifiedDispatches:number;unknownChannelDispatches?:number;unidentifiedStock:number}|null; historyIncomplete?:boolean; rows:Row[]
+  gaps:{unjournaledLines:number;partiallyJournaledLines?:number;unidentifiedDispatches:number;unknownChannelDispatches?:number;unidentifiedStock:number}|null; historyIncomplete?:boolean; agingCostsVisible?:boolean; agingQuality?:{unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number}|null; rows:Row[]
 }
-export type Filter='all'|'attention'|'zero'|'check'|'ok'|'unknown'|'archived'
+export type Filter='all'|'attention'|'zero'|'check'|'ok'|'unknown'|'archived'|'idle'|'aging-unknown'
 export const labels:Record<string,string>={empty:'Нет свободных',low:'Риск дефицита',ok:'Есть запас',check:'Нужно сверить',archived:'Архивный вариант',insufficient:'Мало данных для прогноза','no-evidence':'Нет выдач в журнале','no-stock':'Нет свободных, спрос неизвестен','not-stocked':'Не числится на точке'}
 export const priority:Record<string,number>={empty:0,low:1,check:2,ok:3,insufficient:4,'no-evidence':4,'no-stock':5,'not-stocked':6,archived:7}
 export const fmt=(n:number|null,digits=0)=>n===null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:digits})
@@ -17,7 +18,7 @@ export const isRisk=(r:Row)=>r.risk==='empty'||r.risk==='low'
 export const isZero=(r:Row)=>r.free!==null&&r.free<=0
 export const isUnknown=(r:Row)=>['insufficient','no-evidence','no-stock','not-stocked'].includes(r.risk)
 export const modelKey=(r:Row)=>r.productId===null?'unknown:'+r.variantId:'product:'+r.productId
-export const matchesFilter=(r:Row,f:Filter)=>f==='all'||(f==='attention'?isRisk(r):f==='zero'?isZero(r):f==='unknown'?isUnknown(r):r.risk===f)
+export const matchesFilter=(r:Row,f:Filter)=>f==='all'||(f==='idle'?r.agingState==='idle':f==='aging-unknown'?r.agingState==='unknown':f==='attention'?isRisk(r):f==='zero'?isZero(r):f==='unknown'?isUnknown(r):r.risk===f)
 export const compareRows=(a:Row,b:Row)=>(priority[a.risk]??9)-(priority[b.risk]??9)||(a.daysLeft??Infinity)-(b.daysLeft??Infinity)||b.issued-a.issued||a.variantId-b.variantId
 export function groupModels(rows:Row[]) {
   const groups=new Map<string,{key:string;name:string;rows:Row[]}>()
@@ -41,7 +42,8 @@ export function totalsFor(rows:Row[]){
   const knownDays=rows.flatMap(r=>r.daysLeft===null||!r.active?[]:[r.daysLeft])
   const coverage=knownDays.length?Math.min(...knownDays):null
   const shortage=recorded.reduce((n,r)=>n+Math.max(0,-r.free!),0)
-  return {free,issued,retail,wholesale,unknownChannel,replacements,coverage,shortage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
+  const idle=rows.filter(r=>r.agingState==='idle'),idleQuantity=idle.reduce((n,r)=>n+(r.idleQuantity??0),0),idleCost=idle.reduce((n,r)=>n+(r.idleCost??0),0),idleUnknownCost=idle.filter(r=>r.idleCost==null).reduce((n,r)=>n+(r.idleQuantity??0),0)
+  return {free,issued,retail,wholesale,unknownChannel,replacements,coverage,shortage,idleCount:idle.length,idleQuantity,idleCost,idleUnknownCost,agingUnknown:rows.filter(r=>r.agingState==='unknown').length,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
 }
 export const sizeOrder=(a:string,b:string)=>a.localeCompare(b,'ru',{numeric:true,sensitivity:'base'})
 export const categoryLabel=(v:string|null)=>v==='adult'?'Взрослые':v==='child'?'Детские':v||'Категория не указана'
@@ -74,6 +76,7 @@ export function groupColors(rows:Row[]){
 
 export const coverageFilters:{key:Filter;title:string}[]=[
  {key:'all',title:'Все товары'},{key:'attention',title:'Риск дефицита'},{key:'zero',title:'Без свободного остатка'},
+ {key:'idle',title:'Без движения за период'},{key:'aging-unknown',title:'История остатка не подтверждена'},
  {key:'check',title:'Нужно сверить'},{key:'ok',title:'Есть запас'},{key:'unknown',title:'Нет данных о спросе'},{key:'archived',title:'Архив'},
 ]
 export function selectCoverageRows(rows:Row[],filter:Filter,query:string){
@@ -86,11 +89,13 @@ export function coverageReportData(args:CoverageReportArgs){
  if(!coverage.ok||!Array.isArray(coverage.rows))throw Error('Нет полного снимка запасов')
  const rows=selectCoverageRows(coverage.rows,filter,query)
  const models=groupModels(rows)
+ if(filter==='idle')models.sort((a,b)=>totalsFor(b.rows).idleCost-totalsFor(a.rows).idleCost||totalsFor(b.rows).idleQuantity-totalsFor(a.rows).idleQuantity||a.name.localeCompare(b.name,'ru'))
  const totals=totalsFor(rows)
  const subtitle=(coverage.source==='warehouse'?'Склад':'Бутик')+' · последние '+coverage.days+' дней: '+coverage.start+' — '+coverage.end
  const selection=(coverageFilters.find(f=>f.key===filter)?.title||filter)+(query.trim()?' · поиск: '+query.trim():'')
  const gaps=coverage.gaps
  const notes=[
+ ...(coverage.days>=60?['Без движения: активный свободный остаток, последнее зарегистрированное движение до начала периода, его итог совпадает с текущим остатком, нет более поздних выдач или отправленных позиций, включая сегодня. Это консервативный сигнал, не возраст конкретной единицы и не доказательство отсутствия спроса. Стоимость (для администратора) по текущей себестоимости каталога; неизвестные цены не подменяются нулём. При непривязанных операциях и неполной истории статус не подтверждён.']:[]),
  'Общий отток включает розницу, опт и неизвестный канал; замены — часть этого оттока, не прибавляются повторно. Прогноз ориентируется только на обычные розничные выдачи, без опта и связанных замен.',
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
  'Свободно по группе — сумма неотрицательных доступных остатков; нехватка резерва учитывается отдельно. Темп — обычные розничные выдачи / дни периода. Дни запаса рассчитываются при отсутствии выявленных пробелов и не менее 5 единиц, 3 дат и 3 заказов. При нулевом свободном остатке и зарегистрированном оттоке — 0 дней.',

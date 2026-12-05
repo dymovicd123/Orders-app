@@ -88,8 +88,8 @@ const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day)
   && !Number.isNaN(Date.parse(day + 'T00:00:00Z'))
   && new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) === day;
 
-export async function listWarehouseDemand(db: D1Database, url: URL) {
-  if (url.searchParams.get('mode') === 'coverage') return readStockCoverage(db, url);
+export async function listWarehouseDemand(db: D1Database, url: URL, allowCost=false) {
+  if (url.searchParams.get('mode') === 'coverage') return readStockCoverage(db, url, allowCost);
   const start = txt(url.searchParams.get('start'));
   const end = txt(url.searchParams.get('end'));
   if (!validDay(start) || !validDay(end) || start > end)

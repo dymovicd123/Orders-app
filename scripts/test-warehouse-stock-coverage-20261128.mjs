@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+await import('./test-warehouse-stock-aging-20261205.mjs')
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
 import { stockCoverageSql, stockCoverageGapsSql, coverageMetrics, coverageWindow, incompleteCoverageHistory } from '../worker/domains/warehouse-stock-coverage.ts'

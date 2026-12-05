@@ -49,3 +49,13 @@ const fd=await buildStockCoverageDocx(filtered)
 assert.equal((read(unzipSync(new Uint8Array(await fd.arrayBuffer())),'word/document.xml').match(/Размер: /g)||[]).length,2)
 assert.throws(()=>buildStockCoverageXlsx({...args,coverage:{ok:false}}),/полного снимка/)
 console.log('STOCK_COVERAGE_WORD_EXCEL_ALL_VARIANTS_FILTERS_NUMERIC_ZERO_UNKNOWN_PASS')
+
+const agingRows=rows.slice(0,2).map((row,i)=>({...row,agingState:i===0?'idle':'recent',idleQuantity:i===0?12:0,idleCost:i===0?12000:null,currentUnitCost:1000,lastMovement:'2026-08-01',lastAddition:'2026-08-01'}))
+const agingArgs={...args,coverage:{...coverage,days:90,rows:agingRows},filter:'idle'}
+assert.equal(coverageReportData(agingArgs).totals.idleQuantity,12)
+assert.equal(coverageReportData(agingArgs).totals.idleCost,12000)
+const agedZip=unzipSync(buildStockCoverageXlsx(agingArgs))
+assert(read(agedZip,'xl/workbook.xml').includes('Без движения'))
+assert(read(agedZip,'xl/worksheets/sheet7.xml').includes('<v>12000</v>'))
+const agedDoc=await buildStockCoverageDocx(agingArgs)
+assert(read(unzipSync(new Uint8Array(await agedDoc.arrayBuffer())),'word/document.xml').includes('Запасы без движения'))

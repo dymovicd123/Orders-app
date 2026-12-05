@@ -432,6 +432,7 @@ function coverageTile(r:Row):TableCell{
   paragraph('Выдано: '+stockQty(r.issued)+' · Дни: '+stockDays(r.daysLeft),{size:16,after:45}),
   paragraph('Остаток: '+fmt(r.physical)+' · Резерв: '+fmt(r.reserved),{size:16,after:40}),
   paragraph('Розница: '+fmt(r.retailIssued??null)+' · Опт: '+fmt(r.wholesaleIssued??null)+' · Замены: '+fmt(r.replacementIssued??null),{size:16,after:40}),
+  ...(r.agingState&&r.agingState!=='not-applicable'?[paragraph('История остатка: '+(r.agingState==='idle'?'Без движения':r.agingState==='recent'?'Было движение':'Не подтверждена')+' · Последнее движение: '+(r.lastMovement||'—')+' · Последнее увеличение: '+(r.lastAddition||'—'),{size:16,after:40}),paragraph('Себестоимость каталога: '+fmt(r.currentUnitCost??null)+' ₸ · Без движения: '+fmt(r.idleQuantity??0)+' шт. · Стоимость: '+fmt(r.idleCost??null)+' ₸',{size:16,after:40})]:[]),
   paragraph('Скорость: '+fmt(r.rate,2)+' шт./день (обычная розница)',{size:16,after:40}),
   paragraph(variantState(r)+(r.active?'':' · Архивный'),{size:15,color,after:0}),
  ],fill,{width:25})
@@ -460,6 +461,7 @@ export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Bl
     {label:'Свободно учтено',value:stockQty(totals.free),details:'Нехватка резерва: '+totals.shortage+' шт.',fill:palette.paleGreen},
     {label:'Выдано за период',value:stockQty(totals.issued),details:'Розница '+totals.retail+' · Опт '+totals.wholesale+' · Замены '+totals.replacements+' · Неизвестно '+totals.unknownChannel,fill:palette.paleBlue},
   ]),
+  ...(args.coverage.days>=60?[heading('Запасы без движения'),paragraph('Вариантов: '+totals.idleCount+' · Свободно: '+totals.idleQuantity+' шт. · Стоимость известной части: '+(totals.idleQuantity>totals.idleUnknownCost?fmt(totals.idleCost)+' ₸':'—')+' · Без цены: '+totals.idleUnknownCost+' шт. · История не подтверждена: '+totals.agingUnknown+' вариантов')]:[]),
   heading('Как читать прогноз'),
   ...d.notes.map(note=>paragraph(note,{color:palette.muted,size:17,after:90})),
   ...sectionBanner('Все модели','Сначала модели с риском дефицита. Нехватка резерва не уменьшает свободный запас других размеров.'),
