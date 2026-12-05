@@ -12,16 +12,18 @@ type DemandRow = {
 }
 type DemandResponse = {
   ok: boolean; message?: string; truncated?: boolean; rows?: DemandRow[]
-  periodOrderCount?: number; periodShippedOrderCount?: number
+  periodOrderCount?: number; periodShippedOrderCount?: number; channel?:SalesChannel
 }
 type OrderLine = {
-  itemId: number; orderId: number; externalId: string; shippedAt: string; orderedAt: string
+  itemId: number; orderId: number; externalId: string; salesChannel?:string; shippedAt: string; orderedAt: string
   sold: number; returned: number; net: number
   unitPrice: number | null; orderTotal: number; priceDiscrepancy: boolean
 }
 type OrdersResponse = { ok: boolean; message?: string; orders?: OrderLine[]; hasMore?: boolean }
 type Dimension = 'product' | 'color' | 'size' | 'material' | 'length' | 'gender'
 type Scope = 'orders' | 'shipped'
+type SalesChannel = 'all' | 'retail' | 'wholesale'
+const channelLabels:Record<string,string>={all:'Все продажи',retail:'Розница',wholesale:'Опт'}
 type Summary = { name: string; sold: number; net: number; returned: number; amount: number; priced: number }
 type Selection = { kind: Dimension; name: string }
 const count = (n: number) => new Intl.NumberFormat('ru-RU').format(n)
@@ -77,6 +79,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
   const [customStart,setCustomStart]=useState(()=>monthDates(thisMonth()).start)
   const [customEnd,setCustomEnd]=useState(()=>day(new Date()))
   const [scope,setScope]=useState<Scope>('orders')
+  const [channel,setChannel]=useState<SalesChannel>('all')
   const [source,setSource]=useState('all')
   const [category,setCategory]=useState('all')
   const [query,setQuery]=useState('')
@@ -113,13 +116,13 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
     if(!active||statisticsView!=='demand') return
     const ctrl=new AbortController()
     setLoading(true);setError('');setResponse(null)
-    const params=new URLSearchParams({start:period.start,end:period.end,scope})
+    const params=new URLSearchParams({start:period.start,end:period.end,scope,channel})
     void fetch('/api/reports/warehouse-demand?'+params,{credentials:'same-origin',cache:'no-store',signal:ctrl.signal})
       .then(async r=>{const j=await r.json() as DemandResponse;if(!r.ok||!j.ok)throw Error(j.message||'Не удалось загрузить статистику.');return j})
-      .then(setResponse).catch(e=>{if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'Ошибка получения данных.')})
+      .then(j=>{if(!ctrl.signal.aborted)setResponse(j)}).catch(e=>{if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'Ошибка получения данных.')})
       .finally(()=>{if(!ctrl.signal.aborted)setLoading(false)})
     return ()=>ctrl.abort()
-  },[active,statisticsView,period.start,period.end,scope,refresh])
+  },[active,statisticsView,period.start,period.end,scope,channel,refresh])
 
   const filtered=useMemo(()=>(response?.rows||[]).filter(row=>
     (source==='all'||row.source===source) && (category==='all'||row.category===category)),
@@ -142,7 +145,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
   useEffect(()=>{
     if(!active||statisticsView!=='demand'||!pickedVariant)return
     const ctrl=new AbortController()
-    const params=new URLSearchParams({start:period.start,end:period.end,scope,mode:'orders',offset:String(orderPage*50)})
+    const params=new URLSearchParams({start:period.start,end:period.end,scope,channel,mode:'orders',offset:String(orderPage*50)})
     for(const key of fieldsForOrders)params.set(key,pickedVariant[key])
     setOrderLoading(true);setOrderError('')
     if(orderPage===0)setOrders([])
@@ -152,7 +155,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
       .catch(e=>{if(!ctrl.signal.aborted)setOrderError(e instanceof Error?e.message:'Ошибка получения позиций.')})
       .finally(()=>{if(!ctrl.signal.aborted)setOrderLoading(false)})
     return ()=>ctrl.abort()
-  },[active,statisticsView,variantId,period.start,period.end,scope,orderPage])
+  },[active,statisticsView,variantId,period.start,period.end,scope,channel,orderPage])
 
 
   async function exportStatistics(){
@@ -161,7 +164,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
     try{
       const {buildDemandStatisticsXlsx}=await import('./warehouseReportExcel')
       const bytes=buildDemandStatisticsXlsx({
-        demand:response,choice:{...period,scope,source,category},
+        demand:response,choice:{...period,scope,source,category,channel},
       })
       const blob=new Blob([new Uint8Array(bytes)],{
         type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -183,7 +186,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
     try{
       const {buildDemandStatisticsDocx}=await import('./warehouseReportDocument')
       const file=await buildDemandStatisticsDocx({
-        demand:response,choice:{...period,scope,source,category},
+        demand:response,choice:{...period,scope,source,category,channel},
       })
       const url=URL.createObjectURL(file)
       const link=document.createElement('a')
@@ -247,6 +250,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
         <span className="demand-scope-note">Фактические выдачи клиентам — без ожидающих отправки</span>
       </button>
     </div>
+    <div className="coverage-toolbar demand-channel-toolbar"><span className="coverage-period-label">Канал продаж</span><div className="coverage-switch" role="group" aria-label="Канал продаж">{(['all','retail','wholesale'] as SalesChannel[]).map(c=><button type="button" key={c} className={channel===c?'is-active':''} aria-pressed={channel===c} onClick={()=>{if(channel!==c){setChannel(c);setResponse(null);setLoading(true);clearDetail();setShowAll(null)}}}>{channelLabels[c]}</button>)}</div></div>
     <div className="demand-period">
       <div className="demand-month">
         <button type="button" onClick={()=>chooseMonth(moveMonth(month,-1))} aria-label="Предыдущий месяц">←</button>
@@ -268,7 +272,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
     {response&&!response.truncated&&!loading&&<>
       <div className="demand-explain"><span className="demand-explain-dot" aria-hidden="true"/>
         {isSent?'Считаем только товары из заказов, отмеченных «Отправлен», по дате отправки.':'Считаем товары из всех оформленных заказов по дате создания, включая ожидающие отправки.'}
-        {source==='all'&&category==='all'&&response.periodOrderCount!==undefined&&<span className="demand-explain-counter">За период оформлено {count(response.periodOrderCount)} заказов · отправлено {count(response.periodShippedOrderCount||0)}</span>}
+        {source==='all'&&category==='all'&&response.periodOrderCount!==undefined&&<span className="demand-explain-counter">{channelLabels[channel]}: за период оформлено {count(response.periodOrderCount)} заказов · отправлено {count(response.periodShippedOrderCount||0)}</span>}
       </div>
       <div className="demand-kpis">
         <div><small>{isSent?'Отправлено товаров':'Заказано товаров'}</small><strong>{count(totals.sold)} шт.</strong></div>
@@ -334,14 +338,14 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
             {orderError&&<p role="alert">{orderError}</p>}
             {orderLoading&&!orders.length&&<p>Загружаем позиции…</p>}
             {orders.map(item=><article className="demand-order" key={item.itemId}>
-              <strong>{item.externalId||'Заказ №'+item.orderId}</strong><small>{isSent?'Отправлен '+(item.shippedAt||'без даты'):'Оформлен '+(item.orderedAt||'без даты')}</small>
+              <strong>{item.externalId||'Заказ №'+item.orderId}</strong><small>{channelLabels[item.salesChannel||'']||'Канал неизвестен'} · {isSent?'Отправлен '+(item.shippedAt||'без даты'):'Оформлен '+(item.orderedAt||'без даты')}</small>
               <div><b>{item.net} шт.</b><span>{item.unitPrice===null?'Цена позиции неизвестна':money(item.unitPrice)+' / шт.'}</span></div>
               <small>{item.unitPrice===null?'Общая сумма заказа '+money(item.orderTotal)+' — не цена этого товара':'Стоимость позиции '+money(item.net*item.unitPrice)}</small>
               {item.priceDiscrepancy&&<small className="demand-warning">Старая сумма строки отличается от цены за штуку</small>}
             </article>)}
             {orderMore&&<button type="button" onClick={()=>setOrderPage(p=>p+1)} disabled={orderLoading}>Показать ещё</button>}
           </>:<>
-            <span className="demand-eyebrow">{dimensionLabels[selection.kind].toUpperCase()} · {isSent?'ОТПРАВЛЕННЫЕ':'ОФОРМЛЕННЫЕ ЗАКАЗЫ'}</span>
+            <span className="demand-eyebrow">{dimensionLabels[selection.kind].toUpperCase()} · {isSent?'ОТПРАВЛЕННЫЕ':'ОФОРМЛЕННЫЕ ЗАКАЗЫ'} · {channelLabels[channel]}</span>
             <h2>{detailModel||selection.name}</h2>
             {selection.kind!=='product'&&<p className="demand-dialog-sub">Выбрано: {selection.name}{detailModel?' · модель '+detailModel:''}</p>}
             <div className="demand-dialog-metrics"><span><b>{count(focusSummary.net)}</b> шт. без возвратов</span><span><b>{count(focusSummary.returned)}</b> возвратов</span><span><b>{focusSummary.priced?money(focusSummary.amount):'—'}</b> стоимость*</span></div>

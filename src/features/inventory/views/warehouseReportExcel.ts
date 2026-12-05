@@ -14,10 +14,10 @@ export type WarehouseDemandRow = {
 }
 export type WarehouseDemandResponse = {
   ok:boolean; truncated?:boolean; rows?:WarehouseDemandRow[];
-  periodOrderCount?:number; periodShippedOrderCount?:number
+  periodOrderCount?:number; periodShippedOrderCount?:number; channel?:'all'|'retail'|'wholesale'
 }
 export type WarehouseReportChoice={
-  start:string; end:string; scope:'orders'|'shipped'; source:string; category:string
+  start:string; end:string; scope:'orders'|'shipped'; source:string; category:string; channel?:'all'|'retail'|'wholesale'
 }
 type Cell={value:string|number;style?:number}
 type Sheet={name:string;rows:Cell[][];widths:number[];freeze:number;filter?:string;merges?:string[];bars?:string[];tabColor?:string;overview?:boolean}
@@ -258,12 +258,14 @@ function demandRankSheet(name:string,field:keyof WarehouseDemandRow,rows:Warehou
 /** Same summary rows, scope and filters as the existing Statistics screen.
  * Detail is exported as filterable model→property and exact variant rows; no private order list.
  */
+export const demandChannelLabel=(channel?:string)=>channel==='retail'?'Розница':channel==='wholesale'?'Опт':'Все продажи'
 export function buildDemandStatisticsXlsx(args:{
   demand:WarehouseDemandResponse;choice:WarehouseReportChoice;generatedAt?:string
 }):Uint8Array{
   const {demand,choice}=args
   if(!demand.ok||demand.truncated||!Array.isArray(demand.rows))
     throw Error('Неполные данные статистики нельзя выгружать')
+  if((demand.channel||'all')!==(choice.channel||'all'))throw Error('Канал отчёта не совпадает с загруженными данными')
   const rows=demand.rows.filter(r=>(choice.source==='all'||r.source===choice.source)&&
     (choice.category==='all'||r.category===choice.category))
   const totals=rows.reduce((a,r)=>({
@@ -272,7 +274,7 @@ export function buildDemandStatisticsXlsx(args:{
     inconsistent:a.inconsistent+r.priceDiscrepancyQuantity,
   }),{sold:0,net:0,returned:0,priced:0,knownRevenue:0,inconsistent:0})
   const subtitle=choice.start+' — '+choice.end+' · '+(choice.scope==='shipped'?'Отправленные':'Оформленные')+
-    ' · '+labelSource(choice.source)+' · '+labelCategory(choice.category)
+    ' · '+labelSource(choice.source)+' · '+labelCategory(choice.category)+' · '+demandChannelLabel(choice.channel)
   const rankBy=(field:keyof WarehouseDemandRow)=>groupedDemand(rows,field)
     .map(r=>({name:r.name,value:r.net}))
   const cards:DashboardCard[]=[
@@ -299,7 +301,7 @@ export function buildDemandStatisticsXlsx(args:{
       {title:'ПОЛ',rows:rankBy('gender')},
     ],
     'Выборка: '+labelScope(choice.scope)+' · '+labelSource(choice.source)+
-    ' · '+labelCategory(choice.category)+'\nЗаказов за весь период: оформлено '+
+    ' · '+labelCategory(choice.category)+' · '+demandChannelLabel(choice.channel)+'\nЗаказов по каналу за весь период: оформлено '+
     integerRu(demand.periodOrderCount||0)+', отправлено '+
     integerRu(demand.periodShippedOrderCount||0)+'. Сформировано: '+
     (args.generatedAt||new Date().toISOString()),
