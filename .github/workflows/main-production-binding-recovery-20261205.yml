@@ -1,0 +1,130 @@
+name: Main emergency production binding recovery
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-production-binding-recovery-20261205.yml']
+permissions:
+  contents: read
+concurrency:
+  group: main-controlled-worker-deployment
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-production-binding-recovery-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a3cb37589b0cbb544c2fbb5b8eed5664bbd899cb
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Pin exact accepted Main source and production-only config
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "a3cb37589b0cbb544c2fbb5b8eed5664bbd899cb"
+          git fetch --no-tags origin refs/heads/main
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_name": "orders_db_prod"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          grep -Fq '"RETURN_V2_ENABLED": "true"' wrangler.jsonc
+          ! grep -Eq 'orders_db_branch2|0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          node --input-type=module - <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs'
+          const src=readFileSync('wrangler.jsonc','utf8')
+          const out=src.replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,'').replace('"RETURN_V2_ENABLED": "true"','"RETURN_V2_ENABLED": "true", "WHOLESALE_ENABLED": "true"')
+          if(src===out||!out.includes('"WHOLESALE_ENABLED": "true"')||out.includes('"command": "npm run build"'))throw Error('Release config mismatch')
+          writeFileSync('.main-wholesale-release.jsonc',out)
+          NODE
+      - run: npm ci --no-audit --no-fund
+      - name: Build previously accepted Main tree and verify dry run
+        run: |
+          set -euo pipefail
+          npm run build
+          npx --no-install wrangler deploy --config .main-wholesale-release.jsonc --name orders-app --keep-vars --strict --dry-run --outdir /tmp/main-wholesale-dryrun | tee /tmp/recovery-dryrun
+          grep -Fq 'orders_db_prod' /tmp/recovery-dryrun
+          ! grep -Fq 'orders_db_branch2' /tmp/recovery-dryrun
+      - name: Confirm live production Worker and pristine or complete wholesale schema
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app"
+          PROD=17e68a41-1d58-4a36-8a63-47c3e32443c4
+          TEST=0904a573-21ff-44d8-93b0-c9200f771702
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" > /tmp/main-role-settings.json
+          jq -e --arg p "$PROD" --arg t "$TEST" '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and (((.database_id // .id)==$p) or ((.database_id // .id)==$t)))] | length==1)' /tmp/main-role-settings.json
+          jq '{mainReportedDatabase:([.result.bindings[]|select(.name=="DB")|(.database_id // .id)][0])}' /tmp/main-role-settings.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" | jq -er '.result.deployments[0].versions | if length==1 and .[0].percentage==100 then .[0].version_id else error("Unexpected production deployment") end' >/tmp/main-previous-version
+          echo "Main previous active version: $(cat /tmp/main-previous-version)"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/versions/$(cat /tmp/main-previous-version)" | jq '{success,id:.result.id,bindings:[.result.resources.bindings[]?|select(.name=="DB")|{name,type,id,database_id}]}'
+          TESTURL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$TESTURL/settings" | jq -e --arg t "$TEST" '.success and ([.result.bindings[]|select(.name=="DB" and .type=="d1" and ((.database_id // .id)==$t))]|length==1)'
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$TESTURL/deployments" | jq -er '.result.deployments[0].versions | if length==1 and .[0].percentage==100 then .[0].version_id else error("Unexpected test deployment") end' >/tmp/branch2-previous-version
+          cat >/tmp/main-wholesale-schema.sql <<'SQL'
+          SELECT (SELECT COUNT(*) FROM pragma_table_info('orders') WHERE name IN ('sales_channel','wholesale_created_by_user_id')) AS order_cols,
+           (SELECT COUNT(*) FROM pragma_table_info('order_items') WHERE name='wholesale_unit_cost_snapshot') AS item_cols,
+           (SELECT COUNT(*) FROM pragma_table_info('retained_order_summaries') WHERE name='sales_channel') AS retained_cols,
+           (SELECT COUNT(*) FROM sqlite_master WHERE name IN ('idx_orders_sales_channel_date','trg_orders_sales_channel_immutable','idx_retained_orders_channel_date','idx_critical_operations_target_status','wholesale_cost_corrections','trg_wholesale_cost_correction_apply','trg_wholesale_cost_corrections_immutable','trg_wholesale_cost_corrections_no_delete','retained_sales_finance','retained_sales_finance_only')) AS objects
+          SQL
+          npx --no-install wrangler d1 execute orders_db_prod --config wrangler.jsonc --remote --command "$(cat /tmp/main-wholesale-schema.sql)" --json >/tmp/main-wholesale-before-schema.json
+          jq -e '.[0].results[0] | .order_cols==2 and .item_cols==1 and .retained_cols==1 and .objects==10' /tmp/main-wholesale-before-schema.json
+      - name: Verify existing wholesale schema without migrations
+        run: |
+          set -euo pipefail
+          jq -e '.[0].results[0] | .order_cols==2 and .item_cols==1 and .retained_cols==1 and .objects==10' /tmp/main-wholesale-before-schema.json
+          cp /tmp/main-wholesale-before-schema.json /tmp/main-wholesale-after-schema.json
+          npx --no-install wrangler d1 execute orders_db_prod --config wrangler.jsonc --remote --command "SELECT COUNT(*) AS n FROM orders WHERE id=2625 AND external_id='ORD-20261205112918-26E0F48B' AND sales_channel='wholesale'" --json | jq -e '.[0].results[0].n==1'
+          git fetch --no-tags origin refs/heads/main
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          SCHEMA="SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN type='INTEGER' AND [notnull]=0 THEN 1 ELSE 0 END),0) AS valid FROM pragma_table_info('catalog_execution_prices') WHERE name='wholesale_sale_price'"
+          npx --no-install wrangler d1 execute orders_db_prod --config wrangler.jsonc --remote --command "$SCHEMA" --json >/tmp/main-wholesale-price-schema.json
+          jq -e '.[0].results[0] | .n==1 and .valid==1' /tmp/main-wholesale-price-schema.json
+
+          npx --no-install wrangler d1 execute orders_db_prod --config wrangler.jsonc --remote --command "$SCHEMA" --json | jq -e '.[0].results[0] | .n==1 and .valid==1'
+      - name: Deploy exact Main Worker preserving secrets and enabling wholesale
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/main
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          jq -e '.[0].results[0] | .order_cols==2 and .item_cols==1 and .retained_cols==1 and .objects==10' /tmp/main-wholesale-after-schema.json
+          npx --no-install wrangler deploy --config .main-wholesale-release.jsonc --name orders-app --keep-vars --strict | tee /tmp/main-wholesale-deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/main-wholesale-deploy.log | tail -1)
+          test -n "$VERSION" && test "$VERSION" != "$(cat /tmp/main-previous-version)"
+          echo "EXPECTED_VERSION=$VERSION" >>"$GITHUB_ENV"
+      - name: Verify active production version, binding, features and live UI
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" | jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length==1 and .[0].version_id==$v and .[0].percentage==100)'
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" | jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="17e68a41-1d58-4a36-8a63-47c3e32443c4"))] | length==1) and ([.result.bindings[] | select(.name=="WHOLESALE_ENABLED" and .text=="true")] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)'
+          TESTURL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$TESTURL/settings" | jq -e '.success and ([.result.bindings[]|select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="0904a573-21ff-44d8-93b0-c9200f771702"))]|length==1)'
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$TESTURL/deployments" | jq -e --arg v "$(cat /tmp/branch2-previous-version)" '.success and (.result.deployments[0].versions|length==1 and .[0].version_id==$v and .[0].percentage==100)'
+          HOST=https://orders-app.orders-clothes.workers.dev
+          curl -fsS --retry 3 "$HOST/api/health" | jq -e '.ok==true'
+          echo "MAIN_PRODUCTION_DATABASE_AND_ACTIVE_VERSION_VERIFIED version=$EXPECTED_VERSION"
+          STATUS=$(curl -sS -o /tmp/main-anonymous.json -w '%{http_code}' "$HOST/api/wholesale/capabilities")
+          test "$STATUS" = "401" || test "$STATUS" = "403"
+          curl -fsS --compressed --retry 3 -H "Cache-Control: no-cache" "$HOST/?release=$EXPECTED_VERSION" -o /tmp/main-index.html
+          ASSET=$(grep -oE '/assets/[^"]+\.js' dist/client/index.html | head -1)
+          grep -Fq "$ASSET" /tmp/main-index.html
+          test -n "$ASSET" && test -f "dist/client$ASSET"
+          curl -fsS --compressed --retry 3 "$HOST$ASSET" -o /tmp/main-ui.js
+          cmp "dist/client$ASSET" /tmp/main-ui.js
+          for SECTION in OrderReturnsSection OrderExchangeSection; do
+            FILE=$(find dist/client/assets -name "$SECTION-*.js" -print -quit)
+            test -n "$FILE"
+            curl -fsS --compressed --retry 3 "$HOST/assets/$(basename "$FILE")" -o /tmp/main-ui.js
+            cmp "$FILE" /tmp/main-ui.js
+          done
+          echo "MAIN_PRODUCTION_BINDING_RECOVERED revision=a3cb37589b0cbb544c2fbb5b8eed5664bbd899cb version=$EXPECTED_VERSION"
+      - name: Remove temporary private data
+        if: always()
+        run: rm -f /tmp/main-wholesale-bookmark /tmp/main-wholesale-before-schema.json /tmp/main-wholesale-after-schema.json /tmp/main-wholesale-migration.log /tmp/main-previous-version
