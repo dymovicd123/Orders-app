@@ -22,23 +22,23 @@ const test=`
 const wait=n=>new Promise(r=>setTimeout(r,n))
 const check=(v,m)=>{if(!v)throw Error(m)}
 ;(async()=>{try{
-await wait(250);check(window.calls===0,'lazy fetch')
-document.querySelector('.business-performance header button').click();await wait(200)
-check(window.calls===1,'single fetch')
-check(document.querySelectorAll('.business-performance-table tbody tr').length===3,'three separate bases')
-check(document.querySelector('.profit-closing').textContent.includes('Чистая прибыль компании'),'profit subsection')
+await wait(350);check(window.calls===1,'immediate overview fetch')
 check(document.querySelector('.business-performance-grid').textContent.includes('подтверждённая часть'),'wholesale basis')
+const nav=t=>[...document.querySelectorAll('.business-performance-nav button')].find(b=>b.textContent===t);nav('По моделям').click();await wait(100)
+check(document.querySelectorAll('.business-performance-table tbody tr').length===3,'three separate bases')
+
 const q=document.querySelector('input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(q,'ЖИЛЕТ');q.dispatchEvent(new Event('input',{bubbles:true}));await wait(100)
 check(document.querySelector('.business-performance-table tbody').textContent.includes('ЖИЛЕТ'),'search')
-document.querySelector('.profit-closing .business-performance-header button').click();await wait(200)
-check(window.calls===2,'profit lazy fetch')
+nav('Расходы').click();await wait(100);check(document.querySelector('.business-performance-grid').textContent.includes('Расходы ДДС'),'expenses subsection')
+nav('Чистая прибыль').click();await wait(200)
+check(window.calls===2&&document.querySelector('.profit-closing').textContent.includes('Чистая прибыль компании'),'profit section loads on navigation')
 const setValue=(e,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}))}
 const inputs=[...document.querySelectorAll('.profit-closing-inputs input:not([type=checkbox])')]
 check(inputs.length===11,'ten amount fields and note')
 check(document.querySelector('.profit-closing-inputs button.primary').disabled,'blank not zero')
 const vals=['10000','4000','1000','300','200','400','0','100','50','250','Сверка по документам']
 for(let i=0;i<inputs.length;i++){setValue(inputs[i],vals[i]);await wait(25)}
-check(document.querySelector('.profit-closing-inputs .business-performance-grid').textContent.replace(/\\s/g,'').includes('3800₸'),'net live formula')
+check(document.querySelector('.profit-closing-result .business-performance-grid').textContent.replace(/\\s/g,'').includes('3800₸'),'net live formula')
 document.querySelector('.profit-confirm input').click();await wait(50)
 const submit=document.querySelector('.profit-closing-inputs button.primary');check(!submit.disabled,'ready to confirm');submit.click();await wait(200)
 check(window.saved.amounts.revenue===1000000&&window.saved.amounts.tax===25000,'minor units')

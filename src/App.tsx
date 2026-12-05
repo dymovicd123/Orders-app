@@ -643,7 +643,7 @@ function App() {
     moneyHistorySummary,
     loadMoneyHistory,
   } = useMoneyHistoryWorkspace({ apiFetch, financeReportFilters, salesChannel: wholesalePreview&&isAdmin ? financeSalesChannel : 'all' })
-  const [financeMode, setFinanceMode] = useState<'summary' | 'payments' | 'debts' | 'returns' | 'methods' | 'cash' | 'dds'>('summary')
+  const [financeMode, setFinanceMode] = useState<'summary' | 'profitability' | 'payments' | 'debts' | 'returns' | 'methods' | 'cash' | 'dds'>('summary')
   const [cashRegister, setCashRegister] = useState<CashRegisterResponse | null>(null)
   const [cashRegisterBusy, setCashRegisterBusy] = useState(false)
   const [cashRegisterCycles, setCashRegisterCycles] = useState<CashRegisterCycle[]>([])
@@ -1904,7 +1904,7 @@ function App() {
   }, [activeSector, authReady, teamMode, timesheetMonth])
 
   useEffect(() => {
-    if (!authReady || activeSector !== 'finance' || financeMode === 'cash' || financeMode === 'methods' || financeMode === 'dds') return
+    if (!authReady || activeSector !== 'finance' || financeMode === 'cash' || financeMode === 'methods' || financeMode === 'dds' || financeMode === 'profitability') return
     if (!financeReportFilters.dateFrom || !financeReportFilters.dateTo) return
     const timer = window.setTimeout(() => {
       void loadFinanceReports(financeReportFilters)

@@ -66,7 +66,8 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
   } = ctx
 
   const financeTabs: Array<{ id: typeof financeMode; label: string; hint: string }> = [
-    { id: 'summary', label: 'Сводка', hint: 'Чёткие итоги' },
+    { id: 'summary', label: 'Сводка', hint: 'Продажи и деньги' },
+    ...(isAdmin?[{ id: 'profitability', label: 'Прибыльность', hint: 'Маржа, расходы и прибыль' }]:[]),
     { id: 'payments', label: 'Операции', hint: 'По дате операции' },
     { id: 'debts', label: 'Долги', hint: 'Текущие и закрытые' },
     { id: 'returns', label: 'Возвраты / обмены', hint: 'По дате операции' },
@@ -86,6 +87,8 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
     </div>
   )
 
+
+  if (financeMode === 'profitability') return <div className="finance-tabs-shell finance-truth-shell">{financeTabsNode}{isAdmin&&ctx.financeActive!==false?<BusinessPerformanceWorkspace startDate={ctx.performancePeriod.dateFrom} endDate={ctx.performancePeriod.dateTo} channel={ctx.performanceChannel||'all'}/>:null}</div>
 
   if (financeMode === 'dds') return <div className="finance-tabs-shell finance-truth-shell">{financeTabsNode}<DdsWorkspace apiFetch={ctx.apiFetch} isAdmin={Boolean(canManageFinance)} /></div>
 
@@ -540,7 +543,6 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
             </div>
           </section>
 
-          {isAdmin&&<BusinessPerformanceWorkspace startDate={financeReport.startDate} endDate={financeReport.endDate} channel={financeReport.salesChannel||'all'}/>}
           <section className="mini-panel finance-days-truth-panel">
             <div className="mini-panel-head">
               <div>
