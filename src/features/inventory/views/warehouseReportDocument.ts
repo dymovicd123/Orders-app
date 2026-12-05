@@ -1,3 +1,4 @@
+import {expenseGroupLabels} from '../../../../shared/automatic-profit.ts'
 import {profitFields,profitPeriodNote} from '../../../../shared/business-profit.ts'
 import type {ProfitClosing} from '../../../../shared/business-profit.ts'
 import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
@@ -517,8 +518,15 @@ export async function buildModelTrendsDocx(args:{data:TrendResponse;choice:Trend
 
 export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot):Promise<Blob>{
  const v=(n:number|null)=>n===null?'—':moneyRu(n),p=(n:number|null)=>n===null?'—':fmt(n,1)+'%'
- const lines:Line[]=[...banner('Финансы','Прибыльность и расходы','Текущий состав отправленных заказов периода',new Date().toISOString(),[['Период',data.startDate+' — '+data.endDate],['Канал',performanceChannelLabel(data.channel)]]),
- ...sectionBanner('Валовая прибыль','Историческая себестоимость опта и оценка розницы не смешиваются.'),
+ const lines:Line[]=[...banner('Финансы','Прибыльность и расходы',data.basis==='shipment'?'Продажи по дате полной отправки':'Отправленные заказы по дате оформления',new Date().toISOString(),[['Период',data.startDate+' — '+data.endDate],['Канал',performanceChannelLabel(data.channel)]]),
+ ...(data.automaticProfit?[
+ ...sectionBanner('Расчёт прибыли','По данным системы'),
+ table(['Показатель','Сумма, ₸'],[['Продажи',v(data.orderRevenue)],['Известная себестоимость',v(data.automaticProfit.knownCost)],['Валовая прибыль по учтённым продажам',v(data.automaticProfit.gross)],...data.automaticProfit.expenseGroups.map(r=>[expenseGroupLabels[r.group],v(r.amount)]),['Учтённые расходы',v(data.automaticProfit.expenseTotal)],['Расчётная чистая прибыль',v(data.automaticProfit.net)],['Результат по учтённым данным',v(data.automaticProfit.result)]],[64,36]),
+ ...data.automaticProfit.issues.map(msg=>paragraph(msg,{size:16,color:palette.muted,after:70})),
+ heading('Статьи расходов'),
+ table(['Категория','Статья','Сумма','В расчёте'],data.automaticProfit.expenseLines.map(r=>[r.category,r.article,v(r.amount),r.included?'Да':'Нет']),[28,36,22,14])
+ ]:[]),
+ ...sectionBanner('Валовая прибыль','Сохранённая и оценочная себестоимость.'),
  table(['Показатель','Количество','Продажи','Себестоимость','Прибыль','Маржа'],[
  ['Отправленные заказы',integerRu(data.orderCount),v(data.orderRevenue),'—','—','—'],
  ['Не распределено',integerRu(data.unallocatedOrders),v(data.unallocatedRevenue),'—','—','—'],
@@ -527,7 +535,7 @@ export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot):Pro
  ...([['Опт · подтверждённая часть',data.historical],...(data.retailHistorical?[['Розница · себестоимость при выдаче',data.retailHistorical] as const]:[]),['Розница · оценка',data.estimated]] as const).map(([label,r])=>[label,integerRu(r.quantity),r.quantity?v(r.revenue):'—',r.quantity?v(r.cost):'—',r.quantity?v(r.profit):'—',p(r.margin)])],[28,12,17,17,16,10]),
  heading('Прибыльность моделей'),
  table(['Модель','Канал / метод','Шт.','Продажи','Себестоимость','Прибыль / маржа'],data.models.map(r=>[r.name,performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[20,24,8,15,15,18]),
- ...sectionBanner('Расходы всей компании','Источники показываются отдельно, без автоматического суммирования.'),
+ ...sectionBanner('Расходы всей компании','ДДС, цех и рекламный бюджет.'),
  table(['Категория ДДС','Статья','Расход'],data.expenses.dds.map(r=>[r.category,r.article,v(r.amount)]),[36,39,25]),
  paragraph('Цех: начислено за работу '+v(data.expenses.workshop.charged)+'; выплачено за вычетом отмен '+v(data.expenses.workshop.paid)+'; записей готовности без цены: '+data.expenses.workshop.unpriced+'.'),
  ...data.expenses.target.map(r=>paragraph('Бюджет рекламы · '+(r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type)+': '+(r.kztMinor===null?'—':v(r.kztMinor/100))+(r.usdMinor===null?'':' · '+fmt(r.usdMinor/100,2)+' USD')+'; дней с заполненным бюджетом в тенге: '+r.days+'.')),

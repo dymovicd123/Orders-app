@@ -1,3 +1,4 @@
+import {expenseGroupLabels} from '../../../../shared/automatic-profit.ts'
 import {profitFields,profitPeriodNote} from '../../../../shared/business-profit.ts'
 import type {ProfitClosing} from '../../../../shared/business-profit.ts'
 import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
@@ -585,12 +586,16 @@ export function buildModelTrendsXlsx(args:{data:TrendResponse;choice:TrendChoice
 
 export function buildBusinessPerformanceXlsx(data:PerformanceSnapshot):Uint8Array{
  const sub=data.startDate+' — '+data.endDate+' · '+performanceChannelLabel(data.channel),v=(n:number|null)=>n===null?T('—'):MONEY(n)
- const rows=[[T('Отправленные заказы по дате оформления'),N(data.orderCount),v(data.orderRevenue),T('—'),T('—'),T('—')],
+ const rows=[[T(data.basis==='shipment'?'Продажи по дате полной отправки':'Отправленные заказы по дате оформления'),N(data.orderCount),v(data.orderRevenue),T('—'),T('—'),T('—')],
  [T('Не распределено'),N(data.unallocatedOrders),v(data.unallocatedRevenue),T('—'),T('—'),T('—')],
  [T('Архив без детализации, все статусы'),N(data.retainedOrders),v(data.retainedRevenue),T('—'),T('—'),T('—')],
  [T('Продажи без себестоимости'),N(data.unknownQuantity),v(data.unknownRevenue),T('—'),T('—'),T('—')],
  ...([['Опт · подтверждённая часть',data.historical],...(data.retailHistorical?[['Розница · себестоимость при выдаче',data.retailHistorical] as const]:[]),['Розница · оценка',data.estimated]] as const).map(([name,p])=>[T(name),N(p.quantity),p.quantity?v(p.revenue):T('—'),p.quantity?v(p.cost):T('—'),p.quantity?v(p.profit):T('—'),p.margin===null?T('—'):N(Math.round(p.margin*100)/100)])]
+ const auto=data.automaticProfit
  return packageSheets([
+ ...(auto?[reportSheet('Расчёт прибыли','ПРИБЫЛЬ ПО ДАННЫМ СИСТЕМЫ',sub,['Показатель','Сумма, ₸'],[
+ [T('Продажи'),v(data.orderRevenue)],[T('Продажи с известной себестоимостью'),v(auto.coveredRevenue)],[T('Себестоимость'),v(auto.knownCost)],[T('Валовая прибыль по учтённым продажам'),v(auto.gross)],...auto.expenseGroups.map(r=>[T(expenseGroupLabels[r.group]),v(r.amount)]),[T('Учтённые расходы, всего'),v(auto.expenseTotal)],[T('Расчётная чистая прибыль'),v(auto.net)],[T('Результат по учтённым данным'),v(auto.result)],...auto.issues.map(msg=>[T(msg),T('')])
+ ],[55,28]),reportSheet('Статьи расходов','УЧЁТ РАСХОДОВ',sub,['Категория','Статья','Сумма, ₸','В расчёте'],auto.expenseLines.map(r=>[T(r.category),T(r.article),v(r.amount),T(r.included?'Да':'Нет')]),[30,42,24,18])]:[]),
  reportSheet('Прибыльность','АНАЛИТИКА ПРИБЫЛЬНОСТИ',sub,['Показатель','Количество','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],rows,[48,18,25,25,25,18]),
  reportSheet('Модели','ПРИБЫЛЬНОСТЬ МОДЕЛЕЙ',sub,['Модель','Канал','Метод','Количество, шт.','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],data.models.map(m=>[T(m.name),T(performanceChannelLabel(m.channel)),T(marginBasisLabel(m.basis)),N(m.quantity),v(m.revenue),v(m.cost),v(m.profit),m.margin===null?T('—'):N(Math.round(m.margin*100)/100)]),[35,18,39,19,23,24,24,17]),
  reportSheet('ДДС','РАСХОДЫ ДДС · ВСЯ КОМПАНИЯ',sub,['Категория','Статья','Сумма, ₸'],data.expenses.dds.map(r=>[T(r.category),T(r.article),v(r.amount)]),[35,40,23]),
