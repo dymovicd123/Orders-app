@@ -1,3 +1,4 @@
+import { agingMetrics,readStockAging } from './warehouse-stock-aging.ts'
 // Read-only stock coverage from exact SKU/source dispatch lineage, not mutable order snapshots.
 export const stockCoverageSql = String.raw`
 WITH stock AS (
@@ -144,14 +145,16 @@ export async function readStockCoverage(db:D1Database,url:URL) {
   if(!['warehouse','boutique'].includes(source)||![30,60,90].includes(days))
     return {ok:false,message:'Выберите склад или бутик и период 30, 60 или 90 дней.'};
   const {start,end}=coverageWindow(new Date(),days);
-  const [result,gaps,meta]=await Promise.all([
+  const [result,gaps,meta,aging]=await Promise.all([
     db.prepare(stockCoverageSql).bind(source,start,end).all<CoverageRaw>(),
     db.prepare(stockCoverageGapsSql).bind(source,start,end).first<CoverageGaps>(),
-    db.prepare("SELECT value FROM inventory_model_meta WHERE key='human_inventory_v2' LIMIT 1").first<{value:string}>()
+    db.prepare("SELECT value FROM inventory_model_meta WHERE key='human_inventory_v2' LIMIT 1").first<{value:string}>(),
+    days>=60?readStockAging(db,source,start):Promise.resolve(null)
   ]);
   const raw=result.results||[];
   if(raw.length>6000)return {ok:false,message:'Слишком много вариантов для полной оценки запасов.'};
   const historyIncomplete=incompleteCoverageHistory(gaps);
   return {ok:true,source,days,start,end,reserveModel:meta?.value==='active',gaps,historyIncomplete,
-    rows:raw.map(r=>coverageMetrics(r,days,meta?.value==='active',historyIncomplete))};
+    agingQuality:aging?.quality??null,
+    rows:raw.map(r=>{const metrics=coverageMetrics(r,days,meta?.value==='active',historyIncomplete);return aging?{...metrics,...agingMetrics(metrics,aging.rows.get(r.variantId),start,aging.quality)}:metrics;})};
 }
