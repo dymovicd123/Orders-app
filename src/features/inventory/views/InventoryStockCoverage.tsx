@@ -26,12 +26,10 @@ function CompactVariants({name,rows,matched,days,filtered}:{name:string;rows:Row
   const [onlyMatches,setOnlyMatches]=useState(false)
   const [highlight,setHighlight]=useState(false)
   const [showAll,setShowAll]=useState(false)
-  const [expandedColors,setExpandedColors]=useState<string[]>([])
   const chosen=rows.find(r=>r.variantId===selected)
   const displayed=showAll?groups:groups.filter(g=>g.key===execution)
   const focusLabel=focus==='daysLeft'?'Оценка запаса, дни':focus==='free'?'Свободно, шт.':'Выдано за '+days+' дн., шт.'
-  const selectExecution=(key:string)=>{setExecution(key);setShowAll(false);setSelected(null);setExpandedColors([])}
-  const toggleColor=(key:string)=>setExpandedColors(v=>v.includes(key)?v.filter(k=>k!==key):[...v,key])
+  const selectExecution=(key:string)=>{setExecution(key);setShowAll(false);setSelected(null)}
   return <div className="coverage-assortment">
     <div className="coverage-context">
       <div className="coverage-context-name"><strong>{name}</strong><small>{rows.length} вариантов{filtered?' · найдено '+matched.size:''}</small></div>
@@ -68,9 +66,8 @@ function CompactVariants({name,rows,matched,days,filtered}:{name:string;rows:Row
         </header>
         {!colors.length&&<p className="coverage-no-matches">В этом исполнении нет вариантов по выбранному фильтру.</p>}
         {colors.map(c=>{
-          const t=totalsFor(c.rows),colorKey=g.key+':'+c.key
+          const t=totalsFor(c.rows)
           const colorRows=onlyMatches?c.rows.filter(r=>matched.has(r.variantId)):c.rows
-          const showDetails=expandedColors.includes(colorKey)
           const current=chosen&&c.rows.some(r=>r.variantId===chosen.variantId)?chosen:null
           return <div key={c.key} className="coverage-color-row">
             <div className="coverage-color-info"><strong>{c.name}</strong><small>{t.partial?'Учтено свободных':'Свободно'}: {fmt(t.free)} · Выдано: {t.issued}</small>{(t.risk>0||t.checks>0)&&<span className="coverage-execution-signals">{t.risk>0&&<span className="coverage-signal-risk">{t.risk} с риском</span>}{t.checks>0&&<span className="coverage-signal-check">{t.checks} на сверку</span>}</span>}</div>
@@ -94,8 +91,6 @@ function CompactVariants({name,rows,matched,days,filtered}:{name:string;rows:Row
                 {current.risk==='check'&&<small>Резерв по журналу: {current.activeReserved} шт. Требуется сверка.</small>}
                 {current.risk==='not-stocked'&&<small>На выбранной точке нет записи остатка. Это не подтверждённый ноль.</small>}
               </div>}
-              {showDetails&&<div className="coverage-color-detail"><small>Выдачи и свободный остаток по размерам · {days} дн.</small>{colorRows.map(r=><div key={r.variantId}><span>{sizeTitle(r)}</span><b>{fmt(r.free===null?null:Math.max(0,r.free))}</b><span> / </span><b>{r.issued}</b></div>)}</div>}
-              <button className="coverage-color-more" type="button" aria-expanded={showDetails} onClick={()=>toggleColor(colorKey)}>{showDetails?'Скрыть сравнение':'Сравнить остаток и выдачи'}</button>
             </div>
           </div>
         })}

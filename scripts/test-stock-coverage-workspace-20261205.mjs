@@ -17,7 +17,7 @@ const app=`
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {InventoryStockCoverage} from './src/features/inventory/views/InventoryStockCoverage'
-window.fetch=async()=>({ok:true,json:async()=>${JSON.stringify(coverage)}})
+window.fetch=async()=>({ok:true,json:async()=>(${JSON.stringify(coverage)})})
 createRoot(document.getElementById('root')).render(<InventoryStockCoverage active={true}/>)
 `
 const bundle=await build({stdin:{contents:app,loader:'jsx',resolveDir:process.cwd(),sourcefile:'coverage-test.jsx'},bundle:true,write:false,outdir:dir,format:'iife',platform:'browser',jsx:'automatic',logLevel:'error'})
