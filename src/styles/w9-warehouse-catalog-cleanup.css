@@ -572,3 +572,5 @@
     font-size: 11px;
   }
 }
+
+@media (min-width: 761px){.catalog-execution-price-row{grid-template-columns:minmax(70px,.7fr) repeat(3,minmax(88px,1fr)) auto;}}

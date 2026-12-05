@@ -18,6 +18,7 @@ type Props={
  onVariantsLoaded?:(rows:OrderPickerChoice[])=>void
  allowManualWhileEditing?:boolean
  initialVariants?:OrderPickerChoice[]
+ wholesaleMode?:boolean
 }
 type Model={id:number;name:string;rows:OrderPickerChoice[]}
 type ColorGroup={name:string;rows:OrderPickerChoice[]}
@@ -133,7 +134,7 @@ export function sourceColorGroups(variants:readonly OrderPickerChoice[]){
   .map(([name,rows]):ColorGroup=>({name,rows}))
 }
 
-export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,onCancelEdit,onPendingChange,onVariantsLoaded,allowManualWhileEditing=false,initialVariants}:Props){
+export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,onCancelEdit,onPendingChange,onVariantsLoaded,allowManualWhileEditing=false,initialVariants,wholesaleMode=false}:Props){
  const [source,setSource]=useState<SourceKey>('warehouse')
  const [showAll,setShowAll]=useState(false)
  const [variants,setVariants]=useState<OrderPickerChoice[]>(initialVariants||[])
@@ -163,7 +164,7 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
   if(initialVariants)return
   const controller=new AbortController()
   setLoading(true);setLoadError('')
-  fetch('/api/orders/source-picker',{credentials:'same-origin',cache:'no-store',signal:controller.signal})
+  fetch('/api/orders/source-picker'+(wholesaleMode?'?salesChannel=wholesale':''),{credentials:'same-origin',cache:'no-store',signal:controller.signal})
    .then(async response=>{
     const data=await response.json() as {ok:boolean;variants?:OrderPickerChoice[];message?:string}
     if(!response.ok||!data.ok||!Array.isArray(data.variants))throw Error(data.message||'Каталог недоступен')
@@ -173,7 +174,7 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
    .catch(reason=>{if(!controller.signal.aborted)setLoadError(reason instanceof Error?reason.message:'Ошибка загрузки')})
    .finally(()=>{if(!controller.signal.aborted)setLoading(false)})
   return ()=>controller.abort()
- },[initialVariants,refresh])
+ },[initialVariants,refresh,wholesaleMode])
 
  useEffect(()=>{onVariantsLoaded?.(variants)},[variants,onVariantsLoaded])
  const models=useMemo(()=>sourceModelCatalog(variants,source,showAll),[variants,source,showAll])
@@ -503,7 +504,7 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
                 <label>Количество<input type="number" min="1" step="1" value={quantity} onChange={event=>setQuantity(event.target.value)}/></label>
                 <label>Цена за шт., ₸<input type="number" min="0" step="1" placeholder="Цена" value={price} onChange={event=>setPrice(event.target.value)}/></label>
                </div>
-               {selected.salePrice===null?<small className="clothing-source-hint">В каталоге цена не задана. Укажите цену продажи.</small>:
+               {selected.salePrice===null?<small className="clothing-source-hint">{wholesaleMode?'Оптовая цена не задана. Укажите цену вручную.':'В каталоге цена не задана. Укажите цену продажи.'}</small>:
                 price!==String(selected.salePrice)&&<button type="button" className="clothing-source-link" onClick={()=>setPrice(String(selected.salePrice))}>Цена каталога: {money(selected.salePrice)} · Подставить</button>}
                <div className="clothing-source-fulfillment">
                 <label><input type="radio" checked={itemSource===source} onChange={()=>setItemSource(source)}/> {stockName(source)}</label>

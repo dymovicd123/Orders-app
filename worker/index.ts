@@ -1,3 +1,4 @@
+import {canAccessWholesale} from '../shared/wholesaleAccess.ts'
 import { readOrderDeliveryExpenses, updateOrderDeliveryExpenses } from './domains/delivery-expenses.ts'
 import {handleTargetRoute,targetAccessDenied} from './domains/target.ts'
 // Step 190.6A: Worker composition root. Domain logic lives under worker/core and worker/domains.
@@ -1048,7 +1049,10 @@ export default {
       }
 
       if (url.pathname === '/api/orders/source-picker' && request.method === 'GET') {
-        return measuredJsonRead('orders.source-picker', () => listOrderSourcePicker(env.DB));
+        const channel=url.searchParams.get('salesChannel') || 'retail';
+        if(channel!=='retail'&&channel!=='wholesale')return json({ok:false,message:'Неизвестный канал продаж.'},{status:400});
+        if(channel==='wholesale'&&(!canAccessWholesale(authUser)||env.WHOLESALE_ENABLED!=='true'))return json({ok:false,message:'Нет доступа.'},{status:403});
+        return measuredJsonRead('orders.source-picker', () => listOrderSourcePicker(env.DB,channel));
       }
 
       if (url.pathname === '/api/orders/open-debts' && request.method === 'GET') {
@@ -1476,7 +1480,11 @@ export default {
       }
 
       if (url.pathname === '/api/catalog' && request.method === 'GET') {
-        return json(await listCatalog(env.DB));
+        const catalog=await listCatalog(env.DB);
+        if(authUser?.role!=='admin'&&authUser?.employeeRole!=='Завсклад'){
+          return json({...catalog,executionPrices:catalog.executionPrices.map(({wholesaleSalePrice,...price})=>price)});
+        }
+        return json(catalog);
       }
 
       if (url.pathname === '/api/inventory/lifecycle/pending' && request.method === 'GET') {
@@ -1757,7 +1765,7 @@ export default {
       if (url.pathname === '/api/catalog/execution-prices' && request.method === 'PUT') {
         const denied = requireAdminAccess(request);
         if (denied) return denied;
-        const input = await readJson<{ stockPositionId?: unknown; category?: unknown; costPrice?: unknown; salePrice?: unknown }>(request);
+        const input = await readJson<{ stockPositionId?: unknown; category?: unknown; costPrice?: unknown; salePrice?: unknown; wholesaleSalePrice?: unknown }>(request);
         return json(await saveCatalogExecutionPrice(env.DB, input));
       }
 
