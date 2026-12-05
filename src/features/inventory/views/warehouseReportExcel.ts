@@ -1,3 +1,8 @@
+import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
+import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
+import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import { coverageReportData, totalsFor, variantGroups, groupColors, categoryLabel, sizeTitle, colorTitle, variantState, tone } from './stockCoverageReportData.ts'
+import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {integerRu,moneyRu,labelCategory,labelCharacteristic,labelScope,labelSource,labelSourceFilter} from './warehouseReportLocale.ts'
 import { strToU8, zipSync } from 'fflate'
 import type { WarehouseCapitalSnapshot, WarehouseCapitalRow } from '../../../../shared/warehouse-capital-types.ts'
@@ -12,10 +17,10 @@ export type WarehouseDemandRow = {
 }
 export type WarehouseDemandResponse = {
   ok:boolean; truncated?:boolean; rows?:WarehouseDemandRow[];
-  periodOrderCount?:number; periodShippedOrderCount?:number
+  periodOrderCount?:number; periodShippedOrderCount?:number; channel?:'all'|'retail'|'wholesale'
 }
 export type WarehouseReportChoice={
-  start:string; end:string; scope:'orders'|'shipped'; source:string; category:string
+  start:string; end:string; scope:'orders'|'shipped'; source:string; category:string; channel?:'all'|'retail'|'wholesale'
 }
 type Cell={value:string|number;style?:number}
 type Sheet={name:string;rows:Cell[][];widths:number[];freeze:number;filter?:string;merges?:string[];bars?:string[];tabColor?:string;overview?:boolean}
@@ -34,6 +39,7 @@ function reportSheet(name:string,title:string,subtitle:string,headers:string[],r
     if(c.style===0)return {...c,style:14}
     if(c.style===4)return {...c,style:15}
     if(c.style===5)return {...c,style:16}
+    if(c.style===18)return {...c,style:23}
     return c
   }))
   const metricColumn=headers.findIndex(h=>h.includes('Без возвратов')||
@@ -110,7 +116,7 @@ function workbookXml(sheets:Sheet[]){
   const cols=sheets.map((s,i)=>'<sheet name="'+xml(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')
   return head+'<workbook xmlns="'+ns+'" xmlns:r="'+relNs+'"><sheets>'+cols+'</sheets></workbook>'
 }
-function stylesXml(){
+function stylesXml(coverage=false){
   const fonts=[
     '<font><sz val="11"/><name val="Aptos"/></font>',
     '<font><b/><sz val="17"/><color rgb="FF183B54"/><name val="Aptos"/></font>',
@@ -122,7 +128,10 @@ function stylesXml(){
     '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Aptos"/></font>',
     '<font><b/><sz val="11"/><color rgb="FF1C775E"/><name val="Aptos"/></font>',
     '<font><b/><sz val="11"/><color rgb="FF1B334A"/><name val="Aptos"/></font>',
-  ].join('')
+    '<font><b/><sz val="11"/><color rgb="FFAC382B"/><name val="Aptos"/></font>',
+    '<font><b/><sz val="11"/><color rgb="FF90601A"/><name val="Aptos"/></font>',
+    '<font><b/><sz val="11"/><color rgb="FF705092"/><name val="Aptos"/></font>',
+  ].slice(0,coverage?13:10).join('')
   const fills=[
     '<fill><patternFill patternType="none"/></fill>',
     '<fill><patternFill patternType="gray125"/></fill>',
@@ -132,7 +141,10 @@ function stylesXml(){
     '<fill><patternFill patternType="solid"><fgColor rgb="FFF4F7FA"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FF27578A"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>',
-  ].join('')
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF0EC"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF5E2"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF5EFFB"/></patternFill></fill>',
+  ].slice(0,coverage?11:8).join('')
   // Keep old style indices stable for existing full-detail sheets.
   // Cells use actual numbers (never strings) with a custom currency/count display format.
   const xfs=[
@@ -140,14 +152,16 @@ function stylesXml(){
     [0,0,164], [4,3,164], [7,6,0], [5,3,0],
     [6,3,166], [6,4,164], [2,0,0], [8,0,166],
     [9,0,0], [0,5,0], [0,5,3], [0,5,164], [8,0,165],
-  ]
+    [0,0,167], [10,8,0], [11,9,0], [12,10,0], [4,3,0], [0,5,167], [6,4,0],
+  ].slice(0,coverage?25:18)
   const formats=[
     '<numFmt numFmtId="164" formatCode="'+xml('#,##0 "₸";[Red](#,##0 "₸");0 "₸"')+'"/>',
     '<numFmt numFmtId="165" formatCode="'+xml('0.0" %"')+'"/>',
     '<numFmt numFmtId="166" formatCode="'+xml('#,##0" шт."')+'"/>',
-  ].join('')
-  return head+'<styleSheet xmlns="'+ns+'"><numFmts count="3">'+formats+'</numFmts>'+
-    '<fonts count="10">'+fonts+'</fonts><fills count="8">'+fills+'</fills>'+
+    '<numFmt numFmtId="167" formatCode="'+xml('0.00')+'"/>',
+  ].slice(0,coverage?4:3).join('')
+  return head+'<styleSheet xmlns="'+ns+'"><numFmts count="'+(coverage?4:3)+'">'+formats+'</numFmts>'+
+    '<fonts count="'+(coverage?13:10)+'">'+fonts+'</fonts><fills count="'+(coverage?11:8)+'">'+fills+'</fills>'+
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'+
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'+
     '<cellXfs count="'+xfs.length+'">'+xfs.map(([font,fill,format])=>
@@ -193,7 +207,7 @@ function sheetXml(sheet:Sheet){
     '<pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>'+
     '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>'
 }
-function packageSheets(sheets:Sheet[]):Uint8Array{
+function packageSheets(sheets:Sheet[],coverage=false):Uint8Array{
   if(sheets.length<1||sheets.length>25)throw Error('Неверное количество листов')
   const names=new Set<string>()
   for(const s of sheets){
@@ -213,7 +227,7 @@ function packageSheets(sheets:Sheet[]):Uint8Array{
   files['xl/_rels/workbook.xml.rels']=strToU8(head+'<Relationships xmlns="'+pkgNs+'">'+
     sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+relNs+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')+
     '<Relationship Id="rId'+(sheets.length+1)+'" Type="'+relNs+'/styles" Target="styles.xml"/></Relationships>')
-  files['xl/styles.xml']=strToU8(stylesXml())
+  files['xl/styles.xml']=strToU8(stylesXml(coverage))
   sheets.forEach((sheet,i)=>{files['xl/worksheets/sheet'+(i+1)+'.xml']=strToU8(sheetXml(sheet))})
   return zipSync(files,{level:6})
 }
@@ -247,12 +261,14 @@ function demandRankSheet(name:string,field:keyof WarehouseDemandRow,rows:Warehou
 /** Same summary rows, scope and filters as the existing Statistics screen.
  * Detail is exported as filterable model→property and exact variant rows; no private order list.
  */
+export const demandChannelLabel=(channel?:string)=>channel==='retail'?'Розница':channel==='wholesale'?'Опт':'Все продажи'
 export function buildDemandStatisticsXlsx(args:{
   demand:WarehouseDemandResponse;choice:WarehouseReportChoice;generatedAt?:string
 }):Uint8Array{
   const {demand,choice}=args
   if(!demand.ok||demand.truncated||!Array.isArray(demand.rows))
     throw Error('Неполные данные статистики нельзя выгружать')
+  if((demand.channel||'all')!==(choice.channel||'all'))throw Error('Канал отчёта не совпадает с загруженными данными')
   const rows=demand.rows.filter(r=>(choice.source==='all'||r.source===choice.source)&&
     (choice.category==='all'||r.category===choice.category))
   const totals=rows.reduce((a,r)=>({
@@ -261,7 +277,7 @@ export function buildDemandStatisticsXlsx(args:{
     inconsistent:a.inconsistent+r.priceDiscrepancyQuantity,
   }),{sold:0,net:0,returned:0,priced:0,knownRevenue:0,inconsistent:0})
   const subtitle=choice.start+' — '+choice.end+' · '+(choice.scope==='shipped'?'Отправленные':'Оформленные')+
-    ' · '+labelSource(choice.source)+' · '+labelCategory(choice.category)
+    ' · '+labelSource(choice.source)+' · '+labelCategory(choice.category)+' · '+demandChannelLabel(choice.channel)
   const rankBy=(field:keyof WarehouseDemandRow)=>groupedDemand(rows,field)
     .map(r=>({name:r.name,value:r.net}))
   const cards:DashboardCard[]=[
@@ -288,7 +304,7 @@ export function buildDemandStatisticsXlsx(args:{
       {title:'ПОЛ',rows:rankBy('gender')},
     ],
     'Выборка: '+labelScope(choice.scope)+' · '+labelSource(choice.source)+
-    ' · '+labelCategory(choice.category)+'\nЗаказов за весь период: оформлено '+
+    ' · '+labelCategory(choice.category)+' · '+demandChannelLabel(choice.channel)+'\nЗаказов по каналу за весь период: оформлено '+
     integerRu(demand.periodOrderCount||0)+', отправлено '+
     integerRu(demand.periodShippedOrderCount||0)+'. Сформировано: '+
     (args.generatedAt||new Date().toISOString()),
@@ -370,6 +386,7 @@ export function buildWarehouseCapitalXlsx(args:{
   if(!capital.ok||!Array.isArray(capital.rows))throw Error('Нет полной оценки склада')
   const rows=capitalFiltered(capital,choice)
   const v=capitalTotals(rows)
+  const analysis=capitalAnalysis(rows)
   const captured=capital.capturedAt
   const subtitle='Снимок '+captured+' · источник '+labelSourceFilter(choice.source)+' · категория '+labelCategory(choice.category)+
     ' · только положительные остатки'
@@ -447,6 +464,12 @@ export function buildWarehouseCapitalXlsx(args:{
       T([r.overReserved?'Резерв превышает количество':'',r.archived?'Архивная модель или вариант':'',
         r.variantId===null?'Нет связанного варианта':''].filter(Boolean).join('; ')||'—')]),
     [16,37,15,21,19,18,20,15,18,18,18,27,25,28,29,27,25,25,42]))
+  if(capital.historyPeriod){
+    sheets.push(reportSheet('Капитал и риски','ФИНАНСЫ СКЛАДА',subtitle+' · '+capital.historyPeriod.days+' дней',['Показатель','Количество, шт.','С известной ценой, шт.','Стоимость, ₸'],[
+      [T('Потенциальная оптовая выручка (альтернатива рознице)'),N(v.quantity),N(analysis.wholesaleQty),analysis.wholesaleQty?MONEY(analysis.wholesaleValue):T('Не оценена')],
+      ...capitalRiskOrder.map(state=>{const g=analysis.groups[state];return [T(capitalRiskLabels[state]),N(g.quantity),N(g.priced),g.priced?MONEY(g.cost):T('Не оценена')]})],[55,22,26,30]))
+    sheets.push(reportSheet('История капитала','СВОБОДНЫЕ ОСТАТКИ И ИСТОРИЯ',subtitle+' · '+capital.historyPeriod.days+' дней',['Модель','Источник','Материал','Длина','Цвет','Размер','Пол','Категория','Свободно, шт.','Состояние','Себестоимость, ₸','Свободный капитал, ₸','Оптовая цена, ₸','Оптовая стоимость, ₸','Выдачи (обе точки)','Верхняя оценка оттока','Последнее движение','Средний остаток (обе точки), шт.','Дней в наличии (обе точки)'],rows.map(r=>[T(r.product),T(labelSource(r.source)),T(r.material),T(r.length),T(r.color),T(r.size),T(r.gender),T(labelCategory(r.category)),N(r.free),T(capitalRiskLabels[r.history?.state??'unknown']),r.costPrice===null?T('—'):MONEY(r.costPrice),r.costPrice===null?T('—'):MONEY(r.free*r.costPrice),r.wholesalePrice==null?T('—'):MONEY(r.wholesalePrice),r.wholesaleValue==null?T('—'):MONEY(r.wholesaleValue),r.history?.journalIssued==null?T('—'):N(r.history.journalIssued),r.history?.outflowUpper==null?T('—'):N(r.history.outflowUpper),T(r.history?.lastMovement??'—'),r.history?.averageQuantity==null?T('—'):N(Math.round(r.history.averageQuantity*100)/100),r.history?.availableDays==null?T('—'):N(r.history.availableDays)]),[35,16,20,20,20,14,14,16,18,43,23,24,20,22,22,24,20,29,27]))
+  }
   const global=capital.totals
   sheets.push(reportSheet('Качество','ПОЛНОТА ДАННЫХ И ИСКЛЮЧЕНИЯ',
     'Качество 0/минус и аномалий — глобально по всем источникам. Цена и количество — по выбранным фильтрам.',
@@ -461,6 +484,90 @@ export function buildWarehouseCapitalXlsx(args:{
       [T('Позиция без каталожного варианта (все источники)'),N(global.unlinkedPositiveRows),T('Физическое количество учитывается')],
       [T('Цены каталога доступны'),T(capital.pricesAvailable?'Да':'Нет'),T('При отсутствии цен суммы являются частичными')],
       [T('Методика'),T('Оценочная'),T('Не бухгалтерская стоимость закупок и не гарантированная выручка')],
+      ...(capital.historyPeriod?[[T('История капитала'),T(capital.historyPeriod.days+' дней'),T(capitalHistoryNote)]]:[]),
     ],[58,26,96]))
   return packageSheets(sheets)
+}
+
+const coverageNumber=(n:number|null,decimal=false):Cell=>n===null?T('—'):N(n,decimal?18:4)
+const coverageStateCell=(r:Row)=>T(variantState(r),['empty','negative'].includes(tone(r))?19:r.risk==='low'?20:r.risk==='check'?21:r.risk==='ok'?22:0)
+function coverageSummaryCells(rows:Row[]):Cell[]{
+ const t=totalsFor(rows)
+ return [N(rows.length),coverageNumber(t.free),N(rows.filter(r=>r.free!==null).length),N(t.issued),N(t.retail),N(t.wholesale),N(t.unknownChannel),N(t.replacements),N(t.shortage),N(t.risk),N(t.zero),N(t.checks)]
+}
+const coverageHeaders=['Вариантов','Свободно учтено, шт.','С известным остатком','Выдано, шт.','Розница, шт.','Опт, шт.','Канал неизвестен, шт.','Из них замены, шт.','Нехватка резерва, шт.','С риском','Без свободных','На сверку']
+const coverageWidths=[13,18,19,15,13,13,18,18,17,13,15,13]
+export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
+ const d=coverageReportData(args),sub=d.subtitle+' · '+d.selection
+ const {rows,models,totals}=d
+ const overview:Sheet={name:'Обзор',widths:[22,18,18,22,18,18,22,18],freeze:3,tabColor:'1C775E',overview:true,rows:[],merges:[]}
+ const add=(cells:Cell[])=>{overview.rows.push(cells);return overview.rows.length}
+ const full=(value:string,style:number)=>{const i=add([T(value,style)]);overview.merges!.push('A'+i+':H'+i)}
+ full('ЗАПАСЫ И ДЕФИЦИТ',1);full(sub,2);add([])
+ add([T('Моделей',8),T(''),T('Вариантов',8),T(''),T('С риском',8),T(''),T('Без свободных',8)])
+ overview.merges!.push('A4:B4','C4:D4','E4:F4','G4:H4')
+ add([N(models.length,24),T(''),N(rows.length,24),T(''),N(totals.risk,24),T(''),N(totals.zero,24)])
+ overview.merges!.push('A5:B6','C5:D6','E5:F6','G5:H6');add([])
+ add([T('Свободно учтено',8),T(''),T('Выдано за период',8),T(''),T('Нужно сверить',8),T(''),T('Всего вариантов на точке',8)])
+ overview.merges!.push('A7:B7','C7:D7','E7:F7','G7:H7')
+ add([totals.free===null?T('—',9):N(totals.free,9),T(''),N(totals.issued,9),T(''),N(totals.checks,24),T(''),N(d.allCount,24)])
+ overview.merges!.push('A8:B9','C8:D9','E8:F9','G8:H9');add([])
+ full('СОСТОЯНИЕ ЗАПАСОВ',7)
+ for(const [label,n] of [
+ ['Нет свободных, были выдачи',rows.filter(r=>r.risk==='empty').length],
+ ['Риск дефицита',rows.filter(r=>r.risk==='low').length],
+ ['Есть запас',rows.filter(r=>r.risk==='ok').length],
+ ['Нет выдач в журнале',rows.filter(r=>r.risk==='no-evidence').length],
+ ['Мало данных для прогноза',rows.filter(r=>r.risk==='insufficient').length],
+ ['Нет свободных, спрос неизвестен',rows.filter(r=>r.risk==='no-stock').length],
+ ['Нет записи остатка',rows.filter(r=>r.risk==='not-stocked').length],
+ ['Нужно сверить',totals.checks],
+ ['Нехватка для резерва, шт.',totals.shortage],
+ ['Выдано: розница',totals.retail],['Выдано: опт',totals.wholesale],['Выдано: канал неизвестен',totals.unknownChannel],['Из выданного — замены',totals.replacements],
+ ['Архивные варианты',rows.filter(r=>r.risk==='archived').length],
+ ] as [string,number][]) {
+   const i=add([T(label,13),T(''),T(''),T(''),N(n,4)])
+   overview.merges!.push('A'+i+':D'+i,'E'+i+':H'+i)
+ }
+ full('КАК ЧИТАТЬ ОТЧЁТ',7)
+ full('Сформировано: '+d.when+' · Выборка: '+d.selection,2)
+ for(const note of d.notes){const i=add([T(note,11)]);add([]);overview.merges!.push('A'+i+':H'+(i+1))}
+ full('Листы: Модели → Исполнения → Цвета → Все варианты. Отдельный лист — позиции с риском.',2)
+ const modelRecords:Cell[][]=[],groupRecords:Cell[][]=[],colorRecords:Cell[][]=[],variantRecords:Cell[][]=[],riskRecords:Cell[][]=[]
+ for(const model of models){
+   modelRecords.push([T(model.name,13),...coverageSummaryCells(model.rows)])
+   for(const g of variantGroups(model.rows)){
+     groupRecords.push([T(model.name),T(g.title),...coverageSummaryCells(g.rows)])
+     for(const c of groupColors(g.rows)){
+       colorRecords.push([T(model.name),T(g.title),T(c.name),...coverageSummaryCells(c.rows)])
+       for(const r of c.rows){
+         const record=[T(model.name),T(categoryLabel(r.category)),T(r.gender||'Не указан'),T(r.material||'Не указан'),T(r.length||'Не указана'),T(colorTitle(r)),T(sizeTitle(r)),coverageNumber(r.physical),coverageNumber(r.reserved),coverageNumber(r.free),N(r.issued),coverageNumber(r.retailIssued??null),coverageNumber(r.wholesaleIssued??null),coverageNumber(r.unknownChannelIssued??null),coverageNumber(r.replacementIssued??null),coverageNumber(r.regularRetailIssued??null),T(r.lastIssueDate??'—'),coverageNumber(r.rate,true),coverageNumber(r.daysLeft,true),coverageStateCell(r),T(r.active?'Активный':'Архивный')]
+         variantRecords.push(record)
+         if(r.risk==='empty'||r.risk==='low'||r.risk==='check'||(r.free!==null&&r.free<0))riskRecords.push(record)
+       }
+     }
+   }
+ }
+ const detailHeaders=['Модель','Категория','Пол','Материал','Длина','Цвет','Размер','Остаток','Резерв','Свободно','Выдано','Розница','Опт','Канал неизвестен','Из них замены','Обычная розница','Последняя выдача','Розница/день','Дней запаса','Состояние','Каталог']
+ const detailWidths=[35,17,12,24,20,23,15,13,13,14,13,13,13,18,18,18,18,14,16,34,15]
+ return packageSheets([overview,
+ reportSheet('Модели','ЗАПАСЫ ПО МОДЕЛЯМ',sub,['Модель',...coverageHeaders],modelRecords,[38,...coverageWidths]),
+ reportSheet('Исполнения','МОДЕЛЬ · МАТЕРИАЛ · ДЛИНА',sub,['Модель','Исполнение',...coverageHeaders],groupRecords,[35,52,...coverageWidths]),
+ reportSheet('Цвета','ЦВЕТА ВНУТРИ ИСПОЛНЕНИЙ',sub,['Модель','Исполнение','Цвет',...coverageHeaders],colorRecords,[35,48,24,...coverageWidths]),
+ reportSheet('Требуют внимания','РИСК ДЕФИЦИТА И СВЕРКА',sub,detailHeaders,riskRecords,detailWidths),
+ reportSheet('Все варианты','ВСЕ ВАРИАНТЫ ВЫБОРКИ',sub,detailHeaders,variantRecords,detailWidths)
+ ],true)
+}
+
+export function buildModelTrendsXlsx(args:{data:TrendResponse;choice:TrendChoice}):Uint8Array{
+ const {data,choice}=args,a=modelTrends(data,choice)
+ const subtitle=data.previous.start+' — '+data.previous.end+' / '+data.current.start+' — '+data.current.end+' · '+trendChannelLabel(data.channel)+' · '+trendScopeLabel(data.scope)+' · '+labelSourceFilter(choice.source)+' · '+labelCategory(choice.category)
+ const records=a.models.map(m=>[T(m.name),N(m.previous.net),N(m.current.net),N(m.delta),m.percent===null?T('—'):N(Math.round(m.percent*100)/100),T(m.status),N(m.previous.sold),N(m.current.sold),N(m.previous.returned),N(m.current.returned),N(m.previous.priced),N(m.current.priced),m.previous.priced?MONEY(m.previous.revenue):T('—'),m.current.priced?MONEY(m.current.revenue):T('—')])
+ return packageSheets([
+ reportSheet('Сводка','ДИНАМИКА МОДЕЛЕЙ',subtitle,['Показатель','Предыдущий период','Текущий период'],[
+ [T('Товары без возвратов'),N(a.previous.net),N(a.current.net)],[T('Товаров всего'),N(a.previous.sold),N(a.current.sold)],[T('Возвраты'),N(a.previous.returned),N(a.current.returned)],[T('С известной ценой'),N(a.previous.priced),N(a.current.priced)],[T('Известная стоимость'),a.previous.priced?MONEY(a.previous.revenue):T('—'),a.current.priced?MONEY(a.current.revenue):T('—')],[T('Изменение, шт.'),T('—'),N(a.delta)],[T('Изменение, %'),T('—'),a.percent===null?T('—'):N(Math.round(a.percent*100)/100)],[T('Моделей с ростом / снижением'),N(a.up),N(a.down)]
+ ],[43,26,26]),
+ reportSheet('Модели','СРАВНЕНИЕ МОДЕЛЕЙ',subtitle,['Модель','Было, шт.','Стало, шт.','Изменение, шт.','Изменение, %','Состояние','Было всего','Стало всего','Было возвратов','Стало возвратов','Было с ценой','Стало с ценой','Было стоимость, ₸','Стало стоимость, ₸'],records,[36,17,17,19,19,37,16,16,19,19,18,18,26,26]),
+ reportSheet('Методика','КАК ЧИТАТЬ ДАННЫЕ',subtitle,['Описание'],[[T(trendNote)]],[115])
+ ])
 }

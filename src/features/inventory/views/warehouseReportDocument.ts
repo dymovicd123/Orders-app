@@ -1,3 +1,8 @@
+import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
+import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
+import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
+import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {
   AlignmentType,Document,Footer,HeadingLevel,Packer,Paragraph,Table,TableCell,TableRow,
   TextRun,WidthType,ShadingType,
@@ -212,24 +217,26 @@ function capitalVariantTable(rows:WarehouseCapitalRow[]):Table{
   const items=rows.map((r,i)=>{
     const fill=i%2?palette.white:palette.pale
     return new TableRow({cantSplit:true,children:[
-      twoLineCell(labelCharacteristic(r.color)+' · '+labelCharacteristic(r.size),'',fill,25),
+      twoLineCell(labelCharacteristic(r.color)+' · '+labelCharacteristic(r.size),r.history?capitalRiskLabels[r.history.state]+' · свободный капитал '+(r.costPrice===null?'не оценён':moneyRu(r.free*r.costPrice))+' · средний остаток (обе точки) '+(r.history.averageQuantity==null?'—':fmt(r.history.averageQuantity,1))+' · дней в наличии '+(r.history.availableDays??'—'):'',fill,25),
       cell(labelSource(r.source),fill,false,palette.ink,12),
       twoLineCell(integerRu(r.quantity)+' шт.',
         'Свободно '+integerRu(r.free)+' · резерв '+integerRu(r.reserved),fill,21),
       twoLineCell(r.costPrice===null?'Неизвестна':moneyRu(r.costPrice)+'/шт.',
         r.costPrice===null?'Цена не заполнена':'Всего '+moneyRu(r.costValue||0),fill,21),
       twoLineCell(r.salePrice===null?'Неизвестна':moneyRu(r.salePrice)+'/шт.',
-        r.salePrice===null?'Цена не заполнена':'Всего '+moneyRu(r.retailValue||0),fill,21),
+        (r.salePrice===null?'Цена не заполнена':'Всего '+moneyRu(r.retailValue||0))+(r.wholesalePrice!=null?' · опт '+moneyRu(r.wholesalePrice)+'/шт.':' · опт не указан'),fill,21),
     ]})
   })
   return new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:[header,...items]})
 }
+const demandChannelLabel=(channel?:string)=>channel==='retail'?'Розница':channel==='wholesale'?'Опт':'Все продажи'
 export async function buildDemandStatisticsDocx(args:{
   demand:WarehouseDemandResponse;choice:WarehouseReportChoice;generatedAt?:string
 }):Promise<Blob>{
   const {demand,choice}=args
   if(!demand.ok||demand.truncated||!Array.isArray(demand.rows))
     throw Error('Неполные данные нельзя включать в отчёт')
+  if((demand.channel||'all')!==(choice.channel||'all'))throw Error('Канал отчёта не совпадает с загруженными данными')
   const rows=demand.rows.filter(r=>(choice.source==='all'||r.source===choice.source)&&
     (choice.category==='all'||r.category===choice.category))
   const all=totalDemand(rows)
@@ -239,6 +246,7 @@ export async function buildDemandStatisticsDocx(args:{
       'Модели, цвета и размеры, которые выбирают покупатели.',when,[
         ['Период',choice.start+' — '+choice.end],
         ['Учитываем',labelScope(choice.scope)],
+        ['Канал продаж',demandChannelLabel(choice.channel)],
         ['Источник',labelSource(choice.source)],
         ['Категория',labelCategory(choice.category)],
       ]),
@@ -327,6 +335,7 @@ export async function buildWarehouseCapitalDocx(args:{
   const rows=capital.rows.filter(r=>(choice.source==='all'||r.source===choice.source)&&
     (choice.category==='all'||r.category===choice.category))
   const totals=capitalTotal(rows)
+  const analysis=capitalAnalysis(rows)
   const models=capitalRank(rows)
   const when=args.generatedAt||new Date().toISOString()
   const lines:Line[]=[
@@ -365,6 +374,13 @@ export async function buildWarehouseCapitalDocx(args:{
       const n=rows.filter(r=>r.source===source).reduce((x,r)=>x+r.quantity,0)
       return [name,integerRu(n)+' шт.',percentRu(n,totals.quantity)]
     }),[48,26,26]))
+  }
+  if(capital.historyPeriod){
+    lines.push(...sectionBanner('Замороженные средства и капитал',capital.historyPeriod.days+' дней · склад и бутик'),paragraph('Потенциальная оптовая выручка: '+(analysis.wholesaleQty?moneyRu(analysis.wholesaleValue):'не оценена')+' — альтернативный сценарий, не прибавляется к розничной.'),table(['Состояние','Свободно, шт.','С ценой, шт.','Стоимость, ₸'],capitalRiskOrder.map(state=>{const g=analysis.groups[state];return [capitalRiskLabels[state],integerRu(g.quantity),integerRu(g.priced),g.priced?moneyRu(g.cost):'Не оценена']}),[43,17,17,23]),paragraph(capitalHistoryNote,{size:16,color:palette.muted,after:100}))
+    lines.push(heading('Модели с капиталом в залежавшихся вариантах'))
+    const idleModels=models.map(m=>({name:m.name,analysis:capitalAnalysis(m.items)})).filter(m=>m.analysis.idle.quantity>0).sort((a,b)=>b.analysis.idle.cost-a.analysis.idle.cost)
+    if(idleModels.length)lines.push(table(['Модель','Свободно, шт.','Стоимость'],idleModels.map(m=>[m.name,integerRu(m.analysis.idle.quantity),m.analysis.idle.priced?moneyRu(m.analysis.idle.cost):'Не оценена']),[52,20,28]))
+    else lines.push(paragraph('Подтверждённых залежавшихся вариантов нет.'))
   }
   lines.push(heading('Стоимость по моделям'))
   if(models.length){
@@ -409,4 +425,83 @@ export async function buildWarehouseCapitalDocx(args:{
   }
   if(!models.length)lines.push(paragraph('Положительных остатков по выбранной категории нет.'))
   return Packer.toBlob(document(lines,'Стоимость запасов'))
+}
+
+const stockQty=(n:number|null)=>n===null?'—':fmt(n)+' шт.'
+const stockDays=(n:number|null)=>n===null?'—':fmt(n,1)+' дн.'
+const stockTotalsText=(rows:Row[])=>{
+ const t=totalsFor(rows)
+ return (t.partial?'Свободно учтено: ':'Свободно: ')+stockQty(t.free)+' · Выдано: '+stockQty(t.issued)+' · Розница: '+t.retail+' · Опт: '+t.wholesale+' · Из них замены: '+t.replacements+' · Канал неизвестен: '+t.unknownChannel+' · Нехватка резерва: '+t.shortage+' шт.'+' · С риском: '+t.risk+' · Без свободных: '+t.zero+(t.checks?' · На сверку: '+t.checks:'')
+}
+function coverageTile(r:Row):TableCell{
+ const state=tone(r)
+ const fill=['empty','negative'].includes(state)?'FFF0EC':state==='low'?'FFF5E2':state==='check'?'F5EFFB':state==='ok'?palette.paleGreen:palette.pale
+ const color=['empty','negative'].includes(state)?'A83A2C':state==='low'?'865B17':state==='check'?'705092':palette.ink
+ return inkCell([
+  paragraph('Размер: '+sizeTitle(r),{bold:true,size:19,after:50}),
+  paragraph('Свободно: '+stockQty(r.free),{bold:true,size:22,color,after:55}),
+  paragraph('Выдано: '+stockQty(r.issued)+' · Дни: '+stockDays(r.daysLeft),{size:16,after:45}),
+  paragraph('Остаток: '+fmt(r.physical)+' · Резерв: '+fmt(r.reserved),{size:16,after:40}),
+  paragraph('Розница: '+fmt(r.retailIssued??null)+' · Опт: '+fmt(r.wholesaleIssued??null)+' · Замены: '+fmt(r.replacementIssued??null),{size:16,after:40}),
+  paragraph('Скорость: '+fmt(r.rate,2)+' шт./день (обычная розница)',{size:16,after:40}),
+  paragraph(variantState(r)+(r.active?'':' · Архивный'),{size:15,color,after:0}),
+ ],fill,{width:25})
+}
+function coverageTileTable(rows:Row[]){
+ const lines:TableRow[]=[]
+ for(let i=0;i<rows.length;i+=4){
+   const children=rows.slice(i,i+4).map(coverageTile)
+   while(children.length<4)children.push(inkCell([paragraph('',{after:0})],palette.white,{width:25}))
+   lines.push(new TableRow({cantSplit:true,children}))
+ }
+ return new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:lines})
+}
+export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Blob>{
+ const d=coverageReportData(args),{rows,models,totals}=d
+ const lines:Line[]=[
+  ...banner('Склад · Статистика','Запасы и дефицит','Текущие остатки и ориентировочный прогноз по зарегистрированным выдачам.',d.when,[
+    ['Точка',args.coverage.source==='warehouse'?'Склад':'Бутик'],
+    ['Период выдач',args.coverage.days+' дней · '+args.coverage.start+' — '+args.coverage.end],
+    ['Выборка',d.selection],['Охват',rows.length+' из '+d.allCount+' вариантов'],
+  ]),
+  ...sectionBanner('Главное о запасах','Показатели относятся к выбранным моделям и вариантам.'),
+  metricGrid([
+    {label:'Модели и варианты',value:models.length+' / '+rows.length,details:'В выбранной группе',fill:palette.paleBlue},
+    {label:'Варианты с риском',value:String(totals.risk),details:'Без свободных: '+totals.zero,fill:'FFF0EC'},
+    {label:'Свободно учтено',value:stockQty(totals.free),details:'Нехватка резерва: '+totals.shortage+' шт.',fill:palette.paleGreen},
+    {label:'Выдано за период',value:stockQty(totals.issued),details:'Розница '+totals.retail+' · Опт '+totals.wholesale+' · Замены '+totals.replacements+' · Неизвестно '+totals.unknownChannel,fill:palette.paleBlue},
+  ]),
+  heading('Как читать прогноз'),
+  ...d.notes.map(note=>paragraph(note,{color:palette.muted,size:17,after:90})),
+  ...sectionBanner('Все модели','Сначала модели с риском дефицита. Нехватка резерва не уменьшает свободный запас других размеров.'),
+ ]
+ if(models.length){
+  lines.push(table(['Модель','Свободно учтено','Выдано','Нехватка резерва','С риском','Без свободных'],
+   models.map(m=>{const t=totalsFor(m.rows);return [m.name,stockQty(t.free),stockQty(t.issued),t.shortage,t.risk,t.zero]}),[35,15,13,13,12,12]))
+ }
+ lines.push(...sectionBanner('Подробности по моделям','Все исполнения, цвета и размеры выборки. Каждый размер содержит остаток, резерв, выдачи, скорость и дни запаса.'))
+ for(const m of models){
+   lines.push(modelHeading(m.name),paragraph(stockTotalsText(m.rows),{size:18,color:palette.muted,after:100}))
+   for(const g of variantGroups(m.rows)){
+     lines.push(executionHeading(g.title),paragraph(stockTotalsText(g.rows),{size:16,color:palette.muted,after:75}))
+     for(const c of groupColors(g.rows)){
+       lines.push(new Paragraph({keepNext:true,children:[run(c.name,{bold:true,size:19})],spacing:{before:95,after:45}}))
+       lines.push(paragraph(stockTotalsText(c.rows),{size:15,color:palette.muted,after:55}))
+       lines.push(coverageTileTable(c.rows))
+     }
+   }
+ }
+ if(!models.length)lines.push(paragraph('Нет вариантов по выбранным фильтрам.'))
+ return Packer.toBlob(document(lines,'Запасы и дефицит'))
+}
+
+export async function buildModelTrendsDocx(args:{data:TrendResponse;choice:TrendChoice}):Promise<Blob>{
+ const {data,choice}=args,a=modelTrends(data,choice)
+ const lines:Line[]=[...banner('Склад · Статистика','Динамика моделей','Два равных завершённых периода',new Date().toISOString(),[['Предыдущий',data.previous.start+' — '+data.previous.end],['Текущий',data.current.start+' — '+data.current.end],['Канал',trendChannelLabel(data.channel)],['Показатель',trendScopeLabel(data.scope)],['Источник',labelSourceFilter(choice.source)],['Категория',labelCategory(choice.category)]]),
+ ...sectionBanner('Общие показатели','Количество без возвратов и стоимость по известным ценам.'),
+ table(['Показатель','Предыдущий','Текущий'],[['Товары без возвратов',integerRu(a.previous.net),integerRu(a.current.net)],['Всего товаров',integerRu(a.previous.sold),integerRu(a.current.sold)],['Возвраты',integerRu(a.previous.returned),integerRu(a.current.returned)],['С известной ценой',integerRu(a.previous.priced),integerRu(a.current.priced)],['Известная стоимость',a.previous.priced?moneyRu(a.previous.revenue):'—',a.current.priced?moneyRu(a.current.revenue):'—'],['Изменение, шт.','—',integerRu(a.delta)],['Изменение, %','—',a.percent===null?'—':fmt(a.percent,1)+'%']],[45,27,28]),
+ heading('Все модели'),
+ table(['Модель','Было, шт.','Стало, шт.','Изменение, шт.','Изменение, %','Стоимость была / стала'],a.models.map(m=>[m.name,integerRu(m.previous.net),integerRu(m.current.net),integerRu(m.delta),m.percent===null?'—':fmt(m.percent,1)+'%',(m.previous.priced?moneyRu(m.previous.revenue):'—')+' / '+(m.current.priced?moneyRu(m.current.revenue):'—')]),[30,12,12,13,13,20]),
+ paragraph(trendNote,{size:16,color:palette.muted,after:90})]
+ return Packer.toBlob(document(lines,'Динамика моделей'))
 }
