@@ -95,7 +95,7 @@ export function coverageReportData(args:CoverageReportArgs){
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
  'Дни запаса = свободный остаток / темп розничных выдач за дни физического наличия (30 или 90 дней). При недостатке истории прогноз недоступен.',
  'Неполная история. '+(gaps?'Без журнала: '+gaps.unjournaledLines+'; частично отражены: '+(gaps.partiallyJournaledLines??0)+'; без канала: '+(gaps.unknownChannelDispatches??0)+'; выдачи без идентификатора: '+gaps.unidentifiedDispatches+'; остатки без идентификатора: '+gaps.unidentifiedStock+'.':''),
- ...(coverage.historyIncomplete?['История остатков неполная. Прогноз недоступен.']:[]),
+ ...(coverage.historyIncomplete?['Для вариантов с неполной историей прогноз недоступен.']:[]),
  ...(!coverage.reserveModel?['Учёт резервов не подтверждён; прогноз не рассчитывается.']:[]),
  ]
  return {rows,models,totals,subtitle,selection,notes,when:args.generatedAt||new Date().toISOString(),allCount:coverage.rows.length}
