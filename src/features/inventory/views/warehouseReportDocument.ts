@@ -257,7 +257,7 @@ export async function buildDemandStatisticsDocx(args:{
         ['Категория',labelCategory(choice.category)],
       ]),
     ...sectionBanner('Главное за выбранный период',
-      choice.scope==='shipped'?'Только отправленные товары':'Все оформленные заказы'),
+      choice.scope==='shipped'?'Полностью отправленные заказы':'Все оформленные заказы'),
     metricGrid([
       {label:choice.scope==='shipped'?'Отправлено товаров':'Заказано товаров',
         value:integerRu(all.sold)+' шт.',details:'',fill:palette.paleBlue},

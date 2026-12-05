@@ -1,7 +1,7 @@
 import type {WarehouseCapitalRow,CapitalRiskState,CapitalTurnoverRow} from './warehouse-capital-types.ts'
 export const capitalRiskLabels:Record<CapitalRiskState,string>={idle:'Залежавшиеся варианты',slow:'Медленный отток',excess:'Потенциальный избыток',new:'Новое наличие',replenished:'Пополнялись без подтверждённых продаж',other:'Прочие запасы',unknown:'История не подтверждена'}
 export const capitalRiskOrder:CapitalRiskState[]=['idle','slow','excess','replenished','new','other','unknown']
-export const capitalHistoryNote='Залежавшиеся товары — подтверждённое наличие весь период без продаж. Пополнявшиеся без продаж выделены отдельно, но тоже относятся к остаткам без продаж. Медленные и избыточные запасы определяются по движению товаров. Суммы оценены по себестоимости; неполная история выделяется отдельно.'
+export const capitalHistoryNote='Залежавшиеся товары — подтверждённое наличие весь период без продаж. Пополнявшиеся без продаж выделены отдельно: факт длительного наличия модели не доказывает возраст каждой текущей единицы. Медленные и избыточные запасы определяются по движению товаров. Суммы оценены по себестоимости; неполная история выделяется отдельно.'
 export function capitalAnalysis(rows:WarehouseCapitalRow[]){
  let wholesaleQty=0,wholesaleValue=0,knownCapital=0,freeCost=0,reservedCost=0
  const groups=Object.fromEntries(capitalRiskOrder.map(state=>[state,{quantity:0,priced:0,cost:0,models:new Set<string>()}])) as Record<CapitalRiskState,{quantity:number;priced:number;cost:number;models:Set<string>}>
@@ -18,7 +18,7 @@ export function capitalAnalysis(rows:WarehouseCapitalRow[]){
 
 export function modelsWithoutSales(rows:WarehouseCapitalRow[]){
  const map=new Map<string,{key:string;name:string;ordered:number|null;quantity:number;priced:number;cost:number;agedQuantity:number;agedCost:number}>()
- for(const r of rows){if(r.free<=0||r.productId===null)continue;const key='product:'+r.productId,g=map.get(key)||{key,name:r.product,ordered:r.modelOrdered??null,quantity:0,priced:0,cost:0,agedQuantity:0,agedCost:0};g.quantity+=r.free;if(r.costPrice!==null){g.priced+=r.free;g.cost+=r.free*r.costPrice}if((r.history?.state==='idle'||r.history?.state==='replenished')&&r.history.minimum!=null&&r.history.minimum>0){g.agedQuantity+=r.free;if(r.costPrice!==null)g.agedCost+=r.free*r.costPrice}map.set(key,g)}
+ for(const r of rows){if(r.free<=0||r.productId===null)continue;const key='product:'+r.productId,g=map.get(key)||{key,name:r.product,ordered:r.modelOrdered??null,quantity:0,priced:0,cost:0,agedQuantity:0,agedCost:0};g.quantity+=r.free;if(r.costPrice!==null){g.priced+=r.free;g.cost+=r.free*r.costPrice}if(r.history?.state==='idle'&&r.history.minimum!=null&&r.history.minimum>0&&r.history.additions===0){g.agedQuantity+=r.free;if(r.costPrice!==null)g.agedCost+=r.free*r.costPrice}map.set(key,g)}
  return [...map.values()].filter(r=>r.ordered===0).sort((a,b)=>b.agedCost-a.agedCost||b.cost-a.cost||a.name.localeCompare(b.name,'ru'))
 }
 

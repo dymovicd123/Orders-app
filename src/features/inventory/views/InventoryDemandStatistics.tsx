@@ -250,7 +250,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
       </button>
       <button type="button" aria-pressed={isSent} className={isSent?'is-active':''} onClick={()=>{setScope('shipped');clearDetail()}}>
         <span className="demand-scope-title">Только отправленные товары</span>
-        <span className="demand-scope-note">Фактические выдачи клиентам — без ожидающих отправки</span>
+        <span className="demand-scope-note">Состав полностью отправленных заказов по дате полной отправки</span>
       </button>
     </div>
     <div className="coverage-toolbar demand-channel-toolbar"><span className="coverage-period-label">Канал продаж</span><div className="coverage-switch" role="group" aria-label="Канал продаж">{(['all','retail','wholesale'] as SalesChannel[]).map(c=><button type="button" key={c} className={channel===c?'is-active':''} aria-pressed={channel===c} onClick={()=>{if(channel!==c){setChannel(c);setResponse(null);setLoading(true);clearDetail();setShowAll(null)}}}>{channelLabels[c]}</button>)}</div></div>
@@ -275,10 +275,10 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
     {response&&!response.truncated&&!loading&&<>
       <div className="demand-explain"><span className="demand-explain-dot" aria-hidden="true"/>
         {isSent?'Считаем только товары из заказов, отмеченных «Отправлен», по дате отправки.':'Считаем товары из всех оформленных заказов по дате создания, включая ожидающие отправки.'}
-        {source==='all'&&category==='all'&&response.periodOrderCount!==undefined&&<span className="demand-explain-counter">{channelLabels[channel]}: за период оформлено {count(response.periodOrderCount)} заказов · отправлено {count(response.periodShippedOrderCount||0)}</span>}
+        {source==='all'&&category==='all'&&response.periodOrderCount!==undefined&&<span className="demand-explain-counter">{channelLabels[channel]}: за период оформлено {count(response.periodOrderCount)} заказов · полностью отправлено за период {count(response.periodShippedOrderCount||0)}</span>}
       </div>
       <div className="demand-kpis">
-        <div><small>{isSent?'Отправлено товаров':'Заказано товаров'}</small><strong>{count(totals.sold)} шт.</strong></div>
+        <div><small>{isSent?'Товаров в полностью отправленных заказах':'Товаров в заказах'}</small><strong>{count(totals.sold)} шт.</strong></div>
         <div><small>Без возвратов</small><strong>{count(totals.net)} шт.</strong></div>
         <div><small>Стоимость по ценам позиций</small><strong>{totals.priced?money(totals.amount):'Нет данных'}</strong></div>
         <div><small>Средняя цена товара</small><strong>{totals.priced?money(totals.amount/totals.priced):'Нет данных'}</strong></div>
