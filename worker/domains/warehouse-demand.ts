@@ -1,4 +1,4 @@
-import { readStockCoverage } from './warehouse-stock-coverage.ts'
+import { readStockCoverage,coverageWindow } from './warehouse-stock-coverage.ts'
 // Stage05 v2: read-only demand by shipped order cohort; never reads inventory_stock.
 // The current order-item snapshot may include later exchanges, so this is not an immutable
 // sale-event ledger. We explicitly disclose that limitation in the response and UI.
@@ -81,6 +81,13 @@ ORDER BY shipped_at DESC, item_id DESC
 LIMIT 51 OFFSET ?
 `;
 
+export const warehouseModelTrendSql = demandBaseSql + String.raw`
+SELECT product,source,category,SUM(sold) AS sold,SUM(returned) AS returned,SUM(sold-returned) AS net,
+ SUM(CASE WHEN recorded_price IS NOT NULL THEN sold-returned ELSE 0 END) AS priced_quantity,
+ SUM(CASE WHEN recorded_price IS NOT NULL THEN (sold-returned)*recorded_price ELSE 0 END) AS known_revenue
+FROM sale_lines GROUP BY product,source,category ORDER BY product,source,category LIMIT 6001
+`;
+
 type DemandRow = Record<string, string | number | null>;
 const num = (n: unknown) => Math.max(0, Number(n) || 0);
 const txt = (n: unknown) => String(n ?? '').trim();
@@ -90,6 +97,19 @@ const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day)
 
 export async function listWarehouseDemand(db: D1Database, url: URL) {
   if (url.searchParams.get('mode') === 'coverage') return readStockCoverage(db, url);
+  if(url.searchParams.get('mode')==='trends'){
+    const days=Number(url.searchParams.get('days')||30);
+    const channel=url.searchParams.get('channel')||'all';
+    const scope=url.searchParams.get('scope')||'shipped';
+    if(![30,60,90].includes(days)||!['all','retail','wholesale'].includes(channel)||!['orders','shipped'].includes(scope))return {ok:false,message:'Проверьте период и канал продаж.'};
+    const now=new Date(),current=coverageWindow(now,days),wide=coverageWindow(now,days*2);
+    const previous={start:wide.start,end:new Date(Date.parse(current.start+'T00:00:00Z')-86400000).toISOString().slice(0,10)};
+    const query=(p:{start:string;end:string})=>db.prepare(warehouseModelTrendSql).bind(p.end,scope,p.start,p.end,scope,p.start,p.end,channel,channel).all<DemandRow>();
+    const [a,b]=await Promise.all([query(current),query(previous)]);
+    if((a.results||[]).length>6000||(b.results||[]).length>6000)return {ok:false,message:'Слишком много моделей для полного сравнения.'};
+    const convert=(rows:DemandRow[])=>rows.map(r=>({product:txt(r.product),source:txt(r.source),category:txt(r.category),sold:num(r.sold),returned:num(r.returned),net:num(r.net),pricedQuantity:num(r.priced_quantity),knownRevenue:num(r.known_revenue)}));
+    return {ok:true,days,current,previous,scope,channel,currentRows:convert(a.results||[]),previousRows:convert(b.results||[])};
+  }
   const start = txt(url.searchParams.get('start'));
   const end = txt(url.searchParams.get('end'));
   if (!validDay(start) || !validDay(end) || start > end)

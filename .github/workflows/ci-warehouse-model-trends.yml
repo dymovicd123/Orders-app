@@ -1,0 +1,26 @@
+name: Branch2 model trends acceptance
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'shared/warehouse-model-trends.ts'
+      - 'worker/domains/warehouse-demand.ts'
+      - 'src/features/inventory/views/**'
+      - 'scripts/test-warehouse-model-trends-20261205.mjs'
+      - '.github/workflows/ci-warehouse-model-trends.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-stage05-warehouse-demand.mjs
+      - run: node scripts/test-warehouse-model-trends-20261205.mjs
+      - run: npm run build
