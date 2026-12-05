@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: d65b067f9258018342022ea3f4d77c78e879dc7d
+          ref: 3ba5bac6ff2ef6f62ad9d0a879e8cd0e36183101
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -63,17 +63,51 @@ jobs:
           const tv=await get('/workers/scripts/orders-app-branch2/versions/'+activeTest[0].version_id)
           assert(tv.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)==='0904a573-21ff-44d8-93b0-c9200f771702'))
           console.log('ACTIVE_BOTH',JSON.stringify({main:active[0].version_id,branch2:activeTest[0].version_id}))
-          await check('unscoped-stock-model',async()=>{
-           const rows=await all("SELECT oi.id itemId,oi.product_id productId,oi.product_name_snapshot snapshot,p.name catalogName,p.is_active active,oi.material_snapshot material,oi.length_snapshot length,oi.gender_snapshot gender,oi.audience_type category FROM order_items oi LEFT JOIN catalog_products p ON p.id=oi.product_id WHERE oi.id IN (3356,5497)")
-           console.log('EXACT_MODEL_IDENTITIES',JSON.stringify(rows))
+          for(const [start,end] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-05']])await check('statistics-'+start,async()=>{
+           const report=await listWarehouseDemand(db,url({start,end,scope:'orders',channel:'all'}))
+           assert(report.ok&&!report.truncated)
+           const q=await one("SELECT COUNT(*) n FROM orders WHERE order_status NOT IN ('deleted','cancelled') AND order_date BETWEEN ? AND ?",start,end)
+           const shipped=await one("SELECT COUNT(*) n FROM orders WHERE order_status NOT IN ('deleted','cancelled') AND shipping_status='sent' AND SUBSTR(shipping_date,1,10) BETWEEN ? AND ?",start,end)
+           eq(report.periodOrderCount,q.n,'Created orders');eq(report.periodShippedOrderCount,shipped.n,'Sent period orders')
+           const parts=await all(`SELECT oi.id,oi.quantity qty,oi.unit_price price,oi.line_total total,
+             (SELECT COALESCE(SUM(ri.quantity),0) FROM return_items ri JOIN returns r ON r.id=ri.return_id
+              WHERE ri.order_item_id=oi.id AND r.order_id=o.id AND COALESCE(r.status,'completed')='completed' AND r.return_date<=?3 AND ri.quantity>0
+              AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')) AS returned,
+             (SELECT COALESCE(SUM(ri.quantity),0) FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE ri.order_item_id=oi.id AND r.order_id=o.id AND COALESCE(r.status,'completed')='completed' AND ri.quantity>0 AND
+              (ri.contract_quantity_applied=1 OR EXISTS(SELECT 1 FROM return_v2_legacy_baseline_items bi WHERE bi.return_item_id=ri.id AND bi.order_item_id=oi.id AND bi.quantity=ri.quantity))
+              AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')) AS applied
+              FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.order_status NOT IN ('deleted','cancelled') AND o.order_date BETWEEN ?1 AND ?2 AND oi.quantity>=0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')`,start,end,end)
+           const gross=sum(parts,x=>x.qty+x.applied),returns=sum(parts,x=>Math.min(x.qty+x.applied,x.returned)),oldNet=sum(parts,x=>Math.max(0,x.qty-x.returned))
+           eq(sum(report.rows,x=>x.sold),gross,'Gross items');eq(sum(report.rows,x=>x.returned),returns,'Returns');eq(sum(report.rows,x=>x.net),gross-returns,'Net items')
+           const channel=await listWarehouseDemand(db,url({start,end,scope:'orders',channel:'retail'}))
+           const wholesale=await listWarehouseDemand(db,url({start,end,scope:'orders',channel:'wholesale'}))
+           eq(sum(channel.rows,x=>x.net)+sum(wholesale.rows,x=>x.net),gross-returns,'Channel split')
+           console.log('STATISTICS_RECONCILED',JSON.stringify({start,end,orders:q.n,sent:shipped.n,gross,returns,net:gross-returns,oldNet,restored:sum(parts,x=>x.applied),netDifference:gross-returns-oldNet,retail:sum(channel.rows,x=>x.net),wholesale:sum(wholesale.rows,x=>x.net),knownValue:sum(report.rows,x=>x.knownRevenue)}))
           })
-          await check('active-native-builds',async()=>{
-           const scripts=await get('/workers/scripts')
-           for(const [name,version,sha] of [['orders-app',active[0].version_id,'f8c2db40cd9f78523c286fd4a5a8caa92d491cc2'],['orders-app-branch2',activeTest[0].version_id,'e6f5bb70990d4bda4d28dfd8290562cef5845b20']]){
-            const tag=scripts.find(x=>x.id===name)?.tag;assert(tag)
-            const builds=await get('/builds/workers/'+tag+'/builds')
-            console.log('NATIVE_BUILD_STATE',JSON.stringify({name,version,latest:builds.slice(0,6).map(b=>({commit:b.build_trigger_metadata?.commit_hash,branch:b.build_trigger_metadata?.branch,status:b.status,outcome:b.build_outcome,created:b.created_on})),expected:sha}))
-           }
+          await check('capital-90',async()=>{
+           const c=await readWarehouseCapital(db,90),t=capitalTurnover(c.turnover,'all'),m=modelsWithoutSales(c.rows)
+           assert.equal(c.historyPeriod.quality.unscoped,0,'Remaining legacy name scope');assert(t.verified>0,'90-day verified subset available')
+           const q=await one("SELECT SUM(CASE WHEN quantity>0 THEN quantity ELSE 0 END) total FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique')")
+           eq(c.totals.quantity,q.total,'physical');eq(c.totals.knownCost,c.totals.knownFreeCost+c.totals.knownReservedCost,'capital')
+           const gaps=await all(`SELECT oi.id itemId,oi.product_id productId,oi.product_name_snapshot product,oi.quantity,oi.stock_writeoff_status status,
+             (SELECT COUNT(*) FROM catalog_products p WHERE TRIM(p.name)=TRIM(oi.product_name_snapshot)) AS nameMatches
+             FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.order_status<>'deleted' AND o.shipping_status IN ('sent','partially_sent') AND (SUBSTR(o.shipping_date,1,10)>=? OR COALESCE(o.shipping_date,'')='') AND COALESCE(oi.is_workshop,0)=0 AND COALESCE(NULLIF(oi.source_type,''),'warehouse') IN ('warehouse','boutique') AND oi.variant_id IS NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete') AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))`,c.historyPeriod.start)
+           console.log('CAPITAL_90_RECONCILED',JSON.stringify({quality:c.historyPeriod.quality,physical:c.totals.quantity,verified:t.verified,unknown:t.unknown,average:t.average,issued:t.issued,ratio:t.ratio,noSaleModels:m.length,noSaleCost:sum(m,x=>x.cost),confirmedAgedCost:sum(m,x=>x.agedCost),gaps}))
+          })
+          await check('lead-and-target-metrics',async()=>{
+           const startDate='2026-12-01',endDate='2026-12-05',r=await listLeadRecords(db,url({startDate,endDate}))
+           const totals=await one("SELECT SUM(accepted_count) accepted,SUM(bad_count) bad,SUM(MAX(0,accepted_count-bad_count)) qualified FROM lead_records WHERE lead_date BETWEEN ? AND ?",startDate,endDate)
+           eq(r.totals.acceptedCount,totals.accepted,'accepted');eq(r.totals.badCount,totals.bad,'bad');eq(r.totals.qualifiedCount,totals.qualified,'qualified')
+           const orders=await one("SELECT COUNT(*) n FROM orders o WHERE o.sales_channel='retail' AND o.order_status NOT IN ('deleted','cancelled') AND EXISTS(SELECT 1 FROM lead_records lr WHERE lr.manager_id=o.manager_id AND lr.lead_date=o.order_date AND lr.lead_date BETWEEN ? AND ?)",startDate,endDate)
+           eq(r.totals.salesCount,orders.n,'Retail manager orders with lead record')
+           const target=await readTargetBusiness(db,monthDates('2026-12'),endDate)
+           eq(target.lead.qualified,totals.qualified,'Target qualified vs leads');eq(target.lead.accepted,totals.accepted,'Target accepted vs leads')
+           eq(target.buyerLeadCoverage.buyers,sum(target.days.filter(d=>d.lead&&d.lead.invalid===0),d=>d.newCustomers),'Aligned buyer days');eq(target.buyerLeadCoverage.qualified,sum(target.days.filter(d=>d.lead&&d.lead.invalid===0),d=>d.lead.qualified),'Aligned lead days');
+           const costs=[target.customerCost,target.qualifiedCost];for(const c of costs)if(c.value!==null)eq(c.value,c.budget/100/c.count,'Target cost ratio')
+           console.log('LEADS_TARGET_RECONCILED',JSON.stringify({leads:r.totals,paidRetail:target.sales,budgetMinor:target.budget,coverage:[target.knownBudgets,target.expectedBudgets],customerCost:target.customerCost,qualifiedCost:target.qualifiedCost,buyerLeadCoverage:target.buyerLeadCoverage,buyerLeadRatio:target.buyerLeadRatio}))
+          })
+          await check('active-release-features',async()=>{
+           for(const [name,v] of [['orders-app',ver],['orders-app-branch2',tv]]){const b=v.resources.bindings;assert(b.some(x=>x.name==='WHOLESALE_ENABLED'&&x.text==='true'));assert(b.some(x=>x.name==='RETURN_V2_ENABLED'&&x.text==='true'));console.log('ACTIVE_FEATURES_VERIFIED',name)}
           })
           console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
           assert.equal(failures,0)
