@@ -49,10 +49,13 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                 <div className="summary-card"><span>Всего клиентов</span><strong>{clientSummary.totalClients}</strong></div>
                 <div className="summary-card"><span>Повторные</span><strong>{clientSummary.repeatClients}</strong></div>
                 <div className="summary-card danger-card"><span>С долгом</span><strong>{clientSummary.debtClients}</strong></div>
-                <div className="summary-card danger-card"><span>Общий долг</span><strong>{formatMoney(clientSummary.totalDebt)}</strong></div>
+                <div className="summary-card danger-card"><span>Долг по карточкам</span><strong>{formatMoney(clientSummary.totalDebt)}</strong></div>
                 <div className="summary-card"><span>Возвращено клиентам</span><strong>{formatMoney(clientSummary.totalReturns)}</strong></div>
               </div>
     
+              {clientsData?.summary?.debtOutsideCardsOrders > 0 && (
+                <p className="mini-panel-note">Долг заказов без активной карточки клиента: <strong>{formatMoney(clientsData.summary.debtOutsideCards)}</strong> ({clientsData.summary.debtOutsideCardsOrders} зак.). Учтён в финансах отдельно.</p>
+              )}
               <div className="clients-toolbar clients-toolbar-clean">
                 <div className="client-mode-tabs" role="tablist" aria-label="Фильтр клиентов">
                   <button type="button" className={`secondary compact ${clientMode === 'all' ? 'is-active' : ''}`} onClick={() => setClientMode('all')}>Все</button>

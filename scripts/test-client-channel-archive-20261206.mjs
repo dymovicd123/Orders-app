@@ -30,3 +30,8 @@ assert.equal(debtReport.overview.currentDebt,100)
 assert.equal(debtReport.overview.currentDebtOrders,1)
 assert.equal(debtReport.reports.currentDebtTop.length,1)
 console.log('FINANCE_DEBT_REPORT_AND_CHANNEL_PASS')
+
+const {clientDebtOutsideCardsSql}=await import('../worker/domains/clients.ts')
+db.exec("INSERT INTO customers VALUES(2,'inactive','inactive','',0);INSERT INTO orders VALUES(5,NULL,'2026-12-01',320,0,320,0,'active','',NULL,'','retail'),(6,2,'2026-12-01',50,0,50,0,'active','',NULL,'','wholesale'),(7,NULL,'2026-12-01',900,0,900,0,'deleted','',NULL,'','retail')")
+assert.deepEqual({...db.prepare(clientDebtOutsideCardsSql(false)).get()},{n:2,amount:370})
+assert.deepEqual({...db.prepare(clientDebtOutsideCardsSql(true)).get()},{n:1,amount:320})

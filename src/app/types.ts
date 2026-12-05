@@ -1043,6 +1043,8 @@ export type ClientsResponse = {
     repeatClients: number
     debtClients: number
     totalDebt: number
+    debtOutsideCards?: number
+    debtOutsideCardsOrders?: number
     totalSales: number
     totalReceived: number
     totalReturns: number
