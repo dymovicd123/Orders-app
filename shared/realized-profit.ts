@@ -40,5 +40,13 @@ export function profitGroups(rows:ProfitVariant[],key:(r:ProfitVariant)=>string,
  }
  return [...groups.values()].map(g=>({...g,cost:g.unknown?null:g.knownCost,profit:g.unknown?null:g.knownProfit,margin:g.unknown||g.revenue<=0?null:g.knownProfit/g.revenue*100})).sort((a,b)=>b.revenue-a.revenue||a.name.localeCompare(b.name,'ru'))
 }
+export function profitGroupEvidence(g:ProfitGroup|undefined,totalRevenue?:number){
+ const revenue=totalRevenue??g?.revenue??0,knownRows=g?.rows.filter(r=>r.cost!==null)??[]
+ const hasKnown=knownRows.length>0||(!g&&revenue===0)
+ const covered=knownRows.reduce((n,r)=>n+r.revenue,0)
+ const cost=hasKnown?(g?.knownCost??0):null,profit=hasKnown?(g?.knownProfit??0):null
+ const partial=!!g?.unknown||covered!==revenue
+ return {revenue,covered,missing:revenue-covered,cost,profit,partial,margin:!partial&&profit!==null&&revenue>0?profit/revenue*100:null}
+}
 export const profitExecutionKey=(r:ProfitVariant)=>JSON.stringify([r.material,r.length,r.gender,r.category])
 export const profitExecutionName=(r:ProfitVariant)=>[r.material,r.length,r.gender,r.category==='adult'?'Взрослые':r.category==='child'?'Детские':r.category].filter(Boolean).join(' · ')||'Исполнение не указано'
