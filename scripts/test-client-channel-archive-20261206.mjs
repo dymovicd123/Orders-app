@@ -14,3 +14,19 @@ const retail=db.prepare(clientStatsCte(false,true)+' SELECT order_count,total_am
 assert.deepEqual({...all},{order_count:4,total_amount:1000,debt_amount:300})
 assert.deepEqual({...retail},{order_count:2,total_amount:400,debt_amount:0})
 console.log('CLIENT_ARCHIVE_CHANNEL_NO_LEAK_OR_DUPLICATE_PASS')
+
+const {listOrdersFinanceSummary}=await import('../worker/domains/activity.ts')
+const {listFinanceReports}=await import('../worker/domains/finance-reports.ts')
+db.exec("CREATE TABLE payments(order_id INTEGER,payment_date TEXT,amount INTEGER);CREATE TABLE returns(order_id INTEGER,return_date TEXT,amount INTEGER,status TEXT);INSERT INTO payments VALUES(1,'2026-12-01',100),(2,'2026-12-01',100);INSERT INTO returns VALUES(2,'2026-12-01',10,'completed')")
+const adapter={prepare(sql){const bind=(...params)=>({bind,first:async()=>db.prepare(sql).get(...params)});return bind()}}
+for(const [channel,sales,debt,received,returned] of [['all',300,100,200,10],['retail',100,0,100,0],['wholesale',200,100,100,10]]){
+ const q=new URL('https://example.invalid/?startDate=2026-12-01&endDate=2026-12-31&salesChannel='+channel)
+ const a=(await listOrdersFinanceSummary(adapter,q)).overview
+ assert.deepEqual([a.totalSales,a.currentDebt,a.grossReceived,a.totalReturned],[sales,debt,received,returned])
+}
+const stub={prepare(sql){const bind=()=>({bind,first:async()=>sql.includes('AS total_debt')?{order_count:1,total_debt:100}:null,all:async()=>({results:sql.includes('ORDER BY o.debt_amount DESC')?[{id:2,debt_amount:100}]:[]})});return bind()}}
+const debtReport=await listFinanceReports(stub,new URL('https://example.invalid/?startDate=2026-12-01&endDate=2026-12-31&reportType=debts&salesChannel=wholesale'))
+assert.equal(debtReport.overview.currentDebt,100)
+assert.equal(debtReport.overview.currentDebtOrders,1)
+assert.equal(debtReport.reports.currentDebtTop.length,1)
+console.log('FINANCE_DEBT_REPORT_AND_CHANNEL_PASS')

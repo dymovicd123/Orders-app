@@ -211,14 +211,14 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        ORDER BY p.payment_date DESC, p.id DESC`
     ).bind(startDate, endDate).all<any>(),
 
-    () => !needsReport() ? emptyRowsResult() : prepare(
+    () => !needsReport('debts') ? emptyRowsResult() : prepare(
       `SELECT COUNT(*) AS order_count, COALESCE(SUM(debt_amount), 0) AS total_debt
        FROM orders
        WHERE debt_amount > 0
          AND order_status <> 'deleted'`
     ).first<any>(),
 
-    () => !needsReport() ? emptyRowsResult() : prepare(
+    () => !needsReport('debts') ? emptyRowsResult() : prepare(
       `SELECT o.id, o.external_id, o.order_date, COALESCE(m.name, '') AS manager,
               COALESCE(c.display_name, c.phone_normalized, '') AS customer,
               o.debt_amount
