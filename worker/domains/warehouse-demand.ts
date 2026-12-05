@@ -1,3 +1,4 @@
+import {readModelTrendHistory} from './warehouse-model-trend-history.ts'
 import { readStockCoverage,coverageWindow } from './warehouse-stock-coverage.ts'
 // Stage05 v2: read-only demand by shipped order cohort; never reads inventory_stock.
 // The current order-item snapshot may include later exchanges, so this is not an immutable
@@ -108,11 +109,9 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     if(![30,60,90].includes(days)||!['all','retail','wholesale'].includes(channel))return {ok:false,message:'Проверьте период и канал продаж.'};
     const now=new Date(),current=coverageWindow(now,days),wide=coverageWindow(now,days*2);
     const previous={start:wide.start,end:new Date(Date.parse(current.start+'T00:00:00Z')-86400000).toISOString().slice(0,10)};
-    const query=(p:{start:string;end:string})=>db.prepare(warehouseModelTrendSql).bind(p.end,scope,p.start,p.end,scope,p.start,p.end,channel,channel).all<DemandRow>();
+    const query=(p:{start:string;end:string})=>readModelTrendHistory(db,p.start,p.end,channel);
     const [a,b]=await Promise.all([query(current),query(previous)]);
-    if((a.results||[]).length>6000||(b.results||[]).length>6000)return {ok:false,message:'Слишком много моделей для полного сравнения.'};
-    const convert=(rows:DemandRow[])=>rows.map(r=>({productKey:txt(r.product_key),product:txt(r.product),source:txt(r.source),category:txt(r.category),sold:num(r.sold),returned:num(r.returned),net:num(r.net),pricedQuantity:num(r.priced_quantity),knownRevenue:num(r.known_revenue)}));
-    return {ok:true,days,current,previous,scope,channel,currentRows:convert(a.results||[]),previousRows:convert(b.results||[])};
+    return {ok:true,days,current,previous,scope,channel,currentRows:a.rows,previousRows:b.rows,currentQuality:a.quality,previousQuality:b.quality};
   }
   const start = txt(url.searchParams.get('start'));
   const end = txt(url.searchParams.get('end'));
