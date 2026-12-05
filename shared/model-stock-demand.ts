@@ -7,9 +7,9 @@ export function buildModelDemand(rows:TrendRow[],quality:TrendQuality,stock:{pro
  const out:Record<string,ModelStockDemand>={}
  for(const k of keys)out[k]={ordered:0,fallback:0,matchedByName:0,unassigned:0,complete:true}
  let unresolved=0
- for(const r of rows){if(r.source!==source)continue;let key=r.productKey;let byNameMatch=false
+ for(const r of rows){if(source!=='all'&&r.source!==source)continue;let key=r.productKey||'name:'+r.product;let byNameMatch=false
   if(!key.startsWith('product:')){const ids=byName.get(r.product);if(ids?.size===1){key=[...ids][0];byNameMatch=true}else{unresolved+=r.sold;continue}}
-  if(!out[key]){unresolved+=r.sold;continue}
+  if(!out[key])continue
   const d=out[key];d.ordered+=r.sold;d.fallback+=r.fallbackQuantity??0;if(byNameMatch)d.matchedByName+=r.sold
  }
  for(const d of Object.values(out)){d.complete=quality.fallbackOrders===0&&quality.missingOrders===0&&d.fallback===0&&d.matchedByName===0&&unresolved===0;d.unassigned=unresolved}

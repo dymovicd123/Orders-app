@@ -10,4 +10,6 @@ assert.equal(a.daysLeft,2);assert.equal(a.rate,1);assert.equal(a.hot,true);asser
 assert.equal(modelDemandEstimate([{...rows[0],free:-1},rows[1]],d).daysLeft,null)
 assert.equal(modelDemandEstimate(rows,{...d,ordered:0}).daysLeft,null)
 assert.equal(buildModelDemand(trend,{...q,missingOrders:1},rows,'warehouse')['product:1'].complete,false)
+const amb=buildModelDemand([{product:'Хит',source:'warehouse',sold:5}],q,[...rows,{productId:2,product:'Хит'}],'warehouse');assert.equal(amb['product:1'].ordered,0);assert.equal(amb['product:1'].complete,false)
+assert.equal(buildModelDemand([{product:'Хит',source:'warehouse',sold:5}],q,rows,'warehouse')['product:1'].matchedByName,5)
 console.log('MODEL_DEMAND_UNSHIPPED_SOURCE_RISK_AND_STOCK_QUALITY_PASS')

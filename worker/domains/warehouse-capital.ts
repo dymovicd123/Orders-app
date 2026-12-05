@@ -1,3 +1,4 @@
+import {buildModelDemand} from '../../shared/model-stock-demand.ts'
 import {readModelTrendHistory} from './warehouse-model-trend-history.ts'
 import {capitalTurnoverRow,classifyCapitalHistory,readCapitalHistory} from './warehouse-capital-history.ts'
 // Financial snapshot of the CURRENT physical warehouse/boutique stock only.
@@ -108,9 +109,9 @@ export async function readWarehouseCapital(db:D1Database,days?:60|90):Promise<Wa
   }
   const history=days?await readCapitalHistory(db,days,now):null
   const demand=history?await readModelTrendHistory(db,history.start,history.end,'all'):null
-  const orderedByProduct=new Map<string,number>(),orderedByName=new Map<string,number>()
-  if(demand)for(const row of demand.rows){const key=row.productKey||'name:'+row.product;orderedByProduct.set(key,(orderedByProduct.get(key)||0)+row.sold);if(!key.startsWith('product:'))orderedByName.set(row.product,(orderedByName.get(row.product)||0)+row.sold)}
-  if(demand)for(const r of rows){const key=r.productId===null?null:'product:'+r.productId;r.modelOrdered=key===null?null:(orderedByProduct.get(key)||0)+(orderedByName.get(r.product)||0)}
+  if(demand){const modelDemand=buildModelDemand(demand.rows,demand.quality,rows,'all')
+    for(const r of rows){const d=r.productId===null?undefined:modelDemand['product:'+r.productId];r.modelOrdered=d?d.ordered:null}
+  }
   if(history){
     const stockByVariant=new Map<number,{physical:number;free:number}>()
     for(const row of rows)if(row.variantId!==null){const t=stockByVariant.get(row.variantId)||{physical:0,free:0};t.physical+=row.quantity;t.free+=row.free;stockByVariant.set(row.variantId,t)}

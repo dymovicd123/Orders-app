@@ -127,7 +127,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
   const allModels=useMemo(()=>groupModels(rows),[rows])
   const modelsByKey=useMemo(()=>new Map(allModels.map(g=>[g.key,g])),[allModels])
   const totals=useMemo(()=>({attention:rows.filter(isRisk).length,zero:rows.filter(isZero).length,check:rows.filter(r=>r.risk==='check').length}),[rows])
-  const shown=useMemo(()=>groupModels(selectCoverageRows(rows,filter,query,data)),[rows,query,filter,data])
+  const shown=useMemo(()=>{const groups=groupModels(selectCoverageRows(rows,filter,query,data));return groups.sort((a,b)=>Number(!!demandForModel(modelsByKey.get(b.key)?.rows||b.rows,data)?.hot)-Number(!!demandForModel(modelsByKey.get(a.key)?.rows||a.rows,data)?.hot))},[rows,query,filter,data,modelsByKey])
   const hotModels=allModels.filter(g=>demandForModel(g.rows,data)?.hot).length
   const gaps=data?.gaps
   const hasGaps=data?.historyIncomplete??(!!gaps&&(gaps.unjournaledLines>0||gaps.unidentifiedDispatches>0||!!gaps.partiallyJournaledLines||!!gaps.unknownChannelDispatches))
