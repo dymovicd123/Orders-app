@@ -1,0 +1,89 @@
+name: Main analytics read-only acceptance audit
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/main-analytics-preflight-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-analytics-preflight-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 000c8dd2f1ea82cddffc62580eaa0425da60eaaa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify production identity and execute read-only candidate analytics
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
+          import {readWarehouseCapital} from './worker/domains/warehouse-capital.ts'
+          import {readStockCoverage,coverageWindow} from './worker/domains/warehouse-stock-coverage.ts'
+          import {readModelTrendHistory} from './worker/domains/warehouse-model-trend-history.ts'
+          const dbId='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          const api='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          async function get(path){const r=await fetch(api+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare GET failed '+r.status);return j.result}
+          for(const [name,id] of [['orders-app',dbId],['orders-app-branch2','0904a573-21ff-44d8-93b0-c9200f771702']]){
+            const live=await get('/workers/scripts/'+name+'/deployments')
+            const vs=live.deployments[0].versions
+            assert(vs.length===1&&vs[0].percentage===100)
+            const v=await get('/workers/scripts/'+name+'/versions/'+vs[0].version_id)
+            assert(v.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id),'Active binding mismatch: '+name)
+            console.log('ACTIVE_BINDING_OK',name,vs[0].version_id)
+          }
+          const info=await get('/d1/database/'+dbId)
+          assert.equal(info.name,'orders_db_prod')
+          let queries=0,rowsRead=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read statement rejected')
+            function bind(...params){async function run(){queries++;const r=await fetch(api+'/d1/database/'+dbId+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})});const j=await r.json();assert(r.ok&&j.success&&j.result[0].success,'D1 query rejected: '+JSON.stringify(j.errors));rowsRead+=j.result[0].meta?.rows_read??0;return j.result[0]}return {bind,all:run,first:async()=>((await run()).results[0]??null)}}return bind()
+          }}
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const counts=(a,key)=>Object.fromEntries([...new Set(a.map(key))].map(k=>[k,a.filter(x=>key(x)===k).length]))
+          const close=(a,b)=>assert(Math.abs(a-b)<.011,'Arithmetic reconciliation failed')
+          let failures=0
+          async function check(label,fn){const before=rowsRead;try{await fn();console.log('AUDIT_PASS',label,'rows_read',rowsRead-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,500))}}
+          for(const [startDate,endDate] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-05']]) await check('profit '+startDate,async()=>{
+            const d=await readBusinessPerformance(db,new URL('https://internal.invalid/?'+new URLSearchParams({startDate,endDate,salesChannel:'all'})),'shipment',true)
+            assert(d.ok,d.message);const a=d.automaticProfit;assert(a)
+            close(a.result,a.gross-a.expenseTotal);close(a.gross,a.coveredRevenue-a.knownCost)
+            close(a.expenseTotal,sum(a.expenseLines.filter(r=>r.included),r=>r.amount))
+            close(d.orderRevenue,sum(d.variants,r=>r.revenue));close(a.knownCost,sum(d.variants,r=>r.cost??0))
+            const baseline=await db.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(total_amount),0) AS revenue FROM orders WHERE order_status<>'deleted' AND shipping_status='sent' AND SUBSTR(shipping_date,1,10) BETWEEN ?1 AND ?2").bind(startDate,endDate).first()
+            console.log('PROFIT_AUDIT',JSON.stringify({startDate,endDate,orders:d.orderCount,revenue:d.orderRevenue,covered:a.coveredRevenue,cost:a.knownCost,gross:a.gross,expenses:a.expenseTotal,result:a.result,net:a.net,issues:a.issues,quality:d.realization,unknownQuantity:d.unknownQuantity,retainedOrders:d.retainedOrders,advertising:a.advertising,expenseGroups:a.expenseGroups,legacySentBaseline:baseline,variants:d.variants.length}))
+          })
+          await check('capital',async()=>{
+            const c=await readWarehouseCapital(db,60)
+            const physical=await db.prepare("SELECT inventory_source AS source,SUM(CASE WHEN quantity>0 THEN quantity ELSE 0 END) AS quantity,COUNT(CASE WHEN quantity>0 THEN 1 END) AS positiveRows FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique') GROUP BY inventory_source").all()
+            for(const p of physical.results){close(c.bySource[p.source].quantity,p.quantity);close(c.bySource[p.source].stockRows,p.positiveRows)}
+            assert.equal(new Set(c.rows.map(r=>r.stockId)).size,c.rows.length,'Duplicate stock rows')
+            close(c.totals.knownCost,c.totals.knownFreeCost+c.totals.knownReservedCost)
+            const groups=Object.fromEntries([...new Set(c.rows.map(r=>r.history?.state||'unknown'))].map(k=>{const a=c.rows.filter(r=>(r.history?.state||'unknown')===k);return [k,{rows:a.length,quantity:sum(a,r=>r.free),knownCost:sum(a,r=>r.costPrice===null?0:r.free*r.costPrice),unpriced:sum(a,r=>r.costPrice===null?r.free:0)}]}))
+            const turnover=c.turnover||[]
+            console.log('CAPITAL_AUDIT',JSON.stringify({totals:c.totals,bySource:c.bySource,groups,historyQuality:c.historyPeriod?.quality,turnoverRows:turnover.length,turnoverVerified:turnover.filter(r=>r.averageQuantity!==null&&r.issued!==null).length,turnoverPositive:turnover.filter(r=>r.averageQuantity>0&&r.issued>0).length}))
+          })
+          for(const source of ['warehouse','boutique'])await check('coverage '+source,async()=>{
+            const d=await readStockCoverage(db,new URL('https://internal.invalid/?source='+source))
+            assert(d.ok,d.message)
+            const positive=d.rows.filter(r=>r.forecastState==='estimated')
+            for(const r of positive){assert(r.forecastAvailableDays>=7&&r.forecastAvailableDays<=r.forecastDays&&r.free>0);close(r.daysLeft,r.free*r.forecastAvailableDays/r.forecastIssued)}
+            console.log('COVERAGE_AUDIT',JSON.stringify({source,variants:d.rows.length,positive:positive.length,states:counts(d.rows,r=>r.forecastState),positiveStock:d.rows.filter(r=>r.physical>0).length,regularRetailDemand:d.rows.filter(r=>r.regularRetailIssued>0).length,historyIncomplete:d.historyIncomplete,gaps:d.gaps}))
+          })
+          const current=coverageWindow(new Date(),30),wide=coverageWindow(new Date(),60),prevEnd=new Date(Date.parse(current.start+'T00:00:00Z')-86400000).toISOString().slice(0,10)
+          for(const [start,end] of [[wide.start,prevEnd],[current.start,current.end]])await check('demand '+start,async()=>{
+            const d=await readModelTrendHistory(db,start,end,'all')
+            assert(d.rows.every(r=>r.sold>=0&&r.fallbackQuantity>=0&&r.fallbackQuantity<=r.sold))
+            console.log('DEMAND_AUDIT',JSON.stringify({start,end,quality:d.quality,models:d.rows.length,quantity:sum(d.rows,r=>r.sold),fallbackUnits:sum(d.rows,r=>r.fallbackQuantity)}))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,rowsRead,failures}))
+          assert.equal(failures,0)
+          NODE
