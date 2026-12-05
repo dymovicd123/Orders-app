@@ -1,3 +1,4 @@
+import {orderProfitOrdersSql,orderProfitItemsSql,orderProfitItemsWithSnapshotsSql,summarizeOrderProfit,type CohortItem,type ArchivedSales} from './order-profit-cohort.ts'
 import {readRealizedPerformance} from './realized-profit.ts'
 import {automaticProfit} from '../../shared/automatic-profit.ts'
 import {readDeliveryExpensesForPeriod,deliveryExpenseSchemaAvailable} from './delivery-expenses.ts'
@@ -62,8 +63,8 @@ SELECT CASE WHEN e.kind='expense' THEN e.category ELSE original.category END AS 
 export const performanceWorkshopSql=String.raw`
 SELECT COALESCE(SUM(CASE WHEN event_type IN ('completion','price_adjustment','completion_reversal') THEN amount_delta ELSE 0 END),0) AS charged,
  COALESCE(SUM(CASE WHEN event_type IN ('payment','payment_reversal') THEN -amount_delta ELSE 0 END),0) AS paid,
- COALESCE(SUM(CASE WHEN event_type='completion' AND amount_delta IS NULL THEN 1 ELSE 0 END),0) AS unpriced
- FROM workshop_settlement_events WHERE business_date BETWEEN ?1 AND ?2
+ COALESCE(SUM(CASE WHEN event_type='completion' AND amount_delta IS NULL AND NOT EXISTS(SELECT 1 FROM workshop_settlement_events r WHERE r.related_event_id=w.id AND r.event_type IN ('completion_reversal','price_adjustment')) THEN 1 ELSE 0 END),0) AS unpriced
+ FROM workshop_settlement_events w WHERE business_date BETWEEN ?1 AND ?2
 `;
 export const performanceTargetSql=String.raw`
 SELECT campaign_type AS type,SUM(budget_kzt_minor) AS kztMinor,SUM(budget_usd_minor) AS usdMinor,COUNT(budget_kzt_minor) AS days,
@@ -73,6 +74,31 @@ SELECT campaign_type AS type,SUM(budget_kzt_minor) AS kztMinor,SUM(budget_usd_mi
 export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order'|'shipment'='order',includeAutomatic=false):Promise<PerformanceSnapshot|{ok:false;message:string}>{
  const {startDate,endDate}=parseReportDateRange(url),channel=readFinanceChannel(url)
  if(Date.parse(endDate)-Date.parse(startDate)>366*86400000)return {ok:false,message:'Выберите период не более года.'}
+ if(basis==='order'){
+  const orders=(await db.prepare(orderProfitOrdersSql).bind(startDate,endDate,channel).all<PerformanceOrder>()).results||[]
+  if(orders.length>3000)return {ok:false,message:'Выберите период до 3000 заказов.'}
+  const captureAvailable=await db.prepare("SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='retail_dispatch_cost_snapshots'").first()
+  const [items,invalid,archives,dds,workshop,target,operations,deliveryReady]=await Promise.all([
+   db.prepare(captureAvailable?orderProfitItemsWithSnapshotsSql:orderProfitItemsSql).bind(JSON.stringify(orders.map(o=>o.id))).all<CohortItem>(),
+   invalidWholesaleMarginOrders(db,orders.filter(o=>o.sales_channel==='wholesale').map(o=>o.id)),
+   db.prepare("SELECT sales_channel AS channel,COUNT(*) n,COALESCE(SUM(total_amount),0) revenue FROM retained_sales_finance_only WHERE order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3) GROUP BY sales_channel").bind(startDate,endDate,channel).all<ArchivedSales>(),
+   db.prepare(performanceDdsSql).bind(startDate,endDate).all<{category:string;article:string;amount:number}>(),
+   db.prepare(performanceWorkshopSql).bind(startDate,endDate).first<{charged:number;paid:number;unpriced:number}>(),
+   db.prepare(performanceTargetSql).bind(startDate,endDate).all<{type:string;kztMinor:number|null;usdMinor:number|null;days:number;usdWithoutKztDays:number}>(),
+   db.prepare(`SELECT (SELECT COUNT(*) FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.return_date BETWEEN ?1 AND ?2 AND COALESCE(r.status,'completed')<>'cancelled' AND o.order_status<>'deleted' AND (?3='all' OR o.sales_channel=?3)) AS returnsCount,
+    (SELECT COUNT(*) FROM exchanges e JOIN orders o ON o.id=e.order_id WHERE e.exchange_date BETWEEN ?1 AND ?2 AND COALESCE(e.status,'completed')<>'cancelled' AND o.order_status<>'deleted' AND (?3='all' OR o.sales_channel=?3)) AS exchangeCount,
+    (SELECT COALESCE(SUM(r.amount),0) FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.return_date BETWEEN ?1 AND ?2 AND COALESCE(r.status,'completed')<>'cancelled' AND o.order_status<>'deleted' AND (?3='all' OR o.sales_channel=?3)) AS cashRefunds`).bind(startDate,endDate,channel).first<{returnsCount:number;exchangeCount:number;cashRefunds:number}>(),
+   channel==='all'&&includeAutomatic?deliveryExpenseSchemaAvailable(db):Promise.resolve(false)
+  ])
+  if((items.results||[]).length>12000)return {ok:false,message:'Выберите период до 12 000 позиций.'}
+  const summary=summarizeOrderProfit(orders,items.results||[],archives.results||[],invalid,startDate,endDate)
+  const snapshot:PerformanceSnapshot={ok:true,startDate,endDate,channel,basis,...summary,orderCohort:operations??{returnsCount:0,exchangeCount:0,cashRefunds:0},expenses:{dds:(dds.results||[]).map(r=>({category:r.category||'Не указана',article:r.article||'Не указана',amount:r.amount})),workshop:workshop??{charged:0,paid:0,unpriced:0},target:target.results||[]}}
+  if(includeAutomatic&&channel==='all'){
+   const delivery=deliveryReady?(await readDeliveryExpensesForPeriod(db,startDate,endDate,'all')).reduce((n,r)=>n+r.amount,0):null
+   snapshot.automaticProfit=automaticProfit(snapshot,{delivery,partialOrders:0,returnsCount:operations?.returnsCount||0,exchangeCount:operations?.exchangeCount||0})
+  }
+  return snapshot
+ }
  if(includeAutomatic&&basis==='shipment'){
   const realized=await readRealizedPerformance(db,startDate,endDate,channel)
   if(!realized.ok)return realized
@@ -90,7 +116,7 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
   }
   return snapshot
  }
- const orders=(await db.prepare(basis==='shipment'?performanceOrdersByShipmentSql:performanceOrdersSql).bind(startDate,endDate,channel).all<PerformanceOrder>()).results||[]
+ const orders=(await db.prepare(performanceOrdersByShipmentSql).bind(startDate,endDate,channel).all<PerformanceOrder>()).results||[]
  if(orders.length>3000)return {ok:false,message:'Для полной оценки выберите более короткий период (до 3000 отправленных заказов).'}
  const captureAvailable=await db.prepare("SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='retail_dispatch_cost_snapshots'").first()
  const [lineResult,invalid,retained,dds,workshop,target]=await Promise.all([

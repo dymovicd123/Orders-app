@@ -40,7 +40,7 @@ export function ProfitClosingWorkspace({startDate,endDate}:{startDate:string;end
  <div className="profit-closing-result"><h5>Предварительный расчёт</h5><p>Заполнено {Object.keys(amounts).length} из {profitFields.length} сумм. Пустое поле не равно нулю.</p> <div className="business-performance-grid">{[['Валовая прибыль',result?.gross??null],['Операционная прибыль',result?.operating??null],['Прибыль до налогов',result?.beforeTax??null],['Чистая прибыль',result?.net??null]].map(([name,v])=><div className="business-performance-card" key={String(name)}><span>{name}</span><strong>{fmt(v as number|null)}</strong></div>)}</div>
  <p>Рентабельность: {result?.margin==null?'—':result.margin.toLocaleString('ru-RU',{maximumFractionDigits:2})+'%'}</p></div>
  <div className="profit-closing-layout"><div className="profit-closing-sources"><h5>Данные системы для сверки</h5><p>Суммы не являются автоматически подтверждённой чистой выручкой и расходами.</p>{([
- ['Отправленные заказы по дате отправки',ready.sources.shipmentRevenue],
+ ['Продажи по дате оформления',ready.sources.shipmentRevenue],
  ['Сохранённая себестоимость части продаж',ready.sources.historicalCost],
  ['Оценка себестоимости части продаж',ready.sources.estimatedCost],
  ['Сумма с неподтверждённой себестоимостью или составом',ready.sources.missingRevenue],

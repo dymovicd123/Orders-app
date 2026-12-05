@@ -9,6 +9,7 @@ const row=(id,material,color,size,free,issued,risk)=>({variantId:id,productId:1,
 const rows=[row(1,'Замша','Красный',44,0,4,'empty'),row(2,'Замша','Красный',46,5,0,'no-evidence'),row(3,'Замша','Красный',48,-2,0,'check'),row(4,'Замша','Синий',44,null,0,'not-stocked'),{...row(5,'Шерсть','Синий',46,1,1,'low'),daysLeft:6.5,forecastState:'estimated'}]
 const coverage={ok:true,source:'warehouse',days:30,start:'2026-11-05',end:'2026-12-04',reserveModel:true,gaps:{unjournaledLines:0,unidentifiedDispatches:0,unidentifiedStock:0},rows}
 assert.equal(totalsFor(rows).free,6)
+assert.equal(totalsFor(rows.map(r=>({...r,regularRetailIssued:r.issued}))).observedCoverage,36)
 assert.equal(totalsFor(rows).shortage,2)
 assert.equal(totalsFor(rows).partial,true)
 assert.equal(coverageReportData({coverage,filter:'attention',query:''}).rows.length,2)
@@ -31,7 +32,7 @@ const click=async(el)=>{check(el,'missing control');el.click();await wait(80)}
 const button=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t)
 ;(async()=>{try{
  await wait(350)
- check(document.querySelector('.coverage-model-head .coverage-days-summary b').textContent==='0 дн.','collapsed model shows minimum days')
+ check(document.querySelector('.coverage-model-head .coverage-days-summary small').textContent.includes('оценка'),'collapsed model shows labelled estimate')
  check(document.querySelector('.coverage-model-head .coverage-days-summary').textContent.includes('2 из 5'),'known forecast count')
  await click(document.querySelector('.coverage-model-head'))
  check(document.querySelector('.tile-empty .coverage-size-days').textContent==='0 дн.','zero days visible without opening')
