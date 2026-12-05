@@ -1,3 +1,5 @@
+import {cleanText,canonicalStockPositionValue,normalizeAudienceCategory} from '../core/text.ts'
+import {resolveCatalogValueAlias} from './catalog.ts'
 import {readTableColumnSet} from '../core/sql.ts'
 
 export type SalesChannel = 'retail' | 'wholesale'
@@ -59,6 +61,24 @@ export async function readWholesaleCatalogUnitCost(db: D1Database, productId: nu
   return typeof cost === 'number' && Number.isSafeInteger(cost) && cost >= 0 && cost <= 1000000000 ? cost : null
 }
 
+export type WholesaleWorkshopCostIdentity={isWorkshop:boolean;material:string;length:string;category:string;size:string}
+export async function readWholesaleOrderItemCost(db:D1Database,productId:number,variantId:number,item:WholesaleWorkshopCostIdentity):Promise<number|null>{
+ if(variantId>0)return readWholesaleCatalogUnitCost(db,productId,variantId)
+ if(!item.isWorkshop||!Number.isSafeInteger(productId)||productId<=0||!cleanText(item.material)||!cleanText(item.length))return null
+ const material=canonicalStockPositionValue(await resolveCatalogValueAlias(db,'material',canonicalStockPositionValue(item.material)))
+ const length=canonicalStockPositionValue(await resolveCatalogValueAlias(db,'length',canonicalStockPositionValue(item.length)))
+ const category=normalizeAudienceCategory(item.category,item.size)
+ const result=await db.prepare(`
+ SELECT ep.cost_price FROM catalog_stock_positions sp
+ JOIN catalog_products p ON p.id=sp.product_id AND p.is_active=1
+ LEFT JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id AND ep.category=?
+ WHERE sp.product_id=? AND sp.is_active=1 AND sp.material=? AND sp.length=?
+ LIMIT 2
+ `).bind(category,productId,material,length).all<{cost_price:number|null}>()
+ const rows=result.results||[],cost=rows.length===1?rows[0].cost_price:null
+ return typeof cost==='number'&&Number.isSafeInteger(cost)&&cost>=0&&cost<=1000000000?cost:null
+}
+
 export async function readWholesaleOrderMargin(db: D1Database, orderId: number) {
   const order = await db.prepare(`SELECT id, total_amount, wholesale_created_by_user_id
     FROM orders WHERE id=? AND sales_channel='wholesale' AND order_status NOT IN ('deleted','archived')`).bind(orderId)
@@ -85,6 +105,6 @@ export async function isWholesaleOrder(db:D1Database,orderId:number){
   return row?.sales_channel==='wholesale'
 }
 export async function readWholesaleCostSnapshots(db:D1Database,orderId:number){
- const result=await db.prepare('SELECT id,product_id,variant_id,wholesale_unit_cost_snapshot FROM order_items WHERE order_id=? AND quantity>0').bind(orderId).all<{id:number;product_id:number|null;variant_id:number|null;wholesale_unit_cost_snapshot:number|null}>()
+ const result=await db.prepare('SELECT id,product_id,variant_id,wholesale_unit_cost_snapshot,material_snapshot,length_snapshot,audience_type,is_workshop FROM order_items WHERE order_id=? AND quantity>0').bind(orderId).all<{id:number;product_id:number|null;variant_id:number|null;wholesale_unit_cost_snapshot:number|null;material_snapshot:string|null;length_snapshot:string|null;audience_type:string|null;is_workshop:number}>()
  return new Map((result.results||[]).map(row=>[row.id,row]))
 }
