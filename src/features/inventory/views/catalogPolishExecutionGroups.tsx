@@ -91,7 +91,7 @@ export function CatalogPolishExecutionGroups({
   const [actionBusyVariantId, setActionBusyVariantId] = useState(0)
   const [actionMessage, setActionMessage] = useState('')
   const [actionError, setActionError] = useState('')
-  const [priceDrafts, setPriceDrafts] = useState<Record<string, { costPrice: string; salePrice: string }>>({})
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, { costPrice: string; salePrice: string; wholesaleSalePrice: string }>>({})
   const [priceBusyKey, setPriceBusyKey] = useState('')
   const [priceStatus, setPriceStatus] = useState<{ key: string; kind: 'success' | 'error'; message: string } | null>(null)
 
@@ -109,10 +109,11 @@ export function CatalogPolishExecutionGroups({
     return {
       costPrice: current?.costPrice == null ? '' : String(current.costPrice),
       salePrice: current?.salePrice == null ? '' : String(current.salePrice),
+      wholesaleSalePrice: current?.wholesaleSalePrice == null ? '' : String(current.wholesaleSalePrice),
     }
   }
 
-  const updatePriceDraft = (stockPositionId: number, category: string, field: 'costPrice' | 'salePrice', value: string) => {
+  const updatePriceDraft = (stockPositionId: number, category: string, field: 'costPrice' | 'salePrice' | 'wholesaleSalePrice', value: string) => {
     const key = priceKey(stockPositionId, category)
     setPriceDrafts((current) => ({
       ...current,
@@ -150,9 +151,11 @@ export function CatalogPolishExecutionGroups({
 
     let costPrice: number | null
     let salePrice: number | null
+    let wholesaleSalePrice: number | null
     try {
       costPrice = parsePriceValue(draft.costPrice, 'Себестоимость')
       salePrice = parsePriceValue(draft.salePrice, 'Цена продажи')
+      wholesaleSalePrice = parsePriceValue(draft.wholesaleSalePrice, 'Оптовая цена продажи')
     } catch (error) {
       setPriceStatus({ key, kind: 'error', message: error instanceof Error ? error.message : 'Проверьте введённые цены.' })
       return
@@ -165,7 +168,7 @@ export function CatalogPolishExecutionGroups({
         method: 'PUT',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stockPositionId, category, costPrice, salePrice }),
+        body: JSON.stringify({ stockPositionId, category, costPrice, salePrice, wholesaleSalePrice }),
       })
       const result = await readCatalogMutationResult(response)
       if (!response.ok || result.ok === false) {
@@ -335,7 +338,7 @@ export function CatalogPolishExecutionGroups({
                               />
                             </label>
                             <label>
-                              <span>Цена продажи, ₸</span>
+                              <span>Розничная цена, ₸</span>
                               <input
                                 type="number"
                                 min="0"
@@ -346,6 +349,12 @@ export function CatalogPolishExecutionGroups({
                                 placeholder="Не указана"
                                 onChange={(event) => updatePriceDraft(stockPositionId, category, 'salePrice', event.target.value)}
                               />
+                            </label>
+                            <label>
+                              <span>Оптовая цена, ₸</span>
+                              <input type="number" min="0" step="1" inputMode="numeric"
+                                value={draft.wholesaleSalePrice} disabled={Boolean(priceBusyKey)} placeholder="Не указана"
+                                onChange={event=>updatePriceDraft(stockPositionId,category,'wholesaleSalePrice',event.target.value)}/>
                             </label>
                             <button
                               className="primary compact"

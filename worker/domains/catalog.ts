@@ -836,7 +836,7 @@ export async function listCatalog(db: D1Database) {
   try {
     const pricesResult = await db.prepare(
       `SELECT
-         ep.stock_position_id, ep.category, ep.cost_price, ep.sale_price, ep.created_at, ep.updated_at,
+         ep.*,
          sp.product_id, sp.material, sp.length, p.name AS product_name
        FROM catalog_execution_prices ep
        JOIN catalog_stock_positions sp ON sp.id = ep.stock_position_id
@@ -914,6 +914,7 @@ export async function listCatalog(db: D1Database) {
       category: cleanText(row.category) === 'child' ? 'child' : 'adult',
       costPrice: row.cost_price == null ? null : Math.max(0, toInt(row.cost_price, 0)),
       salePrice: row.sale_price == null ? null : Math.max(0, toInt(row.sale_price, 0)),
+      wholesaleSalePrice: row.wholesale_sale_price == null ? null : Math.max(0, toInt(row.wholesale_sale_price, 0)),
       createdAt: cleanText(row.created_at),
       updatedAt: cleanText(row.updated_at),
     })),
@@ -967,6 +968,7 @@ export async function saveCatalogExecutionPrice(
     category?: unknown;
     costPrice?: unknown;
     salePrice?: unknown;
+    wholesaleSalePrice?: unknown;
   },
 ) {
   const stockPositionId = toInt(input.stockPositionId, 0);
@@ -984,6 +986,8 @@ export async function saveCatalogExecutionPrice(
 
   const costPrice = normalizeCatalogCurrentPrice(input.costPrice, 'Себестоимость');
   const salePrice = normalizeCatalogCurrentPrice(input.salePrice, 'Цена продажи');
+  const hasWholesalePrice = Object.prototype.hasOwnProperty.call(input, 'wholesaleSalePrice');
+  const wholesaleSalePrice = hasWholesalePrice ? normalizeCatalogCurrentPrice(input.wholesaleSalePrice, 'Оптовая цена продажи') : null;
 
   if (!await isCatalogExecutionPriceSchemaEnabled(db)) {
     throw new Error('Схема цен каталога ещё не применена. Примените миграцию 0072 и повторите действие.');
@@ -1001,13 +1005,14 @@ export async function saveCatalogExecutionPrice(
   const timestamp = new Date().toISOString();
   await db.prepare(
     `INSERT INTO catalog_execution_prices (
-       stock_position_id, category, cost_price, sale_price, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?)
+       stock_position_id, category, cost_price, sale_price, created_at, updated_at${hasWholesalePrice ? ', wholesale_sale_price' : ''}
+     ) VALUES (?, ?, ?, ?, ?, ?${hasWholesalePrice ? ', ?' : ''})
      ON CONFLICT(stock_position_id, category) DO UPDATE SET
        cost_price = excluded.cost_price,
        sale_price = excluded.sale_price,
+       ${hasWholesalePrice ? 'wholesale_sale_price = excluded.wholesale_sale_price,' : ''}
        updated_at = excluded.updated_at`
-  ).bind(stockPositionId, category, costPrice, salePrice, timestamp, timestamp).run();
+  ).bind(stockPositionId, category, costPrice, salePrice, timestamp, timestamp, ...(hasWholesalePrice ? [wholesaleSalePrice] : [])).run();
 
   return {
     ok: true,
@@ -1020,6 +1025,7 @@ export async function saveCatalogExecutionPrice(
       category,
       costPrice,
       salePrice,
+      ...(hasWholesalePrice ? {wholesaleSalePrice} : {}),
       updatedAt: timestamp,
     },
   };

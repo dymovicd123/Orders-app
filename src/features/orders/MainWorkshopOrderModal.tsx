@@ -13,7 +13,7 @@ export type WorkshopOrderFields={
 }
 export type ManualOrderPreset=Partial<WorkshopOrderFields>&{quickChange?:'size'|'color';previousValue?:string}
 type Props={
- onSave:(item:WorkshopOrderFields)=>void;onClose:()=>void;source?:ManualSource
+ onSave:(item:WorkshopOrderFields)=>void;onSaveMany?:(items:WorkshopOrderFields[])=>void;onClose:()=>void;source?:ManualSource
  initial?:Partial<WorkshopOrderFields>|null
  preset?:ManualOrderPreset|null
  catalogVariants?:readonly OrderPickerChoice[]
@@ -22,7 +22,7 @@ type Props={
 const clean=(value:unknown)=>String(value??'')
 const sourceTitle=(source:ManualSource)=>source==='warehouse'?'Товар со Склада':source==='boutique'?'Товар из Бутика':'Товар в цех'
 
-export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial,preset,suggestions,catalogVariants=[]}:Props){
+export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='workshop',initial,preset,suggestions,catalogVariants=[]}:Props){
  const titleId=useId()
  const first=useRef<HTMLInputElement>(null)
  const defaults=initial||preset
@@ -36,12 +36,39 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
   workshopComment:clean(defaults?.workshopComment),workshopUrgent:!!defaults?.workshopUrgent,
   workshopDueDate:clean(defaults?.workshopDueDate),workshopDueTime:clean(defaults?.workshopDueTime),
  })
+ const multiSize=isWorkshop&&!initial&&Boolean(onSaveMany)
+ const sizeKey=(value:string)=>value.trim().replace(/\s+/g,' ').toLocaleUpperCase('ru-RU')
+ const [sizeRows,setSizeRows]=useState<{size:string;quantity:string;unitPrice:string;manualPrice:boolean}[]>(()=>defaults?.size?[{size:clean(defaults.size),quantity:clean(defaults.quantity??1),unitPrice:clean(defaults.unitPrice),manualPrice:defaults.unitPrice!=null}]:[])
+ const [customSize,setCustomSize]=useState('')
+ const sizeOptions=[...new Map(['БЕЗ РАЗМЕРА',...(item.audienceType==='ДЕТСКИЙ'?(suggestions?.childAges||[]):(suggestions?.sizes||[])),...sizeRows.map(row=>row.size)].filter(x=>x.trim()).map(x=>[sizeKey(x),x])).values()]
+ const priceFor=(size:string)=>{
+  const exact=findExactExistingManualVariant({...item,size},catalogVariants)
+  if(exact)return exact.salePrice
+  if(!item.productName.trim()||!item.audienceType||!item.material.trim()||!item.length.trim())return null
+  const category=item.audienceType==='ДЕТСКИЙ'?'child':'adult'
+  const matches=catalogVariants.filter(row=>sizeKey(row.productName)===sizeKey(item.productName)&&row.category===category&&sizeKey(row.material||'СТАНДАРТ')===sizeKey(item.material)&&sizeKey(row.length||'СТАНДАРТ')===sizeKey(item.length))
+  const prices=new Set(matches.map(row=>row.salePrice))
+  return prices.size===1?(matches[0]?.salePrice??null):null
+ }
+ const [singlePriceEdited,setSinglePriceEdited]=useState(Boolean(initial||defaults?.unitPrice!=null))
+ const singlePrice=singlePriceEdited?item.unitPrice:(priceFor(item.size)==null?item.unitPrice:String(priceFor(item.size)))
+ const rowPrice=(row:typeof sizeRows[number])=>row.manualPrice?row.unitPrice:(priceFor(row.size)==null?row.unitPrice:String(priceFor(row.size)))
+ const toggleSize=(size:string)=>{
+  const value=size.trim()
+  if(!value)return
+  setSizeRows(rows=>rows.some(row=>sizeKey(row.size)===sizeKey(value))?rows.filter(row=>sizeKey(row.size)!==sizeKey(value)):[...rows,{size:value,quantity:'1',unitPrice:'',manualPrice:false}])
+  setError('')
+ }
+ const changeRow=(size:string,field:'quantity'|'unitPrice',value:string)=>{
+  setSizeRows(rows=>rows.map(row=>row.size===size?{...row,[field]:value,...(field==='unitPrice'?{manualPrice:true}:{})}:row))
+  setError('')
+ }
  const [error,setError]=useState('')
  const quickChange=!initial&&!isWorkshop?preset?.quickChange:null
  const [editAll,setEditAll]=useState(false)
  const filled=Boolean(item.productName.trim()&&item.audienceType&&item.gender&&item.color.trim()&&item.material.trim()&&item.length.trim()&&item.size.trim())
  const catalogMatch=useMemo(()=>filled?findExactExistingManualVariant(item,catalogVariants):null,[item,filled,catalogVariants])
- const set=(key:keyof typeof item,value:string|boolean)=>{setItem(previous=>({...previous,[key]:value}));setError('')}
+ const set=(key:keyof typeof item,value:string|boolean)=>{if(key==='audienceType'&&value!==item.audienceType&&multiSize){setSizeRows([]);setCustomSize('')}setItem(previous=>({...previous,[key]:value}));setError('')}
  useEffect(()=>{
   first.current?.focus()
   const onKey=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();onClose()}}
@@ -52,11 +79,11 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
  },[])
  const save=(event:FormEvent)=>{
   event.preventDefault()
-  const qty=Number(item.quantity),price=Number(item.unitPrice)
+  const qty=Number(item.quantity),price=Number(singlePrice)
   if(!item.productName.trim()){setError('Укажите название товара.');return}
   const missing=[
    [item.audienceType,'тип'],[item.gender,'пол'],[item.color,'цвет'],
-   [item.material,'материал'],[item.length,'длину'],[item.size,'размер или возраст'],
+   [item.material,'материал'],[item.length,'длину'],[multiSize?sizeRows.map(row=>row.size).join(','):item.size,'размер или возраст'],
   ].filter(([value])=>!value.trim()).map(([,name])=>name)
   if(missing.length){
    setError('Укажите '+missing.join(', ')+'. Если нет цвета или размера, выберите соответствующее значение явно.')
@@ -66,19 +93,28 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
    String(preset?.previousValue||'').trim().toLocaleUpperCase('ru-RU')){
    setError('Выберите другой '+(quickChange==='size'?'размер или возраст':'цвет')+'. Для прежнего варианта используйте его карточку.');return
   }
-  if(!Number.isSafeInteger(qty)||qty<1){setError('Количество должно быть целым числом больше нуля.');return}
-  if(!item.unitPrice.trim()||!Number.isFinite(price)||price<0){setError('Укажите цену продажи в тенге.');return}
+  if(!multiSize&&(!Number.isSafeInteger(qty)||qty<1)){setError('Количество должно быть целым числом больше нуля.');return}
+  if(!multiSize&&(!singlePrice.trim()||!Number.isSafeInteger(price)||price<0)){setError('Укажите цену продажи в тенге.');return}
   if(isWorkshop&&item.workshopUrgent&&!item.workshopDueDate){setError('Для срочного заказа укажите дату готовности.');return}
-  onSave({
+  const buildItem=(size:string,quantity:number,unitPrice:number):WorkshopOrderFields=>({
    productName:item.productName.trim(),audienceType:item.audienceType,gender:item.gender,
-   color:item.color.trim(),material:item.material.trim(),length:item.length.trim(),size:item.size.trim(),
-   sourceType:mode,quantity:qty,unitPrice:price,shortageAcknowledged:!isWorkshop,
+   color:item.color.trim(),material:item.material.trim(),length:item.length.trim(),size:size.trim(),
+   sourceType:mode,quantity,unitPrice,shortageAcknowledged:!isWorkshop,
    workshopComment:isWorkshop?item.workshopComment.trim():'',
    workshopUrgent:isWorkshop&&item.workshopUrgent,
    workshopDueDate:isWorkshop&&item.workshopUrgent?item.workshopDueDate:'',
    workshopDueTime:isWorkshop&&item.workshopUrgent?item.workshopDueTime:'',
    priceOrigin:'manual',catalogVariantId:undefined,manualCatalogEntry:true,catalogPriceSnapshot:null,priceNeedsConfirmation:false
   })
+  if(multiSize){
+   const items:WorkshopOrderFields[]=[]
+   for(const row of sizeRows){const q=Number(row.quantity),raw=rowPrice(row),p=Number(raw)
+    if(!Number.isSafeInteger(q)||q<1||!raw.trim()||!Number.isSafeInteger(p)||p<0){setError('Проверьте количество и цену для размера '+row.size+'.');return}
+    items.push(buildItem(row.size,q,p))
+   }
+   if(items.length===0){setError('Выберите хотя бы один размер.');return}
+   onSaveMany?.(items)
+  }else onSave(buildItem(item.size,qty,price))
  }
  return <div className="main-workshop-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)onClose()}}>
   <section className="main-workshop-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
@@ -129,10 +165,10 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
          <option value="" disabled>Выберите тип</option><option value="ВЗРОСЛЫЙ">Взрослый</option><option value="ДЕТСКИЙ">Детский</option>
         </select>
        </label>
-       <MainManualChoiceInput label={item.audienceType==='ДЕТСКИЙ'?'Возраст':'Размер'} required
+       {!multiSize&&<MainManualChoiceInput label={item.audienceType==='ДЕТСКИЙ'?'Возраст':'Размер'} required
         value={item.size} onChange={value=>set('size',value)}
         options={item.audienceType==='ДЕТСКИЙ'?suggestions?.childAges:['БЕЗ РАЗМЕРА',...(suggestions?.sizes||[])]}
-        placeholder={item.audienceType==='ДЕТСКИЙ'?'Например, 5 лет':'Например, 46'}/>
+        placeholder={item.audienceType==='ДЕТСКИЙ'?'Например, 5 лет':'Например, 46'}/>}
        <label className="main-workshop-field">Пол *
         <select value={item.gender} onChange={e=>set('gender',e.target.value)}>
          <option value="" disabled>Выберите пол</option><option value="ЖЕН">Женский</option><option value="МУЖ">Мужской</option><option value="БЕЗ ПОЛА">Без пола</option>
@@ -145,6 +181,16 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
        <MainManualChoiceInput label="Длина" required value={item.length}
         onChange={value=>set('length',value)} options={suggestions?.lengths} placeholder="Например, Стандарт"/>
       </div>
+      {multiSize&&<div className="main-workshop-field" style={{marginTop:12}}>
+       <strong>{item.audienceType==='ДЕТСКИЙ'?'Возраст':'Размеры'} *</strong>
+       <div role="group" aria-label="Выбор размеров" style={{display:'flex',flexWrap:'wrap',gap:8,maxHeight:160,overflowY:'auto',padding:4}}>
+        {sizeOptions.map(size=><label key={sizeKey(size)} style={{display:'inline-flex',alignItems:'center',gap:6,border:'1px solid var(--border, #d5ddeb)',borderRadius:8,padding:'7px 10px',cursor:'pointer'}}><input type="checkbox" style={{width:16,height:16,minHeight:0,padding:0,flexShrink:0}} checked={sizeRows.some(row=>sizeKey(row.size)===sizeKey(size))} onChange={()=>toggleSize(size)}/>{size}</label>)}
+       </div>
+       <div style={{display:'flex',gap:8,alignItems:'end'}}>
+        <label style={{flex:1}}>Другой размер<input value={customSize} onChange={event=>setCustomSize(event.target.value)} placeholder="Введите размер" onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();if(customSize.trim()&&!sizeRows.some(row=>sizeKey(row.size)===sizeKey(customSize)))toggleSize(customSize);setCustomSize('')}}}/></label>
+        <button type="button" className="secondary compact" disabled={!customSize.trim()||sizeRows.some(row=>sizeKey(row.size)===sizeKey(customSize))} onClick={()=>{toggleSize(customSize);setCustomSize('')}}>Добавить</button>
+       </div>
+      </div>}
       </>}
       <small className="main-workshop-hint">{quickChange&&!editAll
        ?'Если нужного варианта пока нет, его можно добавить в заказ для проверки. На склад он автоматически не поступит.'
@@ -161,14 +207,25 @@ export function MainWorkshopOrderModal({onSave,onClose,source='workshop',initial
      <fieldset className="main-workshop-section">
       <legend>2. Количество и цена</legend>
       {quickChange&&preset?.unitPrice!=null&&<small className="main-workshop-hint">Цена подставлена по выбранному товару. Проверьте, подходит ли она для нового варианта.</small>}
-      <div className="main-workshop-grid">
+      {multiSize?<div className="stack">
+       {!sizeRows.length&&<p className="main-workshop-hint">Отметьте нужные размеры выше.</p>}
+       {sizeRows.map(row=><div key={sizeKey(row.size)} className="mini-item" data-workshop-size={row.size}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}><strong>{row.size}</strong><button type="button" className="secondary compact" onClick={()=>toggleSize(row.size)}>Убрать</button></div>
+        <div className="main-workshop-grid">
+         <label className="main-workshop-field">Количество *<input type="number" min="1" step="1" value={row.quantity} onChange={event=>changeRow(row.size,'quantity',event.target.value)}/></label>
+         <label className="main-workshop-field">Цена за штуку, ₸ *<input type="number" min="0" step="1" value={rowPrice(row)} onChange={event=>changeRow(row.size,'unitPrice',event.target.value)} placeholder="Цена продажи"/></label>
+        </div>
+        <small>Сумма: {(Math.max(0,Number(row.quantity)||0)*Math.max(0,Number(rowPrice(row))||0)).toLocaleString('ru-RU')} ₸</small>
+       </div>)}
+       <strong>Итого: {sizeRows.reduce((sum,row)=>sum+Math.max(0,Number(row.quantity)||0)*Math.max(0,Number(rowPrice(row))||0),0).toLocaleString('ru-RU')} ₸ · {sizeRows.reduce((sum,row)=>sum+Math.max(0,Number(row.quantity)||0),0)} шт.</strong>
+      </div>:<div className="main-workshop-grid">
        <label className="main-workshop-field">Количество *
         <input type="number" min="1" step="1" value={item.quantity} onChange={e=>set('quantity',e.target.value)}/>
        </label>
        <label className="main-workshop-field">Цена за штуку, ₸ *
-        <input type="number" min="0" step="1" value={item.unitPrice} onChange={e=>set('unitPrice',e.target.value)} placeholder="Цена продажи"/>
+        <input type="number" min="0" step="1" value={singlePrice} onChange={e=>{setSinglePriceEdited(true);set('unitPrice',e.target.value)}} placeholder="Цена продажи"/>
        </label>
-      </div>
+      </div>}
      </fieldset>
      {isWorkshop&&<>
       <fieldset className="main-workshop-section">

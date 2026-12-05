@@ -25,12 +25,12 @@ type StockTotals={physical:number;reserved:number;cachedReserved:number;listed:b
  * reserved_quantity is reported separately to expose drift, NEVER used to
  * invent availability or to perform an inventory adjustment.
  */
-export async function listOrderSourcePicker(db:D1Database){
+export async function listOrderSourcePicker(db:D1Database,salesChannel:'retail'|'wholesale'='retail'){
   const [catalogRows,stockRows,reserveRows]=await Promise.all([
     db.prepare(`SELECT v.id AS variant_id,v.product_id,p.name AS product_name,
          COALESCE(NULLIF(v.category,''),p.category,'adult') AS category,
          v.gender,v.color,v.material,v.length,v.size_label AS size,
-         ep.sale_price
+         ${salesChannel==='wholesale'?'ep.wholesale_sale_price':'ep.sale_price'} AS sale_price
        FROM catalog_variants v
        JOIN catalog_products p ON p.id=v.product_id
        LEFT JOIN catalog_execution_prices ep ON ep.stock_position_id=v.stock_position_id
