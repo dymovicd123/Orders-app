@@ -8,7 +8,7 @@ import {unzipSync} from 'fflate'
 import {buildModelTrendsXlsx} from '../src/features/inventory/views/warehouseReportExcel.ts'
 import {buildModelTrendsDocx} from '../src/features/inventory/views/warehouseReportDocument.ts'
 const row=(product,net,source='warehouse')=>({product,source,category:'adult',sold:net,returned:0,net,pricedQuantity:net,knownRevenue:net*1000})
-const fixture={ok:true,days:30,current:{start:'2026-11-05',end:'2026-12-04'},previous:{start:'2026-10-06',end:'2026-11-04'},scope:'shipped',channel:'all',currentRows:[row('ШАПАН',15),row('НОВАЯ',3),row('БУТИК',2,'boutique')],previousRows:[row('ШАПАН',10),row('ТОЛЬКО ПРОШЛЫЙ',5)]}
+const fixture={ok:true,days:30,current:{start:'2026-11-05',end:'2026-12-04'},previous:{start:'2026-10-06',end:'2026-11-04'},scope:'orders',channel:'all',currentRows:[row('ШАПАН',15),row('НОВАЯ',3),row('БУТИК',2,'boutique')],previousRows:[row('ШАПАН',10),row('ТОЛЬКО ПРОШЛЫЙ',5)]}
 const args={data:fixture,choice:{source:'warehouse',category:'all'}}
 const read=(zip,key)=>new TextDecoder().decode(zip[key])
 const excel=unzipSync(buildModelTrendsXlsx(args))
@@ -42,7 +42,7 @@ const button=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.t
  await click(model);check(document.querySelector('.trend-detail').textContent.includes('Средняя цена'),'detail')
  await click(button('Опт'));check(window.lastChannel==='wholesale','channel filter')
  await click(button('60 дней'));check(window.lastDays==='60','equal-period request')
- const source=[...document.querySelectorAll('.trend-filters select')][1];source.value='warehouse';source.dispatchEvent(new Event('change',{bubbles:true}));await wait(100)
+ check(!document.querySelector('.trend-filters select option[value=shipped]'),'no shipment selector'); const source=[...document.querySelectorAll('.trend-filters select')][0];source.value='warehouse';source.dispatchEvent(new Event('change',{bubbles:true}));await wait(100)
  check(document.querySelectorAll('.trend-model').length===3,'source filter')
  check(document.documentElement.scrollWidth<=window.innerWidth+2,'no page overflow')
  await click(button('Спрос и продажи'));check(!document.querySelector('.model-trend-page'),'other view clean')

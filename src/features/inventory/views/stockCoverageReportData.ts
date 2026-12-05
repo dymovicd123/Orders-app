@@ -3,7 +3,7 @@ export type Row = {
   active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number; issueDays:number; forecastState:'unavailable'|'no-evidence'|'empty'|'estimated'|'insufficient'|'history-gap';
   retailIssued?:number; wholesaleIssued?:number; unknownChannelIssued?:number; replacementIssued?:number;
   regularRetailIssued?:number; regularRetailDays?:number; regularRetailOrders?:number; lastIssueDate?:string|null; historyIncomplete?:boolean;
-  free:number|null; rate:number|null; daysLeft:number|null; risk:string
+  free:number|null; rate:number|null; daysLeft:number|null; risk:string; forecastDays?:30|90
 }
 export type Coverage = {
   ok:boolean; message?:string; source:string; days:number; start:string; end:string; reserveModel:boolean;
@@ -63,7 +63,7 @@ export const metricText=(r:Row,m:FocusMetric)=>fmt(r[m]??null,m==='daysLeft'?1:0
 export const colorTitle=(r:Row)=>r.color||'Без цвета'
 export const sizeTitle=(r:Row)=>r.size||'Без размера'
 export const variantState=(r:Row)=>r.free!==null&&r.free<0?'Резерв больше остатка':(labels[r.risk]||r.risk)+(r.forecastState==='insufficient'&&r.risk!=='insufficient'?' · мало данных для прогноза':r.forecastState==='history-gap'?' · история неполная':'')
-export const forecastHint=(r:Row)=>r.forecastState==='history-gap'?'В выбранном периоде есть пробелы журнала. Прогноз не рассчитывается.':r.forecastState==='insufficient'?'Для оценки нужны 5 обычных розничных выдач в 3 дня и по 3 заказам. Сейчас: '+(r.regularRetailIssued??r.issued)+' шт., '+(r.regularRetailDays??r.issueDays)+' дн., '+(r.regularRetailOrders??0)+' зак.':r.forecastState==='estimated'?'Ориентир по обычным розничным выдачам; дни наличия товара не учтены.':r.forecastState==='empty'?'Свободного остатка нет.':'Нет данных для расчёта.'
+export const forecastHint=(r:Row)=>r.forecastState==='history-gap'?'В выбранном периоде есть пробелы журнала. Прогноз не рассчитывается.':r.forecastState==='insufficient'?'Для оценки нужны 5 обычных розничных выдач в 3 дня и по 3 заказам. Сейчас: '+(r.regularRetailIssued??r.issued)+' шт., '+(r.regularRetailDays??r.issueDays)+' дн., '+(r.regularRetailOrders??0)+' зак.':r.forecastState==='estimated'?'Ориентир по обычным розничным выдачам за '+(r.forecastDays??30)+' дней; дни наличия товара не учтены.':r.forecastState==='empty'?'Свободного остатка нет.':'Нет данных для расчёта.'
 export const tone=(r:Row)=>r.free!==null&&r.free<0?'negative':r.risk
 export function groupColors(rows:Row[]){
   const groups=new Map<string|null,Row[]>()
@@ -93,7 +93,7 @@ export function coverageReportData(args:CoverageReportArgs){
  const notes=[
  'Общий отток включает розницу, опт и неизвестный канал; замены — часть этого оттока, не прибавляются повторно. Прогноз ориентируется только на обычные розничные выдачи, без опта и связанных замен.',
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
- 'Свободно по группе — сумма неотрицательных доступных остатков; нехватка резерва учитывается отдельно. Темп — обычные розничные выдачи / дни периода. Дни запаса рассчитываются при отсутствии выявленных пробелов и не менее 5 единиц, 3 дат и 3 заказов. При нулевом свободном остатке и зарегистрированном оттоке — 0 дней.',
+ 'Свободно по группе — сумма неотрицательных доступных остатков; нехватка резерва учитывается отдельно. Темп — обычные розничные выдачи / дни окна прогноза (30 или 90). Дни запаса: 30 завершённых дней; при недостатке наблюдений и наличии недавней розничной выдачи — до 90 дней без выявленных пробелов. Требуются не менее 5 единиц, 3 дат и 3 заказов. При нулевом свободном остатке и зарегистрированном оттоке — 0 дней.',
  'История старых выдач, возвратов и обменов может быть неполной. '+(gaps?'Без журнала: '+gaps.unjournaledLines+'; частично отражены: '+(gaps.partiallyJournaledLines??0)+'; без канала: '+(gaps.unknownChannelDispatches??0)+'; выдачи без идентификатора: '+gaps.unidentifiedDispatches+'; остатки без идентификатора: '+gaps.unidentifiedStock+'.':''),
  ...(coverage.historyIncomplete?['Обнаружены пробелы в истории точки за период. Положительный прогноз не рассчитывается; нулевой остаток остаётся фактом.']:[]),
  ...(!coverage.reserveModel?['Учёт резервов не подтверждён; прогноз не рассчитывается.']:[]),

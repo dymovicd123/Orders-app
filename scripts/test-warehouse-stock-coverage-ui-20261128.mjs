@@ -26,10 +26,7 @@ const check=(x,m)=>{if(!x)throw Error(m)}
 const click=async el=>{check(el,'Missing click target');el.click();await sleep(100)}
 ;(async()=>{try{
  await sleep(400)
- const period=document.querySelector('.coverage-period-control');check(period.textContent.includes('Период выдач')&&period.textContent.includes('3 месяца'),'Clear history period labels')
- await click(period.querySelector('button:nth-child(2)'))
- check(window.lastCoverageDays==='60'&&document.querySelector('.coverage-date').textContent.includes('60 дней'),'Month label preserves exact 60-day API window')
- await click(period.querySelector('button:first-child'))
+ check(!document.querySelector('.coverage-period-control'),'fixed forecast window')
  check(window.lastCoverageDays==='30','Default period restored')
  const downloads=[];const makeUrl=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>{downloads.push({blob});return makeUrl(blob)};HTMLAnchorElement.prototype.click=function(){downloads[downloads.length-1].name=this.download}
  for(const [label,ext] of [['Отчёт Excel','.xlsx'],['Отчёт Word','.docx']]){
@@ -55,11 +52,10 @@ const click=async el=>{check(el,'Missing click target');el.click();await sleep(1
  check(document.querySelectorAll('.tile-no-stock').length===1,'Known zero without demand retained')
  check(document.querySelectorAll('.tile-not-stocked').length===1,'Unknown stock retained')
  check([...cards()].some(row=>row.querySelector('.coverage-size-title strong').textContent==='46'),'Exact size visible')
- check([...cards()].every(row=>row.querySelector('.coverage-size-main b')&&!row.querySelector('.coverage-size-secondary')),'One compact metric per size')
+ check([...cards()].every(row=>row.querySelector('.coverage-size-main b')&&row.querySelector('.coverage-size-days')&&row.querySelector('.coverage-size-issued')),'Three fixed metrics per size')
  check(document.querySelectorAll('.coverage-group-metrics').length===3,'Group-level summary visible')
  check(!document.getElementById('mount').textContent.includes('12345')&&!document.getElementById('mount').textContent.includes('SKU'),'No internal IDs in user text')
- await click(document.querySelector('.coverage-assortment-actions .coverage-switch button:nth-child(2)'))
- check([...cards()].every(row=>row.getAttribute('aria-label').includes('Выдано за 30 дн.')),'Metric switch changes size value')
+ check([...cards()].every(row=>row.getAttribute('aria-label').includes('Дней запаса:')),'Fixed accessible metrics')
  await click(document.querySelector('.coverage-extra-toggle'))
  check([...cards()].some(row=>row.classList.contains('is-dimmed')),'Risk highlight dims other sizes')
  await click(cards()[0])

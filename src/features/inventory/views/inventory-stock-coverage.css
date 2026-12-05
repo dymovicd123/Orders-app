@@ -97,3 +97,5 @@
 .coverage-days-summary b{font-size:1rem}.coverage-size-tile{width:76px;min-height:67px;justify-content:flex-start}.coverage-size-days{font-size:.74rem;line-height:1.25;color:var(--demand-muted);font-variant-numeric:tabular-nums;white-space:nowrap}.coverage-size-unit{font-size:.66rem;font-weight:600}.tile-empty .coverage-size-days,.tile-low .coverage-size-days{color:var(--tile-fg)}
 @media(max-width:780px){.coverage-model-head{grid-template-columns:repeat(2,minmax(0,1fr))}.coverage-size-tile{width:70px}}
 @media(max-width:560px){.coverage-size-tile{width:68px;padding:5px 6px}}
+
+.coverage-size-tile{min-height:88px;width:78px}.coverage-size-issued{font-size:.68rem;color:var(--demand-muted);line-height:1.2}.coverage-size-days{font-weight:700}.coverage-size-main>b{white-space:nowrap}.coverage-size-unit{font-weight:500}@media(max-width:560px){.coverage-size-tile{width:72px}}
