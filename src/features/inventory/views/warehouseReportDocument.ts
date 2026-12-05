@@ -280,7 +280,6 @@ export async function buildDemandStatisticsDocx(args:{
   for(const [name,field] of [
     ['Материалы','material'],['Длина','length'],['Пол','gender'],
   ] as const)lines.push(...ranked(name,demandRank(rows,field),all))
-  if(args.coverage.modelDemand)lines.push(...sectionBanner('Спрос моделей','По розничным заказам всей модели за период, независимо от отправки'),table(['Модель','Заказано','В день','Свободно','Дней запаса','Сигнал / данные'],d.modelForecasts.map(m=>[m.name,stockQty(m.forecast?.ordered??null),fmt(m.forecast?.rate??null,1),stockQty(m.forecast?.free??null),fmt(m.forecast?.daysLeft??null,1),(m.forecast?.hot?'Хит заканчивается · ':'')+(m.forecast?.complete?'История заказов':'Неполные данные')]),[29,13,12,13,14,19]))
  lines.push(...sectionBanner('Подробности по моделям',
     'Для каждой модели — исполнения и все точные варианты.'))
   const byModel=groupBy(rows,r=>r.product)
@@ -492,6 +491,7 @@ export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Bl
   lines.push(table(['Модель','Свободно учтено','Выдано','Нехватка резерва','С риском / без свободных','Запас, оценка дн.'],
    models.map(m=>{const t=totalsFor(m.rows);return [m.name,stockQty(t.free),stockQty(t.issued),t.shortage,t.risk+' / '+t.zero,t.observedCoverage===null?'—':fmt(t.observedCoverage,1)]}),[29,13,12,14,17,15]))
  }
+  if(args.coverage.modelDemand)lines.push(...sectionBanner('Спрос моделей','По розничным заказам всей модели за период, независимо от отправки'),table(['Модель','Заказано','В день','Свободно','Дней запаса','Сигнал / данные'],d.modelForecasts.map(m=>[m.name,stockQty(m.forecast?.ordered??null),fmt(m.forecast?.rate??null,1),stockQty(m.forecast?.free??null),fmt(m.forecast?.daysLeft??null,1),(m.forecast?.hot?'Хит заканчивается · ':'')+(m.forecast?.complete?'История заказов':'Неполные данные')]),[29,13,12,13,14,19]))
  lines.push(...sectionBanner('Подробности по моделям','Все исполнения, цвета и размеры выборки. Каждый размер содержит остаток, резерв, выдачи, скорость и дни запаса.'))
  for(const m of models){
    lines.push(modelHeading(m.name),paragraph(stockTotalsText(m.rows),{size:18,color:palette.muted,after:100}))
