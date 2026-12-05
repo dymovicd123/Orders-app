@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6ce0a75c606fffb1deca2460f2cdc149ba49e0d3
+          ref: dcff1af6f8e4cbe0f35df2731f393e2e056c15a7
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -51,5 +51,9 @@ jobs:
             console.log('REALIZATION',JSON.stringify({startDate,endDate,quality:data.realization,variants:data.variants.length}))
             console.log('PROFIT_PREFLIGHT',JSON.stringify({startDate,endDate,orders:data.orderCount,revenue:data.orderRevenue,covered:a.coveredRevenue,cost:a.knownCost,expenseTotal:a.expenseTotal,result:a.result,net:a.net,issues:a.issues,groups:a.expenseGroups}))
           }
+          const returnAudit=await db.prepare("SELECT r.id, r.order_id AS orderId,r.return_date AS date,r.amount,o.shipping_status AS shipping,o.pricing_mode AS pricing,up.id AS unified,(SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id) AS lines,(SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id AND ri.physical_tracking=1) AS tracked,(SELECT COUNT(*) FROM return_v2_legacy_baseline_returns lb WHERE lb.return_id=r.id) AS baselined,(SELECT COUNT(*) FROM order_dispatches d WHERE d.order_id=r.order_id) AS dispatches,(SELECT COUNT(*) FROM exchanges e WHERE e.refund_return_id=r.id AND e.status<>'cancelled') AS exchangeRefund,(SELECT COUNT(*) FROM return_v2_postings v WHERE v.order_id=r.order_id) AS prototype FROM returns r JOIN orders o ON o.id=r.order_id LEFT JOIN return_v2_unified_postings up ON up.return_id=r.id WHERE r.return_date BETWEEN ? AND ? AND r.status<>'cancelled' AND o.order_status<>'deleted' ORDER BY r.id").bind('2026-11-01','2026-12-05').all()
+          console.log('RETURN_AUDIT',JSON.stringify(returnAudit.results.map(r=>({date:r.date,id:r.id,orderId:r.orderId,pricing:r.pricing,shipping:r.shipping,unified:r.unified!==null,lines:r.lines,tracked:r.tracked,baselined:r.baselined,dispatches:r.dispatches,exchangeRefund:r.exchangeRefund,prototype:r.prototype}))))
+          const exchangeAudit=await db.prepare("SELECT e.id,e.order_id AS orderId,e.exchange_date AS date,(SELECT COUNT(*) FROM exchange_items ei WHERE ei.exchange_id=e.id) AS lines,(SELECT COUNT(*) FROM critical_operations co WHERE co.target_type='exchange' AND co.target_id=e.id AND co.operation_type='exchange_set_create' AND co.status='completed') AS plan,(SELECT COUNT(*) FROM exchange_order_item_price_corrections c WHERE c.exchange_id=e.id) AS corrected,(SELECT COUNT(*) FROM order_dispatches d WHERE d.order_id=e.order_id) AS dispatches FROM exchanges e JOIN orders o ON o.id=e.order_id WHERE e.exchange_date BETWEEN ? AND ? AND e.status<>'cancelled' AND o.order_status<>'deleted' ORDER BY e.id").bind('2026-11-01','2026-12-05').all()
+          console.log('EXCHANGE_AUDIT',JSON.stringify(exchangeAudit.results))
           console.log('READ_ONLY_OK',JSON.stringify({queries,rowsRead}))
           NODE
