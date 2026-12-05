@@ -1,5 +1,5 @@
 import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
-import { readWholesaleCatalogUnitCost, normalizeSalesChannel, isWholesaleOrder, readWholesaleCostSnapshots } from './wholesale-margin.ts'
+import { readWholesaleOrderItemCost, normalizeSalesChannel, isWholesaleOrder, readWholesaleCostSnapshots } from './wholesale-margin.ts'
 import { normalizeDeliveryExpenses, requireDeliveryExpenseSchema, saveCreatedOrderDeliveryExpenses, type DeliveryExpense } from './delivery-expenses.ts'
 import { assertActivePaymentMethod, assertActivePaymentMethods } from './payment-method-validation.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
@@ -1046,8 +1046,8 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         }
 
         await assertCreateOrderShortageDecisions(db, normalizedItems, preResolvedCatalog);
-        const wholesaleUnitCosts = wholesale ? await Promise.all(preResolvedCatalog.map(identity =>
-          readWholesaleCatalogUnitCost(db, identity.productId || 0, identity.variantId || 0))) : undefined;
+        const wholesaleUnitCosts = wholesale ? await Promise.all(preResolvedCatalog.map((identity,index) =>
+          readWholesaleOrderItemCost(db, identity.productId || 0, identity.variantId || 0, normalizedItems[index]))) : undefined;
         const customerId = await upsertCustomerIdentityForOrderCreate(db, customerPhone, customerName, city, createdAt);
         plan = {
           externalId,
@@ -2231,8 +2231,12 @@ export async function updateOrderCritical(
           const old=priorCosts.get(toInt(raw.orderItemId,0));
           const resolved=rewritePreResolvedCatalog![index];
           if(old && old.variant_id && old.product_id===resolved.productId && old.variant_id===resolved.variantId) return old.wholesale_unit_cost_snapshot;
-          if(old && !old.variant_id && !resolved.variantId) return null;
-          return readWholesaleCatalogUnitCost(db,resolved.productId||0,resolved.variantId||0);
+          const item=nextItems[index];
+          if(old && !old.variant_id && !resolved.variantId && old.product_id===resolved.productId &&
+             Boolean(old.is_workshop)===item.isWorkshop && cleanText(old.material_snapshot)===cleanText(item.material) &&
+             cleanText(old.length_snapshot)===cleanText(item.length) && cleanText(old.audience_type)===item.audienceType &&
+             old.wholesale_unit_cost_snapshot!==null)return old.wholesale_unit_cost_snapshot;
+          return readWholesaleOrderItemCost(db,resolved.productId||0,resolved.variantId||0,item);
         }));
       })():undefined;
 
