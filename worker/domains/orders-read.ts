@@ -766,15 +766,17 @@ export async function listOrders(db: D1Database, url: URL) {
 
 
 export async function listOpenDebtOrders(db: D1Database, url: URL) {
+  const scope=url.searchParams.get('salesChannel')==='retail'?" AND o.sales_channel='retail'":'';
+  const historyScope=scope.replaceAll('o.','ho.');
   const limit = Math.min(1000, Math.max(50, toInt(url.searchParams.get('limit'), 500)));
   const offset = Math.max(0, toInt(url.searchParams.get('offset'), 0));
   const [summary, rows, historyRows] = await Promise.all([
     db.prepare(
       `SELECT COUNT(*) AS count, COALESCE(SUM(o.debt_amount), 0) AS total_debt,
-              (SELECT COUNT(*) FROM payments hp JOIN orders ho ON ho.id = hp.order_id WHERE hp.payment_kind = 'debt_close' AND ho.order_status <> 'deleted') AS debt_close_count,
-              (SELECT COALESCE(SUM(hp.amount), 0) FROM payments hp JOIN orders ho ON ho.id = hp.order_id WHERE hp.payment_kind = 'debt_close' AND ho.order_status <> 'deleted') AS debt_close_amount
+              (SELECT COUNT(*) FROM payments hp JOIN orders ho ON ho.id = hp.order_id WHERE hp.payment_kind = 'debt_close' AND ho.order_status <> 'deleted'${historyScope}) AS debt_close_count,
+              (SELECT COALESCE(SUM(hp.amount), 0) FROM payments hp JOIN orders ho ON ho.id = hp.order_id WHERE hp.payment_kind = 'debt_close' AND ho.order_status <> 'deleted'${historyScope}) AS debt_close_amount
        FROM orders o
-       WHERE o.debt_amount > 0 AND o.order_status NOT IN ('deleted', 'archived')`
+       WHERE o.debt_amount > 0 AND o.order_status NOT IN ('deleted', 'archived')${scope}`
     ).first<Record<string, unknown>>(),
     db.prepare(
       `SELECT o.id, o.external_id, o.order_date, o.manager_id,
@@ -786,7 +788,7 @@ export async function listOpenDebtOrders(db: D1Database, url: URL) {
        FROM orders o
        LEFT JOIN managers m ON m.id = o.manager_id
        LEFT JOIN customers c ON c.id = o.customer_id
-       WHERE o.debt_amount > 0 AND o.order_status NOT IN ('deleted', 'archived')
+       WHERE o.debt_amount > 0 AND o.order_status NOT IN ('deleted', 'archived')${scope}
        ORDER BY o.order_date DESC, o.id DESC
        LIMIT ? OFFSET ?`
     ).bind(limit, offset).all<Record<string, unknown>>(),
@@ -800,7 +802,7 @@ export async function listOpenDebtOrders(db: D1Database, url: URL) {
        JOIN orders o ON o.id = p.order_id
        LEFT JOIN managers m ON m.id = o.manager_id
        LEFT JOIN customers c ON c.id = o.customer_id
-       WHERE p.payment_kind = 'debt_close' AND o.order_status <> 'deleted'
+       WHERE p.payment_kind = 'debt_close' AND o.order_status <> 'deleted'${scope}
        ORDER BY p.payment_date DESC, p.id DESC
        LIMIT 300`
     ).all<Record<string, unknown>>(),
