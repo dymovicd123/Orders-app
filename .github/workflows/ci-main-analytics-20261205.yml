@@ -1,0 +1,59 @@
+name: Main analytics acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'worker/domains/business-*.ts'
+      - 'worker/domains/warehouse-*.ts'
+      - 'worker/domains/realized-profit.ts'
+      - 'migrations/0151_business_profit_period_close.sql'
+      - 'src/features/finance/**'
+      - 'src/features/inventory/views/**'
+      - '.github/workflows/ci-main-analytics-20261205.yml'
+permissions:
+  contents: read
+jobs:
+  analytics:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Guard production configuration and unrelated dependency changes
+        run: |
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_name": "orders_db_prod"' wrangler.jsonc
+          test -z "$(git diff --name-only ${{ github.event.pull_request.base.sha }} HEAD -- wrangler.jsonc package.json package-lock.json)"
+      - name: Financial calculations, historical snapshots and reports
+        run: |
+          node scripts/test-business-profit-20261205.mjs
+          node scripts/test-automatic-profit-20261205.mjs
+          node scripts/test-realized-profit-20261205.mjs
+          node scripts/test-business-performance-20261205.mjs
+          node scripts/test-business-performance-browser-20261205.mjs
+      - name: Stock forecasts and demand
+        run: |
+          node scripts/test-warehouse-stock-coverage-20261128.mjs
+          node scripts/test-stock-exposure-20261205.mjs
+          node scripts/test-stage05-warehouse-demand.mjs
+          node scripts/test-warehouse-stock-coverage-ui-20261128.mjs
+          node scripts/test-warehouse-stock-coverage-reports-20261128.mjs
+          node scripts/test-stock-coverage-workspace-20261205.mjs
+          node scripts/test-model-trend-history-20261205.mjs
+          node scripts/test-warehouse-model-trends-20261205.mjs
+      - name: Warehouse capital, navigation and native exports
+        run: |
+          node scripts/test-warehouse-capital-readonly-20261110.mjs
+          node scripts/test-warehouse-capital-history-20261205.mjs
+          node scripts/test-warehouse-capital-analytics-browser-20261205.mjs
+          node scripts/test-warehouse-capital-ux-full-word-20261111.mjs
+          node scripts/test-warehouse-reports-navigation-20261111.mjs
+          node scripts/test-warehouse-reports-excel-20261110.mjs
+          node scripts/test-warehouse-report-documents-20261111.mjs
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=moderate
