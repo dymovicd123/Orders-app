@@ -32,16 +32,11 @@ jobs:
             if(!/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)||/\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|ALTER\s+TABLE|DROP\s+TABLE|CREATE\s+TABLE)\b/i.test(sql))throw Error('Read-only adapter denied statement')
             function bind(...params){async function query(){const r=await fetch(api+'/d1/database/'+prod+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})});const v=await r.json();if(!r.ok||!v.success||!v.result[0].success)throw Error('D1 '+JSON.stringify(v.errors));return v.result[0]}return {bind,all:query,first:async(col)=>{const r=(await query()).results[0]??null;return col?r?.[col]??null:r},raw:async()=>{const r=await query();return r.results.map(Object.values)}}}return bind()
           }}
-          const all=(await db.prepare("SELECT id,name,category,is_active FROM catalog_products").all()).results
-          const candidates=all.filter(x=>/этно|жилет/i.test(x.name))
-          console.log('PRODUCTS',JSON.stringify(candidates))
-          const exact=candidates.filter(x=>/этно.*жилет|жилет.*этно/i.test(x.name)||x.id===127)
-          for(const p of exact){
-            console.log('POSITIONS',JSON.stringify({p,rows:(await db.prepare('SELECT sp.id,sp.category AS pos_category,sp.material,sp.length,sp.is_active,ep.category,ep.cost_price,ep.sale_price,ep.wholesale_sale_price,ep.updated_at FROM catalog_stock_positions sp LEFT JOIN catalog_execution_prices ep ON sp.id=ep.stock_position_id WHERE sp.product_id=?').bind(p.id).all()).results}))
-            console.log('VARIANTS',JSON.stringify({p:p.id,rows:(await db.prepare('SELECT id,stock_position_id,material,length,category,is_active FROM catalog_variants WHERE product_id=? LIMIT 30').bind(p.id).all()).results}))
-            console.log('HISTORY',JSON.stringify({p:p.id,rows:(await db.prepare("SELECT i.order_id,i.id,i.product_name_snapshot,i.material_snapshot,i.length_snapshot,i.audience_type,i.quantity,i.wholesale_unit_cost_snapshot,o.order_date,o.order_status FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.product_id=? AND i.wholesale_unit_cost_snapshot IS NOT NULL AND o.order_status NOT IN ('deleted','archived') AND o.id NOT IN (2625,2629) ORDER BY i.id DESC LIMIT 30").bind(p.id).all()).results}))
-          }
-          console.log('ALIASES',JSON.stringify((await db.prepare('SELECT alias_key,raw_value,product_id FROM catalog_product_aliases WHERE product_id=?').bind(127).all()).results))
-          console.log('SETTLEMENT',JSON.stringify((await db.prepare('SELECT order_item_id,quantity,unit_cost,amount_delta,event_type FROM workshop_settlement_events WHERE order_id=?').bind(2627).all()).results))
-          console.log('SHYNAR_STATE',JSON.stringify((await db.prepare('SELECT id,order_status,archived_at FROM orders WHERE id IN (2625,2629)').all()).results))
+          const names=['ЭТНО ЖИЛЕТ','Этно жилет','этно жилет','ЭТНО-ЖИЛЕТ','Этно-жилет']
+          const rows=(await db.prepare("SELECT i.order_id,i.id,i.product_name_snapshot,i.product_id,i.material_snapshot,i.length_snapshot,i.audience_type,i.wholesale_unit_cost_snapshot,o.order_date,o.order_status FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.product_name_snapshot IN (?,?,?,?,?) AND o.id NOT IN (2625,2629) ORDER BY i.id DESC LIMIT 60").bind(...names).all()).results
+          console.log('NAME_HISTORY',JSON.stringify(rows))
+          const cols=(await db.prepare("SELECT name FROM pragma_table_info('workshop_tasks')").all()).results.map(x=>x.name)
+          console.log('WORKSHOP_SCHEMA',JSON.stringify(cols))
+          const fs=['id','order_id','order_item_id','product_name_snapshot','product_name','status','quantity','unit_cost','cost_price','cost_amount','total_cost','workshop_cost','price','material_snapshot','length_snapshot','size_snapshot'].filter(x=>cols.includes(x))
+          if(cols.includes('order_id'))console.log('WORKSHOP',JSON.stringify((await db.prepare('SELECT '+fs.join(',')+' FROM workshop_tasks WHERE order_id=?').bind(2627).all()).results))
           NODE
