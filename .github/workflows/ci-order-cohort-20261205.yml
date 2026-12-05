@@ -23,6 +23,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: node scripts/test-order-profit-cohort-20261205.mjs
       - run: node scripts/test-client-analytics-rules-20261205.mjs
+      - run: node scripts/test-order-revenue-bridge-20261205.mjs
       - run: node scripts/test-business-performance-20261205.mjs
       - run: node scripts/test-automatic-profit-20261205.mjs
       - run: node scripts/test-realized-profit-20261205.mjs
