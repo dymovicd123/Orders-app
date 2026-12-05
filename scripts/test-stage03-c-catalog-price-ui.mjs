@@ -33,7 +33,7 @@ check(!groups.includes("priceKey(stockPositionId, size"), 'Size/age must not bec
 
 check(groups.includes("fetch('/api/catalog/execution-prices'"), 'Price editor must use the bounded Stage03 backend route')
 check(groups.includes("method: 'PUT'"), 'Price save must use full-pair PUT semantics')
-check(groups.includes('JSON.stringify({ stockPositionId, category, costPrice, salePrice })'), 'Price save must submit the complete pair')
+check(groups.includes('JSON.stringify({ stockPositionId, category, costPrice, salePrice, wholesaleSalePrice })'), 'Price save must submit the complete pair')
 check(groups.includes("credentials: 'include'"), 'Price save must preserve authenticated admin session')
 check(groups.includes('type="number"') && groups.includes('min="0"') && groups.includes('step="1"'), 'Price inputs must constrain whole non-negative KZT')
 check(groups.includes('placeholder="Не указана"'), 'Unset price must stay visibly distinct from zero')

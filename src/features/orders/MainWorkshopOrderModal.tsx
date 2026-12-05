@@ -41,7 +41,17 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
  const [sizeRows,setSizeRows]=useState<{size:string;quantity:string;unitPrice:string;manualPrice:boolean}[]>(()=>defaults?.size?[{size:clean(defaults.size),quantity:clean(defaults.quantity??1),unitPrice:clean(defaults.unitPrice),manualPrice:defaults.unitPrice!=null}]:[])
  const [customSize,setCustomSize]=useState('')
  const sizeOptions=[...new Map(['БЕЗ РАЗМЕРА',...(item.audienceType==='ДЕТСКИЙ'?(suggestions?.childAges||[]):(suggestions?.sizes||[])),...sizeRows.map(row=>row.size)].filter(x=>x.trim()).map(x=>[sizeKey(x),x])).values()]
- const priceFor=(size:string)=>findExactExistingManualVariant({...item,size},catalogVariants)?.salePrice??null
+ const priceFor=(size:string)=>{
+  const exact=findExactExistingManualVariant({...item,size},catalogVariants)
+  if(exact)return exact.salePrice
+  if(!item.productName.trim()||!item.audienceType||!item.material.trim()||!item.length.trim())return null
+  const category=item.audienceType==='ДЕТСКИЙ'?'child':'adult'
+  const matches=catalogVariants.filter(row=>sizeKey(row.productName)===sizeKey(item.productName)&&row.category===category&&sizeKey(row.material||'СТАНДАРТ')===sizeKey(item.material)&&sizeKey(row.length||'СТАНДАРТ')===sizeKey(item.length))
+  const prices=new Set(matches.map(row=>row.salePrice))
+  return prices.size===1?(matches[0]?.salePrice??null):null
+ }
+ const [singlePriceEdited,setSinglePriceEdited]=useState(Boolean(initial||defaults?.unitPrice!=null))
+ const singlePrice=singlePriceEdited?item.unitPrice:(priceFor(item.size)==null?item.unitPrice:String(priceFor(item.size)))
  const rowPrice=(row:typeof sizeRows[number])=>row.manualPrice?row.unitPrice:(priceFor(row.size)==null?row.unitPrice:String(priceFor(row.size)))
  const toggleSize=(size:string)=>{
   const value=size.trim()
@@ -69,7 +79,7 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
  },[])
  const save=(event:FormEvent)=>{
   event.preventDefault()
-  const qty=Number(item.quantity),price=Number(item.unitPrice)
+  const qty=Number(item.quantity),price=Number(singlePrice)
   if(!item.productName.trim()){setError('Укажите название товара.');return}
   const missing=[
    [item.audienceType,'тип'],[item.gender,'пол'],[item.color,'цвет'],
@@ -84,7 +94,7 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
    setError('Выберите другой '+(quickChange==='size'?'размер или возраст':'цвет')+'. Для прежнего варианта используйте его карточку.');return
   }
   if(!multiSize&&(!Number.isSafeInteger(qty)||qty<1)){setError('Количество должно быть целым числом больше нуля.');return}
-  if(!multiSize&&(!item.unitPrice.trim()||!Number.isFinite(price)||price<0)){setError('Укажите цену продажи в тенге.');return}
+  if(!multiSize&&(!singlePrice.trim()||!Number.isSafeInteger(price)||price<0)){setError('Укажите цену продажи в тенге.');return}
   if(isWorkshop&&item.workshopUrgent&&!item.workshopDueDate){setError('Для срочного заказа укажите дату готовности.');return}
   const buildItem=(size:string,quantity:number,unitPrice:number):WorkshopOrderFields=>({
    productName:item.productName.trim(),audienceType:item.audienceType,gender:item.gender,
@@ -174,7 +184,7 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
       {multiSize&&<div className="main-workshop-field" style={{marginTop:12}}>
        <strong>{item.audienceType==='ДЕТСКИЙ'?'Возраст':'Размеры'} *</strong>
        <div role="group" aria-label="Выбор размеров" style={{display:'flex',flexWrap:'wrap',gap:8,maxHeight:160,overflowY:'auto',padding:4}}>
-        {sizeOptions.map(size=><label key={sizeKey(size)} style={{display:'inline-flex',alignItems:'center',gap:6,border:'1px solid var(--border, #d5ddeb)',borderRadius:8,padding:'7px 10px',cursor:'pointer'}}><input type="checkbox" checked={sizeRows.some(row=>sizeKey(row.size)===sizeKey(size))} onChange={()=>toggleSize(size)}/>{size}</label>)}
+        {sizeOptions.map(size=><label key={sizeKey(size)} style={{display:'inline-flex',alignItems:'center',gap:6,border:'1px solid var(--border, #d5ddeb)',borderRadius:8,padding:'7px 10px',cursor:'pointer'}}><input type="checkbox" style={{width:16,height:16,minHeight:0,padding:0,flexShrink:0}} checked={sizeRows.some(row=>sizeKey(row.size)===sizeKey(size))} onChange={()=>toggleSize(size)}/>{size}</label>)}
        </div>
        <div style={{display:'flex',gap:8,alignItems:'end'}}>
         <label style={{flex:1}}>Другой размер<input value={customSize} onChange={event=>setCustomSize(event.target.value)} placeholder="Введите размер" onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();if(customSize.trim()&&!sizeRows.some(row=>sizeKey(row.size)===sizeKey(customSize)))toggleSize(customSize);setCustomSize('')}}}/></label>
@@ -213,7 +223,7 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
         <input type="number" min="1" step="1" value={item.quantity} onChange={e=>set('quantity',e.target.value)}/>
        </label>
        <label className="main-workshop-field">Цена за штуку, ₸ *
-        <input type="number" min="0" step="1" value={item.unitPrice} onChange={e=>set('unitPrice',e.target.value)} placeholder="Цена продажи"/>
+        <input type="number" min="0" step="1" value={singlePrice} onChange={e=>{setSinglePriceEdited(true);set('unitPrice',e.target.value)}} placeholder="Цена продажи"/>
        </label>
       </div>}
      </fieldset>
