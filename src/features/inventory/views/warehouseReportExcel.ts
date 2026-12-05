@@ -1,3 +1,5 @@
+import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
+import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
 import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
@@ -576,5 +578,23 @@ export function buildModelTrendsXlsx(args:{data:TrendResponse;choice:TrendChoice
  ],[43,26,26]),
  reportSheet('Модели','СРАВНЕНИЕ МОДЕЛЕЙ',subtitle,['Модель','Было, шт.','Стало, шт.','Изменение, шт.','Изменение, %','Состояние','Было всего','Стало всего','Было возвратов','Стало возвратов','Было с ценой','Стало с ценой','Было стоимость, ₸','Стало стоимость, ₸'],records,[36,17,17,19,19,37,16,16,19,19,18,18,26,26]),
  reportSheet('Методика','КАК ЧИТАТЬ ДАННЫЕ',subtitle,['Описание'],[[T(trendNote)]],[115])
+ ])
+}
+
+export function buildBusinessPerformanceXlsx(data:PerformanceSnapshot):Uint8Array{
+ const sub=data.startDate+' — '+data.endDate+' · '+performanceChannelLabel(data.channel),v=(n:number|null)=>n===null?T('—'):MONEY(n)
+ const rows=[[T('Отправленные заказы по дате оформления'),N(data.orderCount),v(data.orderRevenue),T('—'),T('—'),T('—')],
+ [T('Не распределено'),N(data.unallocatedOrders),v(data.unallocatedRevenue),T('—'),T('—'),T('—')],
+ [T('Архив без детализации, все статусы'),N(data.retainedOrders),v(data.retainedRevenue),T('—'),T('—'),T('—')],
+ [T('Продажи без себестоимости'),N(data.unknownQuantity),v(data.unknownRevenue),T('—'),T('—'),T('—')],
+ ...([['Опт · подтверждённая часть',data.historical],['Розница · оценка',data.estimated]] as const).map(([name,p])=>[T(name),N(p.quantity),p.quantity?v(p.revenue):T('—'),p.quantity?v(p.cost):T('—'),p.quantity?v(p.profit):T('—'),p.margin===null?T('—'):N(Math.round(p.margin*100)/100)])]
+ return packageSheets([
+ reportSheet('Прибыльность','АНАЛИТИКА ПРИБЫЛЬНОСТИ',sub,['Показатель','Количество','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],rows,[48,18,25,25,25,18]),
+ reportSheet('Модели','ПРИБЫЛЬНОСТЬ МОДЕЛЕЙ',sub,['Модель','Канал','Метод','Количество, шт.','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],data.models.map(m=>[T(m.name),T(performanceChannelLabel(m.channel)),T(marginBasisLabel(m.basis)),N(m.quantity),v(m.revenue),v(m.cost),v(m.profit),m.margin===null?T('—'):N(Math.round(m.margin*100)/100)]),[35,18,39,19,23,24,24,17]),
+ reportSheet('ДДС','РАСХОДЫ ДДС · ВСЯ КОМПАНИЯ',sub,['Категория','Статья','Сумма, ₸'],data.expenses.dds.map(r=>[T(r.category),T(r.article),v(r.amount)]),[35,40,23]),
+ reportSheet('Цех и реклама','ОТДЕЛЬНЫЕ ИСТОЧНИКИ · ВСЯ КОМПАНИЯ',sub,['Источник','Показатель','Тенге','Доллары США','Количество'],[
+ [T('Цех'),T('Начислено за работу'),v(data.expenses.workshop.charged),T('—'),T('—')],[T('Цех'),T('Выплачено за вычетом отмен'),v(data.expenses.workshop.paid),T('—'),T('—')],[T('Цех'),T('Записи готовности без цены за период'),T('—'),T('—'),N(data.expenses.workshop.unpriced)],
+ ...data.expenses.target.map(r=>[T('Реклама'),T(r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type),r.kztMinor===null?T('—'):N(r.kztMinor/100),r.usdMinor===null?T('—'):N(r.usdMinor/100),N(r.days)])],[22,43,23,23,19]),
+ reportSheet('Методика','ОГРАНИЧЕНИЯ',sub,['Описание'],[[T(performanceNote)]],[115])
  ])
 }
