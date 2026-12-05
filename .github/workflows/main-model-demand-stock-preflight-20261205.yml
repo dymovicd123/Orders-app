@@ -1,0 +1,88 @@
+name: Main model demand and stock capital reconciliation
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-model-demand-stock-preflight-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-model-demand-stock-preflight-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b251515962e9a8a29e4c9303096f2560504a65d7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readStockCoverage} from './worker/domains/warehouse-stock-coverage.ts'
+          import {readModelTrendHistory} from './worker/domains/warehouse-model-trend-history.ts'
+          import {readWarehouseCapital} from './worker/domains/warehouse-capital.ts'
+          import {modelsWithoutSales,capitalTurnover} from './shared/warehouse-capital-analysis.ts'
+          import {groupModels,demandForModel,totalsFor} from './src/features/inventory/views/stockCoverageReportData.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const startDate='2026-12-01',endDate='2026-12-05',month='2026-12',admin={id:1,role:'admin'},p={startDate,endDate,salesChannel:'all'}
+          const activeTest=(await get('/workers/scripts/orders-app-branch2/deployments')).deployments[0].versions
+          assert(activeTest.length===1&&activeTest[0].percentage===100)
+          const tv=await get('/workers/scripts/orders-app-branch2/versions/'+activeTest[0].version_id)
+          assert(tv.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)==='0904a573-21ff-44d8-93b0-c9200f771702'))
+          console.log('ACTIVE_BOTH',JSON.stringify({main:active[0].version_id,branch2:activeTest[0].version_id}))
+          for(const source of ['warehouse','boutique'])await check('model-demand-'+source,async()=>{
+           const d=await readStockCoverage(db,url({source}));assert(d.ok,d.message)
+           const t=await readModelTrendHistory(db,d.start,d.end,'retail')
+           const groups=groupModels(d.rows),m=groups.map(g=>({name:g.name,key:g.key,forecast:demandForModel(g.rows,d),issued:totalsFor(g.rows).issued,issuedEstimate:totalsFor(g.rows).observedCoverage,oldFree:totalsFor(g.rows).free}))
+           for(const g of m){const known=t.rows.filter(r=>r.source===source&&r.productKey===g.key).reduce((n,r)=>n+r.sold,0);if(g.forecast)assert(g.forecast.ordered>=known)}
+           const physical=await one("SELECT SUM(quantity) total FROM inventory_stock WHERE inventory_source=? AND variant_id IS NOT NULL",source)
+           eq(sum(d.rows,x=>x.physical??0),physical.total,'Stock quantity '+source)
+           const hot=m.filter(x=>x.forecast?.hot)
+           const demandKnown=sum(m,x=>x.forecast?.ordered??0),demandTotal=sum(t.rows.filter(r=>r.source===source),x=>x.sold)
+           assert(demandKnown<=demandTotal)
+           console.log('MODEL_DEMAND_RECONCILED',JSON.stringify({source,period:[d.start,d.end],physical:physical.total,ordered:demandKnown,allOrdered:demandTotal,quality:d.demandQuality,forecastModels:m.filter(x=>x.forecast?.daysLeft!=null).length,hot:hot.length,hotModels:hot.map(x=>({name:x.name,...x.forecast})),selected:m.filter(x=>/ЭТНО КАРДИГАН|КЕБЕК ШАПАН/.test(x.name))}))
+          })
+          for(const days of [60,90])await check('capital-'+days,async()=>{
+           const c=await readWarehouseCapital(db,days)
+           const q=await one("SELECT SUM(CASE WHEN quantity>0 THEN quantity ELSE 0 END) total FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique')")
+           eq(c.totals.quantity,q.total,'Positive physical capital')
+           eq(c.totals.knownCost,c.totals.knownFreeCost+c.totals.knownReservedCost,'Capital identity')
+           const m=modelsWithoutSales(c.rows),t=capitalTurnover(c.turnover,'all')
+           assert(m.every(x=>x.agedQuantity<=x.quantity&&x.agedCost<=x.cost))
+           console.log('CAPITAL_RECONCILED',JSON.stringify({days,physical:c.totals.quantity,knownCost:c.totals.knownCost,missingCost:c.totals.missingCostQuantity,modelsWithoutSales:m.length,noSaleCost:sum(m,x=>x.cost),agedCost:sum(m,x=>x.agedCost),turnover:{verified:t.verified,unknown:t.unknown,average:t.average,issued:t.issued,ratio:t.ratio},quality:c.modelSalesQuality}))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
