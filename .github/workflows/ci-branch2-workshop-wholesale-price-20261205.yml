@@ -1,0 +1,27 @@
+name: Branch2 workshop sizes and wholesale catalog price
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'migrations/0150_catalog_wholesale_sale_price.sql'
+      - 'src/features/orders/MainWorkshopOrderModal.tsx'
+      - '.github/workflows/ci-branch2-workshop-wholesale-price-20261205.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-workshop-multisize-browser-20261205.mjs
+      - run: node scripts/test-stage03-c-catalog-price-ui.mjs
+      - run: node scripts/test-main-source-picker-full-order-http-20261107.mjs
+      - run: node scripts/test-wholesale-browser-20261204.mjs
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=moderate
