@@ -1,6 +1,6 @@
 import {summarizeRealized,moneyValid} from '../../shared/realized-profit.ts'
 import type {RealizedEntry,ProfitIdentity} from '../../shared/realized-profit.ts'
-import type {MarginBasis,PerformanceOrder} from '../../shared/business-performance.ts'
+import type {MarginBasis,PerformanceOrder,MissingCostItem} from '../../shared/business-performance.ts'
 import {realizedItemsSql} from './realized-profit.ts'
 export const orderProfitOrdersSql=`SELECT id,sales_channel,total_amount,pricing_mode,0 AS changed FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3) ORDER BY id LIMIT 3001`
 export const executionCostSql=String.raw`
@@ -29,6 +29,7 @@ export const orderProfitItemsWithSnapshotsSql=orderProfitItemsSql.replace('oi.qu
 export type CohortItem={itemId:number;orderId:number;channel:string;productId:number|null;variantId:number|null;name:string;material:string;length:string;gender:string;category:string;color:string;size:string;quantity:number;price:number;lineTotal:number;wholesaleCost:number|null;catalogCost:number|null;executionCost?:number|null;snapshotCostTotal?:number|null}
 export type ArchivedSales={channel:string;n:number;revenue:number}
 export function summarizeOrderProfit(orders:PerformanceOrder[],items:CohortItem[],archives:ArchivedSales[],invalid:ReadonlySet<number>,start:string,end:string){
+ const missingCostItems:MissingCostItem[]=[]
  const entries:RealizedEntry[]=[], byOrder=new Map<number,CohortItem[]>(),channels=new Map<string,{channel:string;orders:number;revenue:number;unallocatedRevenue:number}>()
  const channel=(key:string)=>{let x=channels.get(key);if(!x){x={channel:key,orders:0,revenue:0,unallocatedRevenue:0};channels.set(key,x)}return x}
  for(const i of items){const list=byOrder.get(i.orderId)||[];list.push(i);byOrder.set(i.orderId,list)}
@@ -43,6 +44,7 @@ export function summarizeOrderProfit(orders:PerformanceOrder[],items:CohortItem[
    const wholesale=o.sales_channel==='wholesale',raw=wholesale?i.wholesaleCost:i.catalogCost??i.executionCost??null
    const captured=!wholesale&&moneyValid(i.snapshotCostTotal)
    const cost=invalid.has(o.id)?null:captured?i.snapshotCostTotal!:moneyValid(raw)&&Number.isSafeInteger(raw*i.quantity)?raw*i.quantity:null
+   if(cost===null)missingCostItems.push({orderId:i.orderId,itemId:i.itemId,channel:o.sales_channel,name:i.name,productId:i.productId,variantId:i.variantId,material:i.material,length:i.length,gender:i.gender,category:i.category,color:i.color,size:i.size,quantity:i.quantity,revenue:i.lineTotal,reason:invalid.has(o.id)?'unverified_order':i.productId===null?'unlinked_product':'missing_price'})
    const basis:MarginBasis=cost!==null?(wholesale||captured?'snapshot':'estimate'):'unknown'
    const identity:ProfitIdentity={...i,modelKey:i.productId?'id:'+i.productId:'name:'+i.name,variantKey:JSON.stringify([i.variantId,i.material,i.length,i.gender,i.category,i.color,i.size])}
    entries.push({identity,date:start,quantity:i.quantity,revenue:i.lineTotal,cost,basis,kind:'sale'})
@@ -53,5 +55,5 @@ export function summarizeOrderProfit(orders:PerformanceOrder[],items:CohortItem[
  orderRevenue+=retainedRevenue;unallocatedRevenue+=retainedRevenue
  const quality={unresolvedOrders:0,unresolvedReturns:0,unresolvedExchanges:0,unresolvedShipments:0,returnsAmount:0,restoredCost:0,estimatedEvents:0,unknownEvents:0}
  const s=summarizeRealized(entries,quality,start,end)
- return {...s,realization:undefined,orderCount:orders.length+retainedOrders,orderRevenue,unallocatedOrders,unallocatedRevenue,retainedOrders,retainedRevenue,channelSales:[...channels.values()]}
+ return {...s,missingCostItems:missingCostItems.sort((a,b)=>b.revenue-a.revenue||a.orderId-b.orderId||a.itemId-b.itemId),realization:undefined,orderCount:orders.length+retainedOrders,orderRevenue,unallocatedOrders,unallocatedRevenue,retainedOrders,retainedRevenue,channelSales:[...channels.values()]}
 }

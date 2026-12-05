@@ -2,7 +2,7 @@ import {profitGroups,profitGroupEvidence,profitExecutionName} from '../../../../
 import {expenseGroupLabels} from '../../../../shared/automatic-profit.ts'
 import {profitFields,profitPeriodNote} from '../../../../shared/business-profit.ts'
 import type {ProfitClosing} from '../../../../shared/business-profit.ts'
-import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
+import {performanceChannelLabel,marginBasisLabel,performanceNote,missingCostDescription,missingCostReasonLabel} from '../../../../shared/business-performance.ts'
 import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote,trendQualityText} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
@@ -522,11 +522,13 @@ export async function buildModelTrendsDocx(args:{data:TrendResponse;choice:Trend
 export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot,mode:'summary'|'models'|'all'='all'):Promise<Blob>{
  const v=(n:number|null)=>n===null?'—':moneyRu(n),p=(n:number|null)=>n===null?'—':fmt(n,1)+'%'
  const detail=data.variants||[],channels=profitGroups(detail,r=>r.channel,r=>performanceChannelLabel(r.channel)),models=profitGroups(detail,r=>r.modelKey,r=>r.name)
+ const missingLines:Line[]=data.missingCostItems?.length?[heading('Позиции без себестоимости'),table(['Заказ / позиция','Товар / исполнение','Канал','Шт.','Продажи','Причина'],data.missingCostItems.map(r=>[String(r.orderId)+' / '+String(r.itemId),missingCostDescription(r),performanceChannelLabel(r.channel),integerRu(r.quantity),v(r.revenue),missingCostReasonLabel(r.reason)]),[15,34,11,8,13,19])]:[]
  if(mode==='models'){
   const lines:Line[]=[...banner('Склад','Прибыльность моделей',data.basis==='order'?'Товары по заказам':'Реализованные товары',new Date().toISOString(),[['Период',data.startDate+' — '+data.endDate],['Канал',performanceChannelLabel(data.channel)]]),
    table(['Модель','Шт.','Выручка','Известная себестоимость','Известная прибыль','Маржа'],models.map(g=>{const e=profitGroupEvidence(g);return [g.name+(e.partial?' *':''),integerRu(g.quantity),v(g.revenue),v(e.cost),v(e.profit),p(e.margin)]}),[26,10,17,17,18,12]),paragraph('* Неполный расчёт. Известная прибыль относится только к позициям с себестоимостью.'),
    heading('Варианты'),
    table(['Модель / вариант','Канал / метод','Шт.','Выручка','Себестоимость','Прибыль / маржа'],detail.map(r=>[r.name+' · '+profitExecutionName(r)+' · '+(r.color||'Не указано')+' · '+(r.size||'Не указано'),performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[32,18,8,14,14,14]),
+   ...missingLines,
    paragraph('Заказов без полной истории: '+data.unallocatedOrders+'; без себестоимости: '+data.unknownQuantity+'; архивных: '+data.retainedOrders+'.')]
   return Packer.toBlob(document(lines,'Прибыльность моделей'))
  }
@@ -553,6 +555,7 @@ export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot,mode
  ...([['Опт · подтверждённая часть',data.historical],...(data.retailHistorical?[['Розница · себестоимость при выдаче',data.retailHistorical] as const]:[]),['Розница · оценка',data.estimated]] as const).map(([label,r])=>[label,integerRu(r.quantity),r.quantity?v(r.revenue):'—',r.quantity?v(r.cost):'—',r.quantity?v(r.profit):'—',p(r.margin)])],[28,12,17,17,16,10]),
  ...(mode==='all'?[heading('Прибыльность моделей'),
  table(['Модель','Канал / метод','Шт.','Продажи','Себестоимость','Прибыль / маржа'],data.models.map(r=>[r.name,performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[20,24,8,15,15,18])]:[]),
+ ...missingLines,
  ...sectionBanner('Расходы всей компании','ДДС, цех и рекламный бюджет.'),
  table(['Категория ДДС','Статья','Расход'],data.expenses.dds.map(r=>[r.category,r.article,v(r.amount)]),[36,39,25]),
  paragraph('Цех: начислено за работу '+v(data.expenses.workshop.charged)+'; выплачено за вычетом отмен '+v(data.expenses.workshop.paid)+'; записей готовности без цены: '+data.expenses.workshop.unpriced+'.'),
