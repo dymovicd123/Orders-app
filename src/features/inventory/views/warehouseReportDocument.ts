@@ -417,7 +417,7 @@ const stockQty=(n:number|null)=>n===null?'—':fmt(n)+' шт.'
 const stockDays=(n:number|null)=>n===null?'—':fmt(n,1)+' дн.'
 const stockTotalsText=(rows:Row[])=>{
  const t=totalsFor(rows)
- return (t.partial?'Свободно учтено: ':'Свободно: ')+stockQty(t.free)+' · Выдано: '+stockQty(t.issued)+' · Мин. запас: '+stockDays(t.coverage)+' · С риском: '+t.risk+' · Без свободных: '+t.zero+(t.checks?' · На сверку: '+t.checks:'')
+ return (t.partial?'Свободно учтено: ':'Свободно: ')+stockQty(t.free)+' · Выдано: '+stockQty(t.issued)+' · Нехватка резерва: '+t.shortage+' шт.'+' · С риском: '+t.risk+' · Без свободных: '+t.zero+(t.checks?' · На сверку: '+t.checks:'')
 }
 function coverageTile(r:Row):TableCell{
  const state=tone(r)
@@ -453,16 +453,16 @@ export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Bl
   metricGrid([
     {label:'Модели и варианты',value:models.length+' / '+rows.length,details:'В выбранной группе',fill:palette.paleBlue},
     {label:'Варианты с риском',value:String(totals.risk),details:'Без свободных: '+totals.zero,fill:'FFF0EC'},
-    {label:'Свободно учтено',value:stockQty(totals.free),details:'Известный свободный остаток',fill:palette.paleGreen},
+    {label:'Свободно учтено',value:stockQty(totals.free),details:'Нехватка резерва: '+totals.shortage+' шт.',fill:palette.paleGreen},
     {label:'Выдано за период',value:stockQty(totals.issued),details:'На сверку: '+totals.checks+' вариантов',fill:palette.paleBlue},
   ]),
   heading('Как читать прогноз'),
   ...d.notes.map(note=>paragraph(note,{color:palette.muted,size:17,after:90})),
-  ...sectionBanner('Все модели','Сначала модели с риском дефицита. Минимальный запас относится к отдельному активному варианту.'),
+  ...sectionBanner('Все модели','Сначала модели с риском дефицита. Нехватка резерва не уменьшает свободный запас других размеров.'),
  ]
  if(models.length){
-  lines.push(table(['Модель','Свободно учтено','Выдано','Мин. запас','С риском','Без свободных'],
-   models.map(m=>{const t=totalsFor(m.rows);return [m.name,stockQty(t.free),stockQty(t.issued),stockDays(t.coverage),t.risk,t.zero]}),[35,15,13,13,12,12]))
+  lines.push(table(['Модель','Свободно учтено','Выдано','Нехватка резерва','С риском','Без свободных'],
+   models.map(m=>{const t=totalsFor(m.rows);return [m.name,stockQty(t.free),stockQty(t.issued),t.shortage,t.risk,t.zero]}),[35,15,13,13,12,12]))
  }
  lines.push(...sectionBanner('Подробности по моделям','Все исполнения, цвета и размеры выборки. Каждый размер содержит остаток, резерв, выдачи, скорость и дни запаса.'))
  for(const m of models){

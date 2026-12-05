@@ -480,9 +480,9 @@ const coverageNumber=(n:number|null,decimal=false):Cell=>n===null?T('—'):N(n,d
 const coverageStateCell=(r:Row)=>T(variantState(r),['empty','negative'].includes(tone(r))?19:r.risk==='low'?20:r.risk==='check'?21:r.risk==='ok'?22:0)
 function coverageSummaryCells(rows:Row[]):Cell[]{
  const t=totalsFor(rows)
- return [N(rows.length),coverageNumber(t.free),N(rows.filter(r=>r.free!==null).length),N(t.issued),coverageNumber(t.coverage,true),N(t.risk),N(t.zero),N(t.checks)]
+ return [N(rows.length),coverageNumber(t.free),N(rows.filter(r=>r.free!==null).length),N(t.issued),N(t.shortage),N(t.risk),N(t.zero),N(t.checks)]
 }
-const coverageHeaders=['Вариантов','Свободно учтено, шт.','С известным остатком','Выдано, шт.','Мин. запас, дней','С риском','Без свободных','На сверку']
+const coverageHeaders=['Вариантов','Свободно учтено, шт.','С известным остатком','Выдано, шт.','Нехватка резерва, шт.','С риском','Без свободных','На сверку']
 const coverageWidths=[13,18,19,15,17,13,15,13]
 export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  const d=coverageReportData(args),sub=d.subtitle+' · '+d.selection
@@ -509,6 +509,7 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  ['Нет свободных, спрос неизвестен',rows.filter(r=>r.risk==='no-stock').length],
  ['Нет записи остатка',rows.filter(r=>r.risk==='not-stocked').length],
  ['Нужно сверить',totals.checks],
+ ['Нехватка для резерва, шт.',totals.shortage],
  ['Архивные варианты',rows.filter(r=>r.risk==='archived').length],
  ] as [string,number][]) {
    const i=add([T(label,13),T(''),T(''),T(''),N(n,4)])
