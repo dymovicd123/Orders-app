@@ -4,7 +4,7 @@ export type WarehouseCapitalRow = {
   category:string; quantity:number; reserved:number; free:number;
   costPrice:number|null; salePrice:number|null;
   costValue:number|null; retailValue:number|null; grossPotential:number|null;
-  archived:boolean; overReserved:boolean;
+  archived:boolean; overReserved:boolean; modelOrdered?:number|null;
   wholesalePrice?:number|null;wholesaleValue?:number|null;history?:CapitalHistory;
 }
 export type WarehouseCapitalTotals = {
@@ -15,6 +15,7 @@ export type WarehouseCapitalTotals = {
 }
 export type WarehouseCapitalSnapshot = {
   ok:true; capturedAt:string; pricesAvailable:boolean; rows:WarehouseCapitalRow[];
+  modelSalesQuality?:{originalOrders:number;fallbackOrders:number;missingOrders:number;retainedOrders:number};
   historyPeriod?:{days:60|90;start:string;end:string;quality:{unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number;unscoped?:number;affectedProductIds?:number[]}|null};
   turnover?:CapitalTurnoverRow[];
   totals:WarehouseCapitalTotals; bySource:Record<'warehouse'|'boutique',WarehouseCapitalTotals>;

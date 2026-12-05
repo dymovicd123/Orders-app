@@ -6,7 +6,7 @@ import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../..
 import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote,trendQualityText} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
-import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import {modelsWithoutSales,capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {
@@ -387,6 +387,7 @@ export async function buildWarehouseCapitalDocx(args:{
     const idleModels=models.map(m=>({name:m.name,analysis:capitalAnalysis(m.items)})).filter(m=>m.analysis.idle.quantity>0).sort((a,b)=>b.analysis.idle.cost-a.analysis.idle.cost)
     if(idleModels.length)lines.push(table(['Модель','Свободно, шт.','Стоимость'],idleModels.map(m=>[m.name,integerRu(m.analysis.idle.quantity),m.analysis.idle.priced?moneyRu(m.analysis.idle.cost):'Не оценена']),[52,20,28]))
     else lines.push(paragraph('Подтверждённых залежавшихся вариантов нет.'))
+    if(capital.modelSalesQuality){lines.push(heading('Модели без заказов по доступной истории'),table(['Модель','Свободно, шт.','Стоимость','Длительное наличие, шт.'],modelsWithoutSales(rows).map(m=>[m.name,integerRu(m.quantity),m.priced?moneyRu(m.cost):'—',integerRu(m.agedQuantity)]),[40,20,24,16]),paragraph('Часть истории может отражать текущий состав заказов. Длительное наличие требует подтверждённой складской истории.'))}
   }
   if(capital.turnover&&choice.source==='all'){
     const t=capitalTurnover(capital.turnover,choice.category),d=(v:number|null)=>v===null?'—':fmt(v,2)
@@ -508,7 +509,7 @@ export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Bl
 
 export async function buildModelTrendsDocx(args:{data:TrendResponse;choice:TrendChoice}):Promise<Blob>{
  const {data,choice}=args,a=modelTrends(data,choice)
- const lines:Line[]=[...banner('Склад · Статистика','Динамика моделей','Два равных завершённых периода',new Date().toISOString(),[['Предыдущий',data.previous.start+' — '+data.previous.end],['Текущий',data.current.start+' — '+data.current.end],['Канал',trendChannelLabel(data.channel)],['Показатель',trendScopeLabel(data.scope)],['Источник',labelSourceFilter(choice.source)],['Категория',labelCategory(choice.category)]]),
+ const lines:Line[]=[...banner('Склад · Статистика','Динамика моделей',data.comparison==='calendar'?'Сравнение календарных месяцев':'Два равных завершённых периода',new Date().toISOString(),[['Предыдущий',data.previous.start+' — '+data.previous.end],['Текущий',data.current.start+' — '+data.current.end],['Канал',trendChannelLabel(data.channel)],['Показатель',trendScopeLabel(data.scope)],['Источник',labelSourceFilter(choice.source)],['Категория',labelCategory(choice.category)]]),
  ...sectionBanner('Общие показатели','Количество заказанных товаров и стоимость по известным ценам.'),
  table(['Показатель','Предыдущий','Текущий'],[['Заказано товаров',integerRu(a.previous.sold),integerRu(a.current.sold)],['Из них по текущему составу',integerRu(a.previous.fallback),integerRu(a.current.fallback)],['Возвраты',integerRu(a.previous.returned),integerRu(a.current.returned)],['С известной ценой',integerRu(a.previous.priced),integerRu(a.current.priced)],['Известная стоимость',a.previous.priced?moneyRu(a.previous.revenue):'—',a.current.priced?moneyRu(a.current.revenue):'—'],['Изменение, шт.','—',integerRu(a.delta)],['Изменение, %','—',a.percent===null?'—':fmt(a.percent,1)+'%']],[45,27,28]),
  heading('Все модели'),
@@ -531,7 +532,7 @@ export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot,mode
  const lines:Line[]=[...banner('Финансы','Прибыльность и расходы',data.realization?'Реализация и возвраты':data.basis==='shipment'?'Продажи по дате полной отправки':'Продажи по дате оформления',new Date().toISOString(),[['Период',data.startDate+' — '+data.endDate],['Канал',performanceChannelLabel(data.channel)]]),
  ...(data.automaticProfit?[
  ...sectionBanner('Расчёт прибыли','По данным системы'),
- table(['Показатель','Сумма, ₸'],[['Продажи',v(data.orderRevenue)],['Известная себестоимость',v(data.automaticProfit.knownCost)],['Валовая прибыль по учтённым продажам',v(data.automaticProfit.gross)],...data.automaticProfit.expenseGroups.map(r=>[expenseGroupLabels[r.group],v(r.amount)]),['Учтённые расходы',v(data.automaticProfit.expenseTotal)],['Расчётная чистая прибыль',v(data.automaticProfit.net)],['Результат по учтённым данным',v(data.automaticProfit.result)],...(data.automaticProfit.advertising?[
+ table(['Показатель','Сумма, ₸'],[['Продажи',v(data.orderRevenue)],['Известная себестоимость',v(data.automaticProfit.knownCost)],['Валовая прибыль по учтённым продажам',v(data.automaticProfit.gross)],...data.automaticProfit.expenseGroups.map(r=>[expenseGroupLabels[r.group],v(r.amount)]),['Учтённые расходы',v(data.automaticProfit.expenseTotal)],['Расчётная чистая прибыль',v(data.automaticProfit.net)],['Промежуточный результат (не чистая прибыль)',v(data.automaticProfit.result)],...(data.orderCohort?[[ 'Денежные возвраты (справочно)',v(data.orderCohort.cashRefunds)],['Закупка запасов (отдельно)',v(data.automaticProfit.stockPurchases??0)],['Расходы для уточнения',v(data.automaticProfit.unclassifiedExpenses??0)],['Комиссии пока не учитываются','—']]:[]),...(data.automaticProfit.advertising?[
  ['Таргет · в расчёте',v(data.automaticProfit.advertising.includedKzt)],['Таргет · источник',data.automaticProfit.advertising.source==='target'?'Таргет':data.automaticProfit.advertising.source==='dds'?'ДДС':'Нет данных'],['По Таргету',v(data.automaticProfit.advertising.targetKzt)],['По ДДС · таргет',v(data.automaticProfit.advertising.ddsKzt)],['Разница (Таргет − ДДС)',v(data.automaticProfit.advertising.differenceKzt)]
  ]:[])],[64,36]),
  ...data.automaticProfit.issues.map(msg=>paragraph(msg,{size:16,color:palette.muted,after:70})),

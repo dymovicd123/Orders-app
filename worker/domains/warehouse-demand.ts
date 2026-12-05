@@ -1,3 +1,4 @@
+import {calendarTrendWindows} from '../../shared/warehouse-model-trends.ts'
 import {readModelTrendHistory} from './warehouse-model-trend-history.ts'
 import { readStockCoverage,coverageWindow } from './warehouse-stock-coverage.ts'
 // Stage05 v2: read-only demand by shipped order cohort; never reads inventory_stock.
@@ -107,11 +108,12 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     const channel=url.searchParams.get('channel')||'all';
     const scope='orders';
     if(![30,60,90].includes(days)||!['all','retail','wholesale'].includes(channel))return {ok:false,message:'Проверьте период и канал продаж.'};
-    const now=new Date(),current=coverageWindow(now,days),wide=coverageWindow(now,days*2);
-    const previous={start:wide.start,end:new Date(Date.parse(current.start+'T00:00:00Z')-86400000).toISOString().slice(0,10)};
+    const now=new Date(),month=url.searchParams.get('month'),wide=coverageWindow(now,days*2);
+    let current=coverageWindow(now,days),previous={start:wide.start,end:new Date(Date.parse(current.start+'T00:00:00Z')-86400000).toISOString().slice(0,10)};
+    if(month){try{({current,previous}=calendarTrendWindows(now,month))}catch{return {ok:false,message:'Проверьте месяц сравнения.'}}}
     const query=(p:{start:string;end:string})=>readModelTrendHistory(db,p.start,p.end,channel);
     const [a,b]=await Promise.all([query(current),query(previous)]);
-    return {ok:true,days,current,previous,scope,channel,currentRows:a.rows,previousRows:b.rows,currentQuality:a.quality,previousQuality:b.quality};
+    return {ok:true,days,comparison:month?'calendar':'rolling',current,previous,scope,channel,currentRows:a.rows,previousRows:b.rows,currentQuality:a.quality,previousQuality:b.quality};
   }
   const start = txt(url.searchParams.get('start'));
   const end = txt(url.searchParams.get('end'));

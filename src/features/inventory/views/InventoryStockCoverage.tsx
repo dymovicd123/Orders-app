@@ -174,7 +174,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
       {!data.reserveModel&&<p className="demand-notice" role="alert">Учёт резервов не подтверждён. Дни запаса не рассчитываются.</p>}
       <div className="coverage-method">
         {hasGaps&&<span>По части вариантов история неполная.</span>}
-        <details><summary>Как считается</summary><div><p>Дни запаса — свободный остаток, разделённый на средние розничные выдачи за дни наличия. Используется 30 дней, при недостатке наблюдений — до 90.</p><p>Прочерк — мало данных. 0 дней — товар закончился. По модели показан минимальный срок среди вариантов с прогнозом.</p></div></details>
+        <details><summary>Как считается</summary><div><p>Дни запаса — свободный остаток, разделённый на средние розничные выдачи за дни наличия. Используется 30 дней, при недостатке наблюдений — до 90.</p><p>Прочерк — мало данных. 0 дней — товар закончился. По модели показан суммарный ориентир. Ходовые варианты с 3 и более выдачами за 30 дней предупреждают при остатке меньше 3 штук или запасе не более 7 дней.</p></div></details>
       </div>
       <div className="coverage-list-head">
         <label className="coverage-search"><span>Поиск товара</span><input value={query} onChange={e=>{setQuery(e.target.value);setLimit(20);setExpanded(null)}} placeholder="Название, цвет или размер"/></label>
@@ -190,9 +190,9 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
           const m=totalsFor(full.rows)
           return <article className={'coverage-model'+(open?' is-open':'')} key={g.key}>
             <button type="button" className="coverage-model-head" aria-expanded={open} onClick={()=>setExpanded(open?null:g.key)}>
-              <span className="coverage-model-name"><strong>{g.name}</strong><small>{g.rows.length===full.rows.length?full.rows.length+' вариантов':g.rows.length+' из '+full.rows.length+' найдено'}{m.risk?' · '+m.risk+' с риском':''}{m.checks?' · '+m.checks+' на сверку':''}</small>{m.risk>0&&<span className="coverage-model-alert">{full.rows.filter(r=>r.risk==='empty').length>0?'Есть закончившиеся варианты':'Риск дефицита'}</span>}</span>
+              <span className="coverage-model-name"><strong>{g.name}</strong><small>{g.rows.length===full.rows.length?full.rows.length+' вариантов':g.rows.length+' из '+full.rows.length+' найдено'}{m.risk?' · '+m.risk+' с риском':''}{m.checks?' · '+m.checks+' на сверку':''}</small>{m.risk>0&&<span className="coverage-model-alert">{m.hitWarnings>0?'Хит заканчивается · '+m.hitWarnings:full.rows.filter(r=>r.risk==='empty').length>0?'Есть закончившиеся варианты':'Риск дефицита'}</span>}</span>
               <Metric label={m.partial?'Свободно учтено':'Свободно'} value={m.free===null?'—':fmt(m.free)+' шт.'}/>
-              <span className="coverage-metric"><small>Выдано за {days} дн.</small><b>{m.issued} шт.</b></span>
+              <span className="coverage-metric"><small>Выдано за {days} дн.</small><b>{m.issued} шт.</b><small>{fmt(m.observedRate,1)} розн./день</small></span>
               <CoverageDays rows={full.rows}/>
               <Availability rows={full.rows}/>
               <span className="coverage-open-label">{open?'Свернуть ↑':'Варианты ↓'}</span>

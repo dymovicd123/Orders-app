@@ -1,5 +1,5 @@
 import {InventoryModelProfitability} from './InventoryModelProfitability'
-import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import {modelsWithoutSales,capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import type {CapitalRiskState} from '../../../../shared/warehouse-capital-types.ts'
 import {useEffect,useMemo,useState} from 'react'
 import type {WarehouseCapitalSnapshot,WarehouseCapitalRow} from '../../../../shared/warehouse-capital-types.ts'
@@ -178,6 +178,8 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
   [capital,source,category])
   const totals=useMemo(()=>summarize(rows),[rows])
   const analysis=useMemo(()=>capitalAnalysis(rows),[rows])
+  const noSaleModels=useMemo(()=>modelsWithoutSales(rows),[rows])
+  const [noSaleLimit,setNoSaleLimit]=useState(20)
   const turnover=useMemo(()=>capitalTurnover(capital?.turnover||[],category),[capital,category])
   const turnoverModels=turnover.models.filter(r=>r.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')))
   const decimal=(n:number)=>n.toLocaleString('ru-RU',{maximumFractionDigits:2})
@@ -304,6 +306,7 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
       </section>}
       </>}
       {view==='frozen'&&<section className="capital-risk-section"><header><h3>Свободный капитал в запасах · {days} дней</h3><small>Розница и опт · общая история склада и бутика</small></header><div className="capital-risk-grid">{capitalRiskOrder.map(state=>{const g=analysis.groups[state];return <button type="button" key={state} aria-pressed={risk===state} className={risk===state?'chosen':''} onClick={()=>{setRisk(state);setVisible(30)}}><span>{capitalRiskLabels[state]}</span><strong>{g.priced?money(g.cost):g.quantity?'Не оценено':state==='idle'&&analysis.groups.unknown.quantity?'Не подтверждено':'0 ₸'}</strong><small>{num(g.quantity)} шт. · {g.models.size} моделей{g.quantity>g.priced?' · '+num(g.quantity-g.priced)+' без цены':''}</small></button>})}</div><details><summary>Как рассчитывается</summary><p>{capitalHistoryNote}</p>{capital.historyPeriod?.quality&&<p>Операций без привязки: движения {capital.historyPeriod.quality.unlinkedMovements}, выдачи {capital.historyPeriod.quality.unlinkedDispatch}, строки заказов {capital.historyPeriod.quality.unlinkedOrders}. Без подтверждённой модели: {capital.historyPeriod.quality.unscoped??'—'}; затронуто моделей: {capital.historyPeriod.quality.affectedProductIds?.length??'—'}.</p>}</details></section>}
+      {view==='frozen'&&capital.modelSalesQuality&&<section className="capital-risk-section"><header><h3>Модели без заказов · {days} дней</h3><small>Все каналы продаж, независимо от отправки</small></header><p>По доступной истории: {noSaleModels.length} моделей · {num(noSaleModels.reduce((n,m)=>n+m.quantity,0))} свободных шт. · {money(noSaleModels.reduce((n,m)=>n+m.cost,0))} по известной себестоимости. Из них с подтверждённым длительным наличием — {money(noSaleModels.reduce((n,m)=>n+m.agedCost,0))}.</p>{(capital.modelSalesQuality.fallbackOrders>0||capital.modelSalesQuality.missingOrders>0)&&<small>История части заказов восстановлена по текущему составу или неполна. Отсутствие заказов не считается гарантированным.</small>}<div className="capital-turnover-list">{noSaleModels.slice(0,noSaleLimit).map(m=><div key={m.key} className="capital-turnover-row"><strong>{m.name}</strong><div><span>Свободно</span><b>{num(m.quantity)} шт.</b></div><div><span>Себестоимость</span><b>{m.priced?money(m.cost):'—'}</b></div><div><span>Длительное наличие</span><b>{num(m.agedQuantity)} шт.</b></div></div>)}</div>{noSaleModels.length>noSaleLimit&&<button type="button" className="secondary" onClick={()=>setNoSaleLimit(n=>n+20)}>Показать ещё модели</button>}</section>}
       {view==='turnover'&&<section className="capital-risk-section"><header><h3>Оборачиваемость в штуках · {days} дней</h3><small>Склад и бутик · розница и опт · завершённые дни</small></header>
         <div className="capital-risk-grid capital-turnover-summary">
           <div><span>{turnover.unknown?'Коэффициент подтверждённой части':'Коэффициент оборачиваемости'}</span><strong>{turnover.ratio===null?'—':decimal(turnover.ratio)+' раза'}</strong><small>{turnover.unknown?'Неполная оценка':'Выдачи / средний остаток'}</small></div>
