@@ -25,7 +25,7 @@ export function expenseGroup(category:string,article:string):ExpenseGroup{
 export function automaticProfit(data:PerformanceSnapshot,e:AutoProfitEvidence):AutomaticProfit{
  const parts=[data.historical,data.retailHistorical,data.estimated].filter(p=>p!==undefined)
  const coveredRevenue=parts.reduce((n,p)=>n+p.revenue,0),knownCost=parts.reduce((n,p)=>n+p.cost,0)
- const gross=coveredRevenue-knownCost,missingRevenue=Math.max(0,data.orderRevenue-coveredRevenue)
+ const gross=coveredRevenue-knownCost,missingRevenue=Math.abs(data.orderRevenue-coveredRevenue)
  const expenseLines:ExpenseLine[]=data.expenses.dds.map(r=>({...r,group:expenseGroup(r.category,r.article),included:false}))
  const ddsDelivery=expenseLines.filter(r=>r.group==='delivery')
  const orderDelivery=e.delivery
@@ -38,10 +38,13 @@ export function automaticProfit(data:PerformanceSnapshot,e:AutoProfitEvidence):A
  const expenseTotal=expenseGroups.reduce((n,r)=>n+r.amount,0),tax=groups.get('tax')||0
  const result=gross-expenseTotal
  const issues:string[]=[]
- if(data.unknownQuantity||data.unallocatedOrders||missingRevenue||coveredRevenue!==data.orderRevenue)issues.push('Не вся себестоимость известна')
+ if(data.unknownQuantity||missingRevenue||coveredRevenue!==data.orderRevenue)issues.push('Не вся себестоимость известна')
+ if(data.unallocatedOrders&&!data.realization)issues.push('Есть заказы без полной истории')
  if(data.retainedOrders)issues.push('Есть заказы без детализации')
- if(e.partialOrders)issues.push('Есть частично отправленные заказы')
- if(e.returnsCount||e.exchangeCount||expenseLines.some(r=>r.group==='refunds'&&r.amount!==0))issues.push('Возвраты и обмены учтены не полностью')
+ if(e.partialOrders)issues.push('Отправки без полной истории: '+e.partialOrders)
+ if(e.returnsCount)issues.push('Возвраты без подтверждённой истории: '+e.returnsCount)
+ if(e.exchangeCount)issues.push('Обмены без подтверждённой истории: '+e.exchangeCount)
+ if(expenseLines.some(r=>r.group==='refunds'&&r.amount!==0))issues.push('Возвраты в ДДС требуют сверки')
  if(orderDelivery===null)issues.push('Расходы на доставку недоступны')
  if(bothDelivery)issues.push('Доставка есть в заказах и ДДС')
  if(expenseLines.some(r=>r.group==='unclassified'&&r.amount!==0))issues.push('Есть нераспределённые расходы ДДС')
@@ -52,5 +55,5 @@ export function automaticProfit(data:PerformanceSnapshot,e:AutoProfitEvidence):A
  const recordedAds=expenseLines.filter(r=>r.group==='marketing'&&norm(r.article)==='таргет (рекламный бюджет)').reduce((n,r)=>n+r.amount,0)
  if((adBudgetKzt!==null&&adBudgetKzt!==0&&adBudgetKzt!==recordedAds)||ads.some(a=>(a.usdMinor||0)!==0))issues.push('Рекламный бюджет не совпадает с расходами ДДС')
  const net=issues.length?null:result
- return {coveredRevenue,knownCost,gross,missingRevenue,expenseTotal,tax,result,net,margin:net!==null&&data.orderRevenue>0?net/data.orderRevenue*100:null,expenseLines,expenseGroups,issues,estimated:data.estimated.quantity>0,delivery:orderDelivery,workshop:data.expenses.workshop.charged,adBudgetKzt}
+ return {coveredRevenue,knownCost,gross,missingRevenue,expenseTotal,tax,result,net,margin:net!==null&&data.orderRevenue>0?net/data.orderRevenue*100:null,expenseLines,expenseGroups,issues,estimated:data.realization?data.realization.estimatedEvents>0:data.estimated.quantity>0,delivery:orderDelivery,workshop:data.expenses.workshop.charged,adBudgetKzt}
 }
