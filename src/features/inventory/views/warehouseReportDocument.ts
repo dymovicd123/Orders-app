@@ -217,7 +217,7 @@ function capitalVariantTable(rows:WarehouseCapitalRow[]):Table{
   const items=rows.map((r,i)=>{
     const fill=i%2?palette.white:palette.pale
     return new TableRow({cantSplit:true,children:[
-      twoLineCell(labelCharacteristic(r.color)+' · '+labelCharacteristic(r.size),r.history?capitalRiskLabels[r.history.state]+' · свободный капитал '+(r.costPrice===null?'не оценён':moneyRu(r.free*r.costPrice)):'',fill,25),
+      twoLineCell(labelCharacteristic(r.color)+' · '+labelCharacteristic(r.size),r.history?capitalRiskLabels[r.history.state]+' · свободный капитал '+(r.costPrice===null?'не оценён':moneyRu(r.free*r.costPrice))+' · средний остаток (обе точки) '+(r.history.averageQuantity==null?'—':fmt(r.history.averageQuantity,1))+' · дней в наличии '+(r.history.availableDays??'—'):'',fill,25),
       cell(labelSource(r.source),fill,false,palette.ink,12),
       twoLineCell(integerRu(r.quantity)+' шт.',
         'Свободно '+integerRu(r.free)+' · резерв '+integerRu(r.reserved),fill,21),

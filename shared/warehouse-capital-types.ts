@@ -15,9 +15,9 @@ export type WarehouseCapitalTotals = {
 }
 export type WarehouseCapitalSnapshot = {
   ok:true; capturedAt:string; pricesAvailable:boolean; rows:WarehouseCapitalRow[];
-  historyPeriod?:{days:60|90;start:string;end:string;quality:{unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number}|null};
+  historyPeriod?:{days:60|90;start:string;end:string;quality:{unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number;unscoped?:number;affectedProductIds?:number[]}|null};
   totals:WarehouseCapitalTotals; bySource:Record<'warehouse'|'boutique',WarehouseCapitalTotals>;
 }
 
 export type CapitalRiskState='idle'|'slow'|'excess'|'new'|'replenished'|'other'|'unknown'
-export type CapitalHistory={state:CapitalRiskState;opening:number|null;minimum:number|null;journalIssued:number|null;outflowUpper:number|null;additions:number|null;lastMovement:string|null;lastDispatch:string|null}
+export type CapitalHistory={state:CapitalRiskState;opening:number|null;minimum:number|null;journalIssued:number|null;outflowUpper:number|null;additions:number|null;lastMovement:string|null;lastDispatch:string|null;averageQuantity?:number|null;availableDays?:number|null}

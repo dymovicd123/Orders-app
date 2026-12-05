@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {capitalHistorySql,capitalHistoryQualitySql,classifyCapitalHistory} from '../worker/domains/warehouse-capital-history.ts'
+import {capitalHistorySql,capitalHistoryQualitySql,capitalHistoryScopeSql,scopeCapitalQuality,classifyCapitalHistory} from '../worker/domains/warehouse-capital-history.ts'
 import {capitalAnalysis} from '../shared/warehouse-capital-analysis.ts'
 const db=new DatabaseSync(':memory:')
 db.exec(`
@@ -30,8 +30,9 @@ INSERT INTO order_dispatch_items VALUES(1,2,'warehouse',1,0),(2,7,'warehouse',1,
 INSERT INTO orders VALUES(1,'active','sent','2026-11-02');
 INSERT INTO order_items VALUES(1,1,2,0,'warehouse',1,'written_off');
 `)
-const start='2026-09-06',bind={'?1':start}
-const history=db.prepare(capitalHistorySql).all(bind),quality=db.prepare(capitalHistoryQualitySql).get(bind)
+db.exec(`ALTER TABLE inventory_movements ADD COLUMN product_id INTEGER; ALTER TABLE inventory_movements ADD COLUMN product_name_snapshot TEXT; ALTER TABLE order_items ADD COLUMN product_id INTEGER; ALTER TABLE order_items ADD COLUMN product_name_snapshot TEXT; ALTER TABLE order_dispatch_items ADD COLUMN order_item_id INTEGER; ALTER TABLE order_dispatches ADD COLUMN order_id INTEGER; CREATE TABLE catalog_products(id INTEGER PRIMARY KEY,name TEXT); CREATE TABLE catalog_variants(id INTEGER PRIMARY KEY,product_id INTEGER); INSERT INTO catalog_products VALUES(11,'A'),(22,'B'); INSERT INTO catalog_variants VALUES(1,11),(2,11),(3,22),(4,22),(5,22),(6,22),(7,22),(8,22);`)
+const start='2026-09-06',end='2026-12-04',bind={'?1':start}
+const history=db.prepare(capitalHistorySql).all({...bind,'?2':end}),quality=db.prepare(capitalHistoryQualitySql).get(bind)
 const get=(id,physical,free=physical,q=quality)=>classifyCapitalHistory(history.find(r=>r.variantId===id),physical,free,q)
 assert.equal(get(1,10,8).state,'idle','transfer preserves business history')
 assert.equal(get(2,10).state,'slow')
@@ -47,3 +48,23 @@ const a=capitalAnalysis(rows)
 assert.equal(a.knownCapital,1000);assert.equal(a.idle.cost,800);assert.equal(a.reservedCost,200);assert.equal(a.wholesaleValue,1500);assert.equal(a.groups.unknown.quantity,4)
 assert.equal(a.reservedCost+a.idle.cost+a.attentionCost+a.unknownCost+a.otherCost,a.knownCapital)
 console.log('CAPITAL_HISTORY_TRANSFER_CHAIN_NEW_STOCK_CHANNELS_AND_MONEY_PASS')
+
+assert.equal(get(1,10,8).averageQuantity,10)
+assert.equal(get(1,10,8).availableDays,90)
+assert.equal(get(3,2).availableDays,34)
+assert.equal(get(3,2).averageQuantity,68/90)
+assert.equal(get(4,4).averageQuantity,null)
+db.exec("INSERT INTO inventory_movements VALUES(90,NULL,'warehouse',1,1,'arrival','arrival','unlinked','2026-11-15T10:00:00Z',11,'A')")
+const scoped=scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind))
+assert.equal(scoped.unscoped,0);assert.deepEqual(scoped.affectedProductIds,[11])
+assert.equal(get(1,10,8,scoped).state,'unknown')
+assert.equal(get(8,1,1,scoped).state,'idle')
+db.exec("UPDATE inventory_movements SET product_name_snapshot='Conflict' WHERE id=90")
+const ambiguous=scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind))
+assert.equal(ambiguous.unscoped,1);assert.equal(get(8,1,1,ambiguous).state,'unknown')
+assert.equal(scopeCapitalQuality({unlinkedMovements:1,unlinkedDispatch:0,unlinkedOrders:0},[]).unscoped,1)
+db.exec("INSERT INTO inventory_movements VALUES(91,8,'warehouse',1,2,'arrival','arrival','today','2026-12-05T08:00:00Z',22,'B'); UPDATE inventory_stock SET quantity=2 WHERE variant_id=8")
+const today=db.prepare(capitalHistorySql).all({...bind,'?2':end}).find(r=>r.variantId===8)
+assert.equal(today.averageQuantity,1,'today excluded from completed-day mean')
+assert.equal(today.currentQuantity,2,'today reconciles live stock')
+console.log('CAPITAL_HISTORY_SCOPED_UNKNOWN_AND_DAILY_EXPOSURE_PASS')
