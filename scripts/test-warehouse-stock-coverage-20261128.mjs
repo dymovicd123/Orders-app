@@ -82,7 +82,12 @@ console.log('STOCK_COVERAGE_EXACT_SKU_SOURCE_CANCELLED_DISPATCH_RESERVES_AND_UNK
 
 const recentDemand={...rows.find(r=>r.variantId===1),regularRetailIssued:2,regularRetailDays:2,regularRetailOrders:2};
 const wideDemand={...recentDemand,regularRetailIssued:9,regularRetailDays:4,regularRetailOrders:4};
-assert.equal(unifiedCoverageMetrics(recentDemand,true,false,wideDemand,false).forecastDays,90);
-assert.equal(unifiedCoverageMetrics(recentDemand,true,false,wideDemand,false).daysLeft,20);
-assert.equal(unifiedCoverageMetrics(recentDemand,true,false,wideDemand,true).daysLeft,null);
-assert.equal(unifiedCoverageMetrics({...recentDemand,regularRetailIssued:0},true,false,wideDemand,false).daysLeft,null);
+const proof=(row,availableDays)=>({variantId:row.variantId,availableDays,currentQuantity:row.physical,movementIssued:row.issued,errors:0});
+const r30=proof(recentDemand,10),r90=proof(wideDemand,45);
+assert.equal(unifiedCoverageMetrics(recentDemand,true,false,wideDemand,false,r30,r90).forecastDays,90);
+assert.equal(unifiedCoverageMetrics(recentDemand,true,false,wideDemand,false,r30,r90).daysLeft,10);
+assert.equal(unifiedCoverageMetrics(recentDemand,true,false,wideDemand,true,r30,r90).daysLeft,null);
+assert.equal(unifiedCoverageMetrics({...recentDemand,regularRetailIssued:0},true,false,wideDemand,false,r30,r90).daysLeft,null);
+assert.equal(unifiedCoverageMetrics(rows[0],true,false).daysLeft,null);
+assert.equal(unifiedCoverageMetrics(rows[0],true,false,undefined,true,proof(rows[0],15)).daysLeft,3);
+assert.equal(unifiedCoverageMetrics(rows[0],true,false,undefined,true,{...proof(rows[0],15),movementIssued:999}).daysLeft,null);

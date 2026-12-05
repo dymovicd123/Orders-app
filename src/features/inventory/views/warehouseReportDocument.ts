@@ -2,7 +2,7 @@ import {profitFields,profitPeriodNote} from '../../../../shared/business-profit.
 import type {ProfitClosing} from '../../../../shared/business-profit.ts'
 import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
 import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
-import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
+import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote,trendQualityText} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
 import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
@@ -452,6 +452,7 @@ function coverageTile(r:Row):TableCell{
   paragraph('Остаток: '+fmt(r.physical)+' · Резерв: '+fmt(r.reserved),{size:16,after:40}),
   paragraph('Розница: '+fmt(r.retailIssued??null)+' · Опт: '+fmt(r.wholesaleIssued??null)+' · Замены: '+fmt(r.replacementIssued??null),{size:16,after:40}),
   paragraph('Скорость: '+fmt(r.rate,2)+' шт./день (обычная розница)',{size:16,after:40}),
+  ...(r.forecastAvailableDays!=null?[paragraph('Окно: '+r.forecastDays+' дн. · в наличии: '+r.forecastAvailableDays+' дн. · выдачи: '+(r.forecastIssued??'—'),{size:15,after:40})]:[]),
   paragraph(variantState(r)+(r.active?'':' · Архивный'),{size:15,color,after:0}),
  ],fill,{width:25})
 }
@@ -507,10 +508,10 @@ export async function buildModelTrendsDocx(args:{data:TrendResponse;choice:Trend
  const {data,choice}=args,a=modelTrends(data,choice)
  const lines:Line[]=[...banner('Склад · Статистика','Динамика моделей','Два равных завершённых периода',new Date().toISOString(),[['Предыдущий',data.previous.start+' — '+data.previous.end],['Текущий',data.current.start+' — '+data.current.end],['Канал',trendChannelLabel(data.channel)],['Показатель',trendScopeLabel(data.scope)],['Источник',labelSourceFilter(choice.source)],['Категория',labelCategory(choice.category)]]),
  ...sectionBanner('Общие показатели','Количество заказанных товаров и стоимость по известным ценам.'),
- table(['Показатель','Предыдущий','Текущий'],[['Заказано товаров',integerRu(a.previous.sold),integerRu(a.current.sold)],['Возвраты',integerRu(a.previous.returned),integerRu(a.current.returned)],['С известной ценой',integerRu(a.previous.priced),integerRu(a.current.priced)],['Известная стоимость',a.previous.priced?moneyRu(a.previous.revenue):'—',a.current.priced?moneyRu(a.current.revenue):'—'],['Изменение, шт.','—',integerRu(a.delta)],['Изменение, %','—',a.percent===null?'—':fmt(a.percent,1)+'%']],[45,27,28]),
+ table(['Показатель','Предыдущий','Текущий'],[['Заказано товаров',integerRu(a.previous.sold),integerRu(a.current.sold)],['Из них по текущему составу',integerRu(a.previous.fallback),integerRu(a.current.fallback)],['Возвраты',integerRu(a.previous.returned),integerRu(a.current.returned)],['С известной ценой',integerRu(a.previous.priced),integerRu(a.current.priced)],['Известная стоимость',a.previous.priced?moneyRu(a.previous.revenue):'—',a.current.priced?moneyRu(a.current.revenue):'—'],['Изменение, шт.','—',integerRu(a.delta)],['Изменение, %','—',a.percent===null?'—':fmt(a.percent,1)+'%']],[45,27,28]),
  heading('Все модели'),
  table(['Модель','Было, шт.','Стало, шт.','Изменение, шт.','Изменение, %','Стоимость была / стала'],a.models.map(m=>[m.name,integerRu(m.previous.sold),integerRu(m.current.sold),integerRu(m.delta),m.percent===null?'—':fmt(m.percent,1)+'%',(m.previous.priced?moneyRu(m.previous.revenue):'—')+' / '+(m.current.priced?moneyRu(m.current.revenue):'—')]),[30,12,12,13,13,20]),
- paragraph(trendNote,{size:16,color:palette.muted,after:90})]
+ paragraph('Предыдущий: '+trendQualityText(data.previousQuality)),paragraph('Текущий: '+trendQualityText(data.currentQuality)),paragraph(trendNote,{size:16,color:palette.muted,after:90})]
  return Packer.toBlob(document(lines,'Динамика моделей'))
 }
 
