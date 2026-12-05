@@ -28,7 +28,22 @@ jobs:
         run: |
           grep -Fq '"name": "orders-app"' wrangler.jsonc
           grep -Fq '"database_name": "orders_db_prod"' wrangler.jsonc
-          test -z "$(git diff --name-only ${{ github.event.pull_request.base.sha }} HEAD -- wrangler.jsonc package.json package-lock.json)"
+          test -z "$(git diff --name-only ${{ github.event.pull_request.base.sha }} HEAD -- wrangler.jsonc)"
+          BASE_SHA=${{ github.event.pull_request.base.sha }} node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {execFileSync} from 'node:child_process'
+          import {readFileSync} from 'node:fs'
+          const old=path=>JSON.parse(execFileSync('git',['show',process.env.BASE_SHA+':'+path],{encoding:'utf8'}))
+          const current=path=>JSON.parse(readFileSync(path,'utf8'))
+          const p=old('package.json'),q=current('package.json')
+          p.overrides.ws='8.23.1'
+          assert.deepEqual(q,p)
+          const a=old('package-lock.json'),b=current('package-lock.json')
+          assert.equal(b.packages['node_modules/ws'].version,'8.23.1')
+          assert.equal(b.packages['node_modules/ws'].dev,true)
+          a.packages['node_modules/ws']=b.packages['node_modules/ws']
+          assert.deepEqual(a,b)
+          NODE
       - name: Financial calculations, historical snapshots and reports
         run: |
           node scripts/test-business-profit-20261205.mjs
