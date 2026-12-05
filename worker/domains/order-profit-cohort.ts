@@ -3,7 +3,17 @@ import type {RealizedEntry,ProfitIdentity} from '../../shared/realized-profit.ts
 import type {MarginBasis,PerformanceOrder} from '../../shared/business-performance.ts'
 import {realizedItemsSql} from './realized-profit.ts'
 export const orderProfitOrdersSql=`SELECT id,sales_channel,total_amount,pricing_mode,0 AS changed FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3) ORDER BY id LIMIT 3001`
-export const orderProfitItemsSql=realizedItemsSql.replace('ORDER BY oi.order_id,oi.id LIMIT 12001',"AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete') ORDER BY oi.order_id,oi.id LIMIT 12001")
+export const executionCostSql=String.raw`
+(SELECT CASE WHEN COUNT(*)=1 AND typeof(MAX(ep.cost_price))='integer' AND MAX(ep.cost_price)>=0 THEN MAX(ep.cost_price) END
+ FROM catalog_stock_positions sp JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id
+ JOIN catalog_products cp ON cp.id=sp.product_id
+ WHERE oi.variant_id IS NULL AND oi.product_id=sp.product_id AND TRIM(COALESCE(oi.product_name_snapshot,''))=TRIM(cp.name)
+ AND sp.material=COALESCE(NULLIF(TRIM(oi.material_snapshot),''),'СТАНДАРТ')
+ AND sp.length=COALESCE(NULLIF(TRIM(oi.length_snapshot),''),'СТАНДАРТ')
+ AND ep.category=CASE WHEN oi.audience_type IN ('adult','ВЗРОСЛЫЙ','Взрослый') THEN 'adult'
+ WHEN oi.audience_type IN ('child','ДЕТСКИЙ','Детский') THEN 'child' END)
+`
+export const orderProfitItemsSql=realizedItemsSql.replace(' AS catalogCost,',' AS catalogCost, '+executionCostSql+' AS executionCost,').replace('ORDER BY oi.order_id,oi.id LIMIT 12001',"AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete') ORDER BY oi.order_id,oi.id LIMIT 12001")
 export const orderProfitItemsWithSnapshotsSql=orderProfitItemsSql.replace('oi.quantity,oi.unit_price AS price,',`oi.quantity,
  CASE WHEN o.sales_channel='retail' THEN (
   SELECT SUM((di.quantity-di.cancelled_quantity)*s.unit_cost)
@@ -15,7 +25,7 @@ export const orderProfitItemsWithSnapshotsSql=orderProfitItemsSql.replace('oi.qu
     OR di.variant_id IS NOT oi.variant_id OR s.source_type<>di.source_type OR s.quantity<>di.quantity
     OR s.unit_price IS NOT oi.unit_price OR s.unit_cost IS NULL OR typeof(s.unit_cost)<>'integer' OR s.unit_cost<0 THEN 1 ELSE 0 END)=0
  ) ELSE NULL END AS snapshotCostTotal,oi.unit_price AS price,`)
-export type CohortItem={itemId:number;orderId:number;channel:string;productId:number|null;variantId:number|null;name:string;material:string;length:string;gender:string;category:string;color:string;size:string;quantity:number;price:number;lineTotal:number;wholesaleCost:number|null;catalogCost:number|null;snapshotCostTotal?:number|null}
+export type CohortItem={itemId:number;orderId:number;channel:string;productId:number|null;variantId:number|null;name:string;material:string;length:string;gender:string;category:string;color:string;size:string;quantity:number;price:number;lineTotal:number;wholesaleCost:number|null;catalogCost:number|null;executionCost?:number|null;snapshotCostTotal?:number|null}
 export type ArchivedSales={channel:string;n:number;revenue:number}
 export function summarizeOrderProfit(orders:PerformanceOrder[],items:CohortItem[],archives:ArchivedSales[],invalid:ReadonlySet<number>,start:string,end:string){
  const entries:RealizedEntry[]=[], byOrder=new Map<number,CohortItem[]>(),channels=new Map<string,{channel:string;orders:number;revenue:number;unallocatedRevenue:number}>()
@@ -29,7 +39,7 @@ export function summarizeOrderProfit(orders:PerformanceOrder[],items:CohortItem[
   const reconciled=['retail','wholesale'].includes(o.sales_channel)&&o.pricing_mode==='itemized_v1'&&(rows.length>0||o.total_amount===0)&&rows.every(i=>moneyValid(i.quantity)&&i.quantity>0&&moneyValid(i.price)&&moneyValid(i.lineTotal)&&i.quantity*i.price===i.lineTotal)&&rows.reduce((n,i)=>n+i.lineTotal,0)===o.total_amount
   if(!reconciled){unallocatedOrders++;unallocatedRevenue+=o.total_amount;c.unallocatedRevenue+=o.total_amount;continue}
   for(const i of rows){
-   const wholesale=o.sales_channel==='wholesale',raw=wholesale?i.wholesaleCost:i.catalogCost
+   const wholesale=o.sales_channel==='wholesale',raw=wholesale?i.wholesaleCost:i.catalogCost??i.executionCost??null
    const captured=!wholesale&&moneyValid(i.snapshotCostTotal)
    const cost=invalid.has(o.id)?null:captured?i.snapshotCostTotal!:moneyValid(raw)&&Number.isSafeInteger(raw*i.quantity)?raw*i.quantity:null
    const basis:MarginBasis=cost!==null?(wholesale||captured?'snapshot':'estimate'):'unknown'

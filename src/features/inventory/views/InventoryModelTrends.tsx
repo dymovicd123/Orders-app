@@ -8,6 +8,8 @@ const signed=(n:number)=>n>0?'+'+qty(n):qty(n)
 const percent=(n:number|null)=>n===null?'—':signed(n)+'%'
 const date=(s:string)=>s.split('-').reverse().join('.')
 export function InventoryModelTrends({active}:{active:boolean}){
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+ const [comparison,setComparison]=useState<'calendar'|'rolling'>('calendar'),[month,setMonth]=useState(today.slice(0,7))
  const [days,setDays]=useState<30|60|90>(30),[channel,setChannel]=useState<TrendChannel>('all')
  const [source,setSource]=useState('all'),[category,setCategory]=useState('all'),[data,setData]=useState<TrendResponse|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('')
  const [sort,setSort]=useState('current'),[query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[limit,setLimit]=useState(30),[picked,setPicked]=useState<string|null>(null),[refresh,setRefresh]=useState(0),[exporting,setExporting]=useState(false)
@@ -16,9 +18,10 @@ export function InventoryModelTrends({active}:{active:boolean}){
   const ctrl=new AbortController()
   setLoading(true);setData(null);setError('');setPicked(null);setLimit(30)
   const params=new URLSearchParams({mode:'trends',days:String(days),channel,scope:'orders'})
+  if(comparison==='calendar')params.set('month',month)
   void fetch('/api/reports/warehouse-demand?'+params,{signal:ctrl.signal,credentials:'same-origin',cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw Error(j.message||'Не удалось загрузить динамику.');if(!ctrl.signal.aborted)setData(j)}).catch(e=>{if(!ctrl.signal.aborted)setError(String(e.message||e))}).finally(()=>{if(!ctrl.signal.aborted)setLoading(false)})
   return ()=>ctrl.abort()
- },[active,days,channel,refresh])
+ },[active,days,channel,refresh,comparison,month])
  const analysis=useMemo(()=>data?modelTrends(data,{source,category}):null,[data,source,category])
  const shown=useMemo(()=>{const rows=(analysis?.models||[]).filter(m=>m.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))&&(filter==='all'||(filter==='up'?m.delta>0:filter==='down'?m.delta<0:m.current.sold===0)));return [...rows].sort((a,b)=>sort==='growth'?b.delta-a.delta:sort==='decline'?a.delta-b.delta:sort==='revenue'?b.current.revenue-a.current.revenue:b.current.sold-a.current.sold||b.previous.sold-a.previous.sold||a.name.localeCompare(b.name,'ru'))},[analysis,query,filter,sort])
  const max=Math.max(1,...(analysis?.models||[]).map(m=>Math.max(m.current.sold,m.previous.sold)))
@@ -33,9 +36,9 @@ export function InventoryModelTrends({active}:{active:boolean}){
   }catch(e){setError(e instanceof Error?e.message:'Не удалось подготовить отчёт.')}finally{setExporting(false)}
  }
  return <section className="demand-page model-trend-page" aria-label="Динамика моделей">
-  <header className="demand-top"><div><span className="demand-eyebrow">СТАТИСТИКА ТОВАРОВ</span><h2>Динамика моделей</h2><p>Количество заказанных товаров в двух равных завершённых периодах.</p></div><div className="demand-top-actions"><button type="button" className="demand-download" disabled={!data||loading||exporting} onClick={()=>void download('docx')}>Отчёт Word</button><button type="button" className="demand-refresh" disabled={!data||loading||exporting} onClick={()=>void download('xlsx')}>Отчёт Excel</button><button type="button" className="demand-refresh" disabled={loading} onClick={()=>setRefresh(v=>v+1)}>Обновить</button></div></header>
+  <header className="demand-top"><div><span className="demand-eyebrow">СТАТИСТИКА ТОВАРОВ</span><h2>Динамика моделей</h2><p>Сравнение количества заказанных товаров по календарным месяцам или равным периодам.</p></div><div className="demand-top-actions"><button type="button" className="demand-download" disabled={!data||loading||exporting} onClick={()=>void download('docx')}>Отчёт Word</button><button type="button" className="demand-refresh" disabled={!data||loading||exporting} onClick={()=>void download('xlsx')}>Отчёт Excel</button><button type="button" className="demand-refresh" disabled={loading} onClick={()=>setRefresh(v=>v+1)}>Обновить</button></div></header>
   <div className="trend-filters">
-   <div><small>Период</small><div className="coverage-switch">{([30,60,90] as const).map(n=><button key={n} type="button" aria-pressed={n===days} className={n===days?'is-active':''} onClick={()=>setDays(n)}>{n} дней</button>)}</div></div>
+   <div><small>Сравнение</small><div className="coverage-switch"><button type="button" aria-pressed={comparison==='calendar'} className={comparison==='calendar'?'is-active':''} onClick={()=>setComparison('calendar')}>По месяцам</button><button type="button" aria-pressed={comparison==='rolling'} className={comparison==='rolling'?'is-active':''} onClick={()=>setComparison('rolling')}>По дням</button></div>{comparison==='calendar'?<label>Месяц<input type="month" value={month} max={today.slice(0,7)} onChange={e=>{if(e.target.value)setMonth(e.target.value)}}/></label>:<div className="coverage-switch">{([30,60,90] as const).map(n=><button key={n} type="button" aria-pressed={n===days} className={n===days?'is-active':''} onClick={()=>setDays(n)}>{n} дней</button>)}</div>}</div>
    <div><small>Канал</small><div className="coverage-switch">{(['all','retail','wholesale'] as const).map(c=><button key={c} type="button" aria-pressed={c===channel} className={c===channel?'is-active':''} onClick={()=>setChannel(c)}>{trendChannelLabel(c)}</button>)}</div></div>
    <details className="trend-extra"><summary>Дополнительные фильтры</summary><div>   <label>Источник<select value={source} onChange={e=>{setSource(e.target.value);resetList()}}><option value="all">Все источники</option><option value="warehouse">Склад</option><option value="boutique">Бутик</option><option value="workshop">Цех</option></select></label>
    <label>Категория<select value={category} onChange={e=>{setCategory(e.target.value);resetList()}}><option value="all">Все категории</option><option value="adult">Взрослые</option><option value="child">Детские</option><option value="unknown">Не указана</option></select></label></div></details>

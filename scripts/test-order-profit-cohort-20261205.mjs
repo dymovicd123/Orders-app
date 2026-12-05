@@ -17,4 +17,6 @@ assert.equal(s.historical.revenue+s.estimated.revenue+s.unknownRevenue+s.unalloc
 const historic=summarizeOrderProfit([orders[0]],[{...item(1,'retail',1000,300),snapshotCostTotal:250}],[],new Set(),'2026-12-01','2026-12-05')
 assert.equal(historic.retailHistorical.cost,250)
 assert.equal(historic.estimated.revenue,0)
+const fallback=summarizeOrderProfit([orders[0]],[{...item(1,'retail',1000,null),executionCost:350}],[],new Set(),'2026-12-01','2026-12-05')
+assert.equal(fallback.estimated.cost,350)
 console.log('ORDER_COHORT_UNSHIPPED_CHANNEL_AND_ARCHIVE_RECONCILIATION_PASS')
