@@ -566,6 +566,7 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  const detailWidths=[35,17,12,24,20,23,15,13,13,14,13,13,13,18,18,18,18,14,16,16,18,18,20,34,15]
  return packageSheets([overview,
  reportSheet('Модели','ЗАПАСЫ ПО МОДЕЛЯМ',sub,['Модель',...coverageHeaders],modelRecords,[38,...coverageWidths]),
+ ...(args.coverage.modelDemand?[reportSheet('Спрос моделей','ПРОГНОЗ ПО РОЗНИЧНЫМ ЗАКАЗАМ ВСЕЙ МОДЕЛИ',sub,['Модель','Заказано, шт.','Заказано в день','Свободно учтено','Запас по спросу, дн.','Сигнал','Полнота'],d.modelForecasts.map(m=>[T(m.name),coverageNumber(m.forecast?.ordered??null),coverageNumber(m.forecast?.rate??null,true),coverageNumber(m.forecast?.free??null),coverageNumber(m.forecast?.daysLeft??null,true),T(m.forecast?.hot?'Хит заканчивается':'—'),T(m.forecast?.complete?'История заказов':'Неполные данные')]),[38,20,20,20,24,25,25])]:[]),
  reportSheet('Исполнения','МОДЕЛЬ · МАТЕРИАЛ · ДЛИНА',sub,['Модель','Исполнение',...coverageHeaders],groupRecords,[35,52,...coverageWidths]),
  reportSheet('Цвета','ЦВЕТА ВНУТРИ ИСПОЛНЕНИЙ',sub,['Модель','Исполнение','Цвет',...coverageHeaders],colorRecords,[35,48,24,...coverageWidths]),
  reportSheet('Требуют внимания','РИСК ДЕФИЦИТА И СВЕРКА',sub,detailHeaders,riskRecords,detailWidths),

@@ -1,3 +1,5 @@
+import {modelDemandEstimate,type ModelStockDemand} from '../../../../shared/model-stock-demand.ts'
+import type {TrendQuality} from '../../../../shared/warehouse-model-trends.ts'
 export type Row = {
   variantId:number; productId:number|null; product:string; category:string|null; gender:string|null; color:string|null; material:string|null; length:string|null; size:string|null;
   active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number; issueDays:number; forecastState:'unavailable'|'no-evidence'|'empty'|'estimated'|'insufficient'|'history-gap';
@@ -7,7 +9,7 @@ export type Row = {
 }
 export type Coverage = {
   ok:boolean; message?:string; source:string; days:number; start:string; end:string; reserveModel:boolean;
-  gaps:{unjournaledLines:number;partiallyJournaledLines?:number;unidentifiedDispatches:number;unknownChannelDispatches?:number;unidentifiedStock:number}|null; historyIncomplete?:boolean; rows:Row[]
+  gaps:{unjournaledLines:number;partiallyJournaledLines?:number;unidentifiedDispatches:number;unknownChannelDispatches?:number;unidentifiedStock:number}|null; historyIncomplete?:boolean; modelDemand?:Record<string,ModelStockDemand>;demandQuality?:TrendQuality;rows:Row[]
 }
 export type Filter='all'|'attention'|'zero'|'check'|'ok'|'unknown'|'archived'
 export const labels:Record<string,string>={empty:'Нет свободных',low:'Риск дефицита',ok:'Есть запас',check:'Нужно сверить',archived:'Архивный вариант',insufficient:'Мало данных для прогноза','no-evidence':'Нет выдач в журнале','no-stock':'Нет свободных, спрос неизвестен','not-stocked':'Не числится на точке'}
@@ -49,6 +51,7 @@ export function totalsFor(rows:Row[]){
   const shortage=recorded.reduce((n,r)=>n+Math.max(0,-r.free!),0)
   return {free,issued,retail,wholesale,unknownChannel,replacements,coverage,observedCoverage,observedRate,hitWarnings,shortage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
 }
+export const demandForModel=(rows:Row[],coverage?:Coverage|null)=>rows.length?modelDemandEstimate(rows,coverage?.modelDemand?.[modelKey(rows[0])],coverage?.days??30):null
 export const sizeOrder=(a:string,b:string)=>a.localeCompare(b,'ru',{numeric:true,sensitivity:'base'})
 export const categoryLabel=(v:string|null)=>v==='adult'?'Взрослые':v==='child'?'Детские':v||'Категория не указана'
 export function variantGroups(rows:Row[]){
@@ -82,21 +85,25 @@ export const coverageFilters:{key:Filter;title:string}[]=[
  {key:'all',title:'Все товары'},{key:'attention',title:'Риск дефицита'},{key:'zero',title:'Без свободного остатка'},
  {key:'check',title:'Нужно сверить'},{key:'ok',title:'Есть запас'},{key:'unknown',title:'Нет данных о спросе'},{key:'archived',title:'Архив'},
 ]
-export function selectCoverageRows(rows:Row[],filter:Filter,query:string){
+export function selectCoverageRows(rows:Row[],filter:Filter,query:string,coverage?:Coverage|null){
+ const hot=new Set(filter==='attention'&&coverage?.modelDemand?groupModels(rows).filter(m=>demandForModel(m.rows,coverage)?.hot).map(m=>m.key):[])
  const tokens=query.trim().toLocaleLowerCase('ru').split(/\s+/).filter(Boolean)
- return rows.filter(r=>matchesFilter(r,filter)&&tokens.every(t=>[r.product,r.color,r.size,r.gender,r.material,r.length].join(' ').toLocaleLowerCase('ru').includes(t)))
+ return rows.filter(r=>(matchesFilter(r,filter)||hot.has(modelKey(r)))&&tokens.every(t=>[r.product,r.color,r.size,r.gender,r.material,r.length].join(' ').toLocaleLowerCase('ru').includes(t)))
 }
 export type CoverageReportArgs={coverage:Coverage;filter:Filter;query:string;generatedAt?:string}
 export function coverageReportData(args:CoverageReportArgs){
  const {coverage,filter,query}=args
  if(!coverage.ok||!Array.isArray(coverage.rows))throw Error('Нет полного снимка запасов')
- const rows=selectCoverageRows(coverage.rows,filter,query)
+ const rows=selectCoverageRows(coverage.rows,filter,query,coverage)
  const models=groupModels(rows)
+ const allModels=new Map(groupModels(coverage.rows).map(m=>[m.key,m.rows]))
+ const modelForecasts=models.map(m=>({key:m.key,name:m.name,forecast:demandForModel(allModels.get(m.key)||m.rows,coverage)}))
  const totals=totalsFor(rows)
  const subtitle=(coverage.source==='warehouse'?'Склад':'Бутик')+' · последние '+coverage.days+' дней: '+coverage.start+' — '+coverage.end
  const selection=(coverageFilters.find(f=>f.key===filter)?.title||filter)+(query.trim()?' · поиск: '+query.trim():'')
  const gaps=coverage.gaps
  const notes=[
+ 'По модели: розничные заказы за 30 завершённых дней, независимо от отправки, по источнику заказа. Свободный остаток всей модели / среднее число заказанных единиц в день. Это ориентир спроса, не гарантия наличия всех размеров. Опт исключён. При конфликте остатков оценка не выводится. Сведения по моделям относятся ко всей модели, даже при фильтре по цвету или размеру.',
  'Общий отток включает розницу, опт и неизвестный канал; замены — часть этого оттока, не прибавляются повторно. Прогноз ориентируется только на обычные розничные выдачи, без опта и связанных замен.',
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
  'Дни запаса варианта = свободный остаток / темп розничных выдач за дни физического наличия. При неполной истории ориентир отмечен отдельно. Оценка по модели = учтённый свободный остаток / зарегистрированные обычные розничные выдачи за 30 дней; не гарантирует наличие всех размеров.',
@@ -104,5 +111,5 @@ export function coverageReportData(args:CoverageReportArgs){
  ...(coverage.historyIncomplete?['Для вариантов с неполной историей прогноз недоступен.']:[]),
  ...(!coverage.reserveModel?['Учёт резервов не подтверждён; прогноз не рассчитывается.']:[]),
  ]
- return {rows,models,totals,subtitle,selection,notes,when:args.generatedAt||new Date().toISOString(),allCount:coverage.rows.length}
+ return {rows,models,modelForecasts,totals,subtitle,selection,notes,when:args.generatedAt||new Date().toISOString(),allCount:coverage.rows.length}
 }
