@@ -44,6 +44,7 @@ export async function listActivityLog(db: D1Database, url: URL) {
   const eventType = cleanText(url.searchParams.get('eventType'));
   const query = upperText(url.searchParams.get('q'));
   const where: string[] = ['al.order_id IS NOT NULL'];
+  if(url.searchParams.get('salesChannel')==='retail')where.push("o.sales_channel='retail'");
   const bindings: unknown[] = [];
 
   if (orderId) {
@@ -137,6 +138,7 @@ export async function listReturnHistory(db: D1Database, url: URL) {
   // Work #733: a LIVE receipt inbox is never filtered by the History search.
   // The oldest unreceived physical item must remain discoverable even if it
   // happened months ago and is not in the default newest 50 history rows.
+  if(url.searchParams.get('salesChannel')==='retail')where.push("o.sales_channel='retail'");
   const pendingOnly = url.searchParams.get('pendingOnly') === '1';
   if (pendingOnly) where.push(`COALESCE(r.status,'completed') <> 'cancelled'
     AND EXISTS (SELECT 1 FROM return_items pending_ri WHERE pending_ri.return_id = r.id
@@ -353,6 +355,8 @@ export async function resolveActiveManagerId(db: D1Database, managerId: unknown,
 
 export async function listOrdersFinanceSummary(db: D1Database, url: URL) {
   const { startDate, endDate } = parseReportDateRange(url);
+  const scope=url.searchParams.get('salesChannel')==='retail'?" AND sales_channel='retail'":'';
+  const joinedScope=scope.replace('sales_channel','o.sales_channel');
   const [ordersRow, paymentsRow, returnsRow, currentDebtRow] = await Promise.all([
     db.prepare(
       `SELECT COUNT(*) AS order_count,
@@ -360,14 +364,14 @@ export async function listOrdersFinanceSummary(db: D1Database, url: URL) {
               COALESCE(AVG(NULLIF(total_amount, 0)), 0) AS avg_check
        FROM orders
        WHERE order_date BETWEEN ? AND ?
-         AND order_status <> 'deleted'`
+         AND order_status <> 'deleted'${scope}`
     ).bind(startDate, endDate).first<any>(),
     db.prepare(
       `SELECT COALESCE(SUM(p.amount), 0) AS gross_received
        FROM payments p
        JOIN orders o ON o.id = p.order_id
        WHERE p.payment_date BETWEEN ? AND ?
-         AND o.order_status <> 'deleted'`
+         AND o.order_status <> 'deleted'${joinedScope}`
     ).bind(startDate, endDate).first<any>(),
     db.prepare(
       `SELECT COALESCE(SUM(r.amount), 0) AS total_returned
@@ -375,14 +379,14 @@ export async function listOrdersFinanceSummary(db: D1Database, url: URL) {
        JOIN orders o ON o.id = r.order_id
        WHERE r.return_date BETWEEN ? AND ?
          AND COALESCE(r.status, 'completed') <> 'cancelled'
-         AND o.order_status <> 'deleted'`
+         AND o.order_status <> 'deleted'${joinedScope}`
     ).bind(startDate, endDate).first<any>(),
     db.prepare(
       `SELECT COUNT(*) AS current_debt_orders,
               COALESCE(SUM(debt_amount), 0) AS current_debt
        FROM orders
        WHERE debt_amount > 0
-         AND order_status <> 'deleted'`
+         AND order_status <> 'deleted'${scope}`
     ).first<any>(),
   ]);
 
