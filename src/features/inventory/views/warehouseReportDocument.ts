@@ -450,7 +450,7 @@ function coverageTile(r:Row):TableCell{
  return inkCell([
   paragraph('Размер: '+sizeTitle(r),{bold:true,size:19,after:50}),
   paragraph('Свободно: '+stockQty(r.free),{bold:true,size:22,color,after:55}),
-  paragraph('Выдано: '+stockQty(r.issued)+' · Дни: '+stockDays(r.daysLeft),{size:16,after:45}),
+  paragraph('Выдано: '+stockQty(r.issued)+' · Дни: '+(r.daysLeft===null&&r.indicativeDays!=null?'≈ '+stockDays(r.indicativeDays):stockDays(r.daysLeft)),{size:16,after:45}),
   paragraph('Остаток: '+fmt(r.physical)+' · Резерв: '+fmt(r.reserved),{size:16,after:40}),
   paragraph('Розница: '+fmt(r.retailIssued??null)+' · Опт: '+fmt(r.wholesaleIssued??null)+' · Замены: '+fmt(r.replacementIssued??null),{size:16,after:40}),
   paragraph('Скорость: '+fmt(r.rate,2)+' шт./день (обычная розница)',{size:16,after:40}),
@@ -487,8 +487,8 @@ export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Bl
   ...sectionBanner('Все модели','Сначала модели с риском дефицита. Нехватка резерва не уменьшает свободный запас других размеров.'),
  ]
  if(models.length){
-  lines.push(table(['Модель','Свободно учтено','Выдано','Нехватка резерва','С риском','Без свободных','Запас, оценка дн.'],
-   models.map(m=>{const t=totalsFor(m.rows);return [m.name,stockQty(t.free),stockQty(t.issued),t.shortage,t.risk,t.zero,t.observedCoverage===null?'—':fmt(t.observedCoverage,1)]}),[29,13,11,12,10,11,14]))
+  lines.push(table(['Модель','Свободно учтено','Выдано','Нехватка резерва','С риском / без свободных','Запас, оценка дн.'],
+   models.map(m=>{const t=totalsFor(m.rows);return [m.name,stockQty(t.free),stockQty(t.issued),t.shortage,t.risk+' / '+t.zero,t.observedCoverage===null?'—':fmt(t.observedCoverage,1)]}),[29,13,12,14,17,15]))
  }
  lines.push(...sectionBanner('Подробности по моделям','Все исполнения, цвета и размеры выборки. Каждый размер содержит остаток, резерв, выдачи, скорость и дни запаса.'))
  for(const m of models){
