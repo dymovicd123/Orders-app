@@ -75,6 +75,8 @@ export async function readTargetBusiness(db:D1Database,dates:string[],today:stri
   return {value:count>0?spend/100/count:null,dates:selected.map(d=>d.date),complete:selected.length>0&&selected.every(d=>d.complete),budget:spend,count}
  }
  const customerCost=calculateCost(false),qualifiedCost=calculateCost(true)
+ const alignedLeadDays=days.filter(d=>d.lead!==null&&d.lead.invalid===0)
+ const alignedBuyers=alignedLeadDays.reduce((n,d)=>n+d.newCustomers,0),alignedQualified=alignedLeadDays.reduce((n,d)=>n+(d.lead?.qualified??0),0)
  return {days,lead:{records:leadRecords,accepted,bad,qualified,invalid,reportedDays:days.filter(d=>d.lead).length},
    sales:{orders:sum(d=>d.orders),newCustomers,anonymousOrders},
    budget,complete,knownBudgets,expectedBudgets,
@@ -82,7 +84,7 @@ export async function readTargetBusiness(db:D1Database,dates:string[],today:stri
    trafficBudget:days.some(d=>d.trafficBudget!==null)?sum(d=>d.trafficBudget??0):null,
    costPerCustomer:customerCost.value,customerCost,
    costPerQualified:qualifiedCost.value,qualifiedCost,
-   buyerLeadRatio:qualified>0&&invalid===0?newCustomers/qualified*100:null}
+   buyerLeadCoverage:{days:alignedLeadDays.length,expectedDays:days.length,buyers:alignedBuyers,qualified:alignedQualified},buyerLeadRatio:alignedQualified>0&&invalid===0?alignedBuyers/alignedQualified*100:null}
 }
 export async function handleTargetRoute(db:D1Database,request:Request,user:AuthUser|null){
  const url=new URL(request.url)
