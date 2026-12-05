@@ -1,3 +1,5 @@
+import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
+import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
 import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
@@ -508,4 +510,24 @@ export async function buildModelTrendsDocx(args:{data:TrendResponse;choice:Trend
  table(['Модель','Было, шт.','Стало, шт.','Изменение, шт.','Изменение, %','Стоимость была / стала'],a.models.map(m=>[m.name,integerRu(m.previous.net),integerRu(m.current.net),integerRu(m.delta),m.percent===null?'—':fmt(m.percent,1)+'%',(m.previous.priced?moneyRu(m.previous.revenue):'—')+' / '+(m.current.priced?moneyRu(m.current.revenue):'—')]),[30,12,12,13,13,20]),
  paragraph(trendNote,{size:16,color:palette.muted,after:90})]
  return Packer.toBlob(document(lines,'Динамика моделей'))
+}
+
+export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot):Promise<Blob>{
+ const v=(n:number|null)=>n===null?'—':moneyRu(n),p=(n:number|null)=>n===null?'—':fmt(n,1)+'%'
+ const lines:Line[]=[...banner('Финансы','Прибыльность и расходы','Текущий состав отправленных заказов периода',new Date().toISOString(),[['Период',data.startDate+' — '+data.endDate],['Канал',performanceChannelLabel(data.channel)]]),
+ ...sectionBanner('Валовая прибыль','Историческая себестоимость опта и оценка розницы не смешиваются.'),
+ table(['Показатель','Количество','Продажи','Себестоимость','Прибыль','Маржа'],[
+ ['Отправленные заказы',integerRu(data.orderCount),v(data.orderRevenue),'—','—','—'],
+ ['Не распределено',integerRu(data.unallocatedOrders),v(data.unallocatedRevenue),'—','—','—'],
+ ['Архив, все статусы',integerRu(data.retainedOrders),v(data.retainedRevenue),'—','—','—'],
+ ['Без себестоимости',integerRu(data.unknownQuantity),v(data.unknownRevenue),'—','—','—'],
+ ...([['Опт · подтверждённая часть',data.historical],['Розница · оценка',data.estimated]] as const).map(([label,r])=>[label,integerRu(r.quantity),r.quantity?v(r.revenue):'—',r.quantity?v(r.cost):'—',r.quantity?v(r.profit):'—',p(r.margin)])],[28,12,17,17,16,10]),
+ heading('Прибыльность моделей'),
+ table(['Модель','Канал / метод','Шт.','Продажи','Себестоимость','Прибыль / маржа'],data.models.map(r=>[r.name,performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[20,24,8,15,15,18]),
+ ...sectionBanner('Расходы всей компании','Источники показываются отдельно, без автоматического суммирования.'),
+ table(['Категория ДДС','Статья','Расход'],data.expenses.dds.map(r=>[r.category,r.article,v(r.amount)]),[36,39,25]),
+ paragraph('Цех: начислено за работу '+v(data.expenses.workshop.charged)+'; выплачено за вычетом отмен '+v(data.expenses.workshop.paid)+'; записей готовности без цены: '+data.expenses.workshop.unpriced+'.'),
+ ...data.expenses.target.map(r=>paragraph('Бюджет рекламы · '+(r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type)+': '+(r.kztMinor===null?'—':v(r.kztMinor/100))+(r.usdMinor===null?'':' · '+fmt(r.usdMinor/100,2)+' USD')+'; дней с заполненным бюджетом в тенге: '+r.days+'.')),
+ paragraph(performanceNote,{size:16,color:palette.muted,after:100})]
+ return Packer.toBlob(document(lines,'Прибыльность и расходы'))
 }

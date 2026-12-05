@@ -1,0 +1,26 @@
+name: Branch2 business performance acceptance
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'worker/domains/business-performance.ts'
+      - 'shared/business-performance.ts'
+      - 'src/features/finance/BusinessPerformanceWorkspace.tsx'
+      - 'scripts/test-business-performance-20261205.mjs'
+      - '.github/workflows/ci-business-performance.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-business-performance-20261205.mjs
+      - run: node scripts/test-business-performance-browser-20261205.mjs
+      - run: npm run build

@@ -27,6 +27,7 @@ import { executeAdminDeleteChainStep, readActiveAdminDeleteChain } from './domai
 import { listCityReportOrders, listFinanceReports } from './domains/finance-reports.ts'
 import { listWarehouseDemand } from './domains/warehouse-demand.ts'
 import { readSavedArrivalLabels } from './domains/inventory-arrival-label-reprint.ts'
+import {readBusinessPerformance} from './domains/business-performance.ts'
 import { readWarehouseCapital } from './domains/warehouse-capital.ts'
 import { listProductKpis, removeProductKpi, saveProductKpi } from './domains/product-kpi.ts'
 import { applyInventoryMovement, applyInventoryTransfer, applyPendingInventoryWriteoffs, ArrivalRecoveryRequiredError, getInventoryControlSettings, reverseInventoryMovementOperation, updateInventoryControlSettings } from './domains/inventory-movement.ts'
@@ -610,6 +611,12 @@ export default {
       }
       // Inventory valuation exposes confidential costs and margins: administrator only.
       // This endpoint never changes stock, prices, orders, or financial records.
+      if (url.pathname === '/api/reports/business-performance' && request.method === 'GET') {
+        const denied=requireAdminUser(authUser,'Прибыльность доступна только администратору.');
+        if(denied)return denied;
+        const result=await readBusinessPerformance(env.DB,url);
+        return json(result,result.ok?undefined:{status:400});
+      }
       if (url.pathname === '/api/reports/warehouse-capital' && request.method === 'GET') {
         const denied = requireAdminUser(authUser, 'Себестоимость и оценка запасов доступны только администратору.');
         if (denied) return denied;

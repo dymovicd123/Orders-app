@@ -1,5 +1,6 @@
 // @ts-nocheck -- extracted view renderer; controller remains typed in App.tsx.
 import { financeRecordedAt } from '../finance/FinanceDayView'
+import { BusinessPerformanceWorkspace } from '../finance/BusinessPerformanceWorkspace'
 import { DdsWorkspace } from '../finance/DdsWorkspace'
 
 type RendererContext = Record<string, any>
@@ -539,6 +540,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
             </div>
           </section>
 
+          {isAdmin&&<BusinessPerformanceWorkspace startDate={financeReport.startDate} endDate={financeReport.endDate} channel={financeReport.salesChannel||'all'}/>}
           <section className="mini-panel finance-days-truth-panel">
             <div className="mini-panel-head">
               <div>
