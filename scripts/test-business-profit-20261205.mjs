@@ -57,6 +57,7 @@ const manager={id:2,role:'manager'},admin={id:1,role:'admin'}
 const request=(method,body,end='2026-12-04')=>new Request('https://example.invalid/api/reports/business-profit?startDate=2026-12-01&endDate='+end,{method,...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})})
 assert.equal((await handleProfitPeriod(null,request('GET'),manager)).status,403)
 assert.equal((await handleProfitPeriod(null,request('GET'),null)).status,403)
-assert.equal((await handleProfitPeriod(null,request('POST',{amounts},'2099-12-04'),admin)).status,409)
+const today=new Date(Date.now()+5*3600000).toISOString().slice(0,10)
+assert.equal((await handleProfitPeriod(null,new Request('https://example.invalid/api/reports/business-profit?startDate='+today+'&endDate='+today,{method:'POST',body:JSON.stringify({amounts})}),admin)).status,409)
 assert.equal((await handleProfitPeriod(null,request('POST',{amounts}),admin)).status,400)
 console.log('BUSINESS_PROFIT_AUTH_AND_INCOMPLETE_INPUT_GUARDS_PASS')
