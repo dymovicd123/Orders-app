@@ -1,0 +1,25 @@
+name: Main wholesale workshop cost acceptance
+on:
+  pull_request:
+    branches: [main, branch2]
+    paths:
+      - 'worker/domains/wholesale-margin.ts'
+      - 'worker/domains/orders-write.ts'
+      - 'scripts/test-wholesale-workshop-cost-20261205.mjs'
+      - '.github/workflows/ci-main-wholesale-workshop-cost.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-wholesale-workshop-cost-20261205.mjs
+      - run: npm run release:check
+      - run: npm run build
