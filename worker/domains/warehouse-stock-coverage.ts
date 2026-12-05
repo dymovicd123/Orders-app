@@ -1,3 +1,4 @@
+import {stockExposureSql,verifiedAvailableDays,type StockExposure} from './warehouse-stock-exposure.ts'
 // Read-only stock coverage from exact SKU/source dispatch lineage, not mutable order snapshots.
 export const stockCoverageSql = String.raw`
 WITH stock AS (
@@ -133,13 +134,25 @@ export function coverageMetrics(row:CoverageRaw, days:number, reserveModel:boole
     : daysLeft!==null && daysLeft<=7 ? 'low' : 'ok';
   return {...row,free,rate,daysLeft,risk,forecastState,historyIncomplete};
 }
-export function unifiedCoverageMetrics(row:CoverageRaw, reserveModel:boolean, historyIncomplete:boolean, longer?:CoverageRaw, longerIncomplete=true) {
-  const recent=coverageMetrics(row,30,reserveModel,historyIncomplete);
-  if(recent.forecastState==='insufficient' && row.regularRetailIssued>0 && !historyIncomplete && !longerIncomplete && longer){
-    const estimate=coverageMetrics({...row,regularRetailIssued:longer.regularRetailIssued,regularRetailDays:longer.regularRetailDays,regularRetailOrders:longer.regularRetailOrders},90,reserveModel,false);
-    if(estimate.forecastState==='estimated')return {...recent,rate:estimate.rate,daysLeft:estimate.daysLeft,risk:estimate.risk,forecastState:estimate.forecastState,forecastDays:90 as const};
-  }
-  return {...recent,forecastDays:30 as const};
+function exposureForecast(row:CoverageRaw, days:30|90, reserveModel:boolean, historyIncomplete:boolean, exposure?:StockExposure){
+ const base=coverageMetrics(row,days,reserveModel,historyIncomplete)
+ const available=verifiedAvailableDays(row,exposure,days)
+ const details={forecastDays:days,forecastAvailableDays:available,forecastIssued:row.regularRetailIssued}
+ if(base.free===null||base.free<=0||!row.active)return {...base,...details,rate:null}
+ if(historyIncomplete||available===null)return {...base,...details,rate:null,daysLeft:null,risk:'insufficient',forecastState:'history-gap' as const}
+ const enough=available>=7&&row.regularRetailIssued>=5&&row.regularRetailDays>=3&&row.regularRetailOrders>=3
+ const rate=available>0&&row.regularRetailIssued>0?row.regularRetailIssued/available:null
+ if(!enough||rate===null)return {...base,...details,rate,daysLeft:null,risk:base.forecastState==='no-evidence'?'no-evidence':'insufficient',forecastState:base.forecastState==='no-evidence'?'no-evidence' as const:'insufficient' as const}
+ const daysLeft=base.free/rate
+ return {...base,...details,rate,daysLeft,risk:daysLeft<=7?'low':'ok',forecastState:'estimated' as const}
+}
+export function unifiedCoverageMetrics(row:CoverageRaw, reserveModel:boolean, historyIncomplete:boolean, longer?:CoverageRaw, longerIncomplete=true, exposure?:StockExposure, longerExposure?:StockExposure){
+ const recent=exposureForecast(row,30,reserveModel,historyIncomplete,exposure)
+ if(recent.forecastState==='insufficient'&&row.regularRetailIssued>0&&!historyIncomplete&&!longerIncomplete&&longer){
+   const estimate=exposureForecast(longer,90,reserveModel,false,longerExposure)
+   if(estimate.forecastState==='estimated')return {...recent,rate:estimate.rate,daysLeft:estimate.daysLeft,risk:estimate.risk,forecastState:estimate.forecastState,forecastDays:estimate.forecastDays,forecastAvailableDays:estimate.forecastAvailableDays,forecastIssued:estimate.forecastIssued}
+ }
+ return recent
 }
 export function coverageWindow(now:Date, days:number) {
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
@@ -150,7 +163,8 @@ export async function readStockCoverage(db:D1Database,url:URL) {
   const source=url.searchParams.get('source')||'warehouse';
   const days=30;
   if(!['warehouse','boutique'].includes(source))return {ok:false,message:'Выберите склад или бутик.'};
-  const {start,end}=coverageWindow(new Date(),days);
+  const now=new Date();
+  const {start,end}=coverageWindow(now,days);
   const [result,gaps,meta]=await Promise.all([
     db.prepare(stockCoverageSql).bind(source,start,end).all<CoverageRaw>(),
     db.prepare(stockCoverageGapsSql).bind(source,start,end).first<CoverageGaps>(),
@@ -160,16 +174,21 @@ export async function readStockCoverage(db:D1Database,url:URL) {
   if(raw.length>6000)return {ok:false,message:'Слишком много вариантов для полной оценки запасов.'};
   const historyIncomplete=incompleteCoverageHistory(gaps);
   const reserveModel=meta?.value==='active';
-  const needsLonger=!historyIncomplete&&reserveModel&&raw.some(r=>r.regularRetailIssued>0&&coverageMetrics(r,30,true,false).forecastState==='insufficient');
-  let longer=new Map<number,CoverageRaw>(),longerIncomplete=true;
+  const readExposure=async (from:string)=>{
+    const x=await db.prepare(stockExposureSql).bind(source,from,end).all<StockExposure>();
+    return new Map((x.results||[]).length>6000?[]:(x.results||[]).map(r=>[r.variantId,r] as const));
+  };
+  const exposure=!historyIncomplete&&reserveModel&&raw.some(r=>r.regularRetailIssued>0&&r.physical!==null&&r.physical>0)?await readExposure(start):new Map<number,StockExposure>();
+  const needsLonger=!historyIncomplete&&reserveModel&&raw.some(r=>r.regularRetailIssued>0&&unifiedCoverageMetrics(r,true,false,undefined,true,exposure.get(r.variantId)).forecastState==='insufficient');
+  let longer=new Map<number,CoverageRaw>(),longerExposure=new Map<number,StockExposure>(),longerIncomplete=true;
   if(needsLonger){
-    const wide=coverageWindow(new Date(),90);
+    const wide=coverageWindow(now,90);
     const [old,oldGaps]=await Promise.all([
       db.prepare(stockCoverageSql).bind(source,wide.start,end).all<CoverageRaw>(),
       db.prepare(stockCoverageGapsSql).bind(source,wide.start,end).first<CoverageGaps>()
     ]);
-    if((old.results||[]).length<=6000){longer=new Map((old.results||[]).map(r=>[r.variantId,r]));longerIncomplete=incompleteCoverageHistory(oldGaps);}
+    if((old.results||[]).length<=6000){longer=new Map((old.results||[]).map(r=>[r.variantId,r]));longerIncomplete=incompleteCoverageHistory(oldGaps);if(!longerIncomplete)longerExposure=await readExposure(wide.start);}
   }
   return {ok:true,source,days,start,end,reserveModel,gaps,historyIncomplete,
-    rows:raw.map(r=>unifiedCoverageMetrics(r,reserveModel,historyIncomplete,longer.get(r.variantId),longerIncomplete))};
+    rows:raw.map(r=>unifiedCoverageMetrics(r,reserveModel,historyIncomplete,longer.get(r.variantId),longerIncomplete,exposure.get(r.variantId),longerExposure.get(r.variantId)))};
 }
