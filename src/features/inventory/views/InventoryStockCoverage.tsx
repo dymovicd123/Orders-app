@@ -28,13 +28,13 @@ function CompactVariants({name,rows,matched,days,filtered}:{name:string;rows:Row
   const [showAll,setShowAll]=useState(false)
   const chosen=rows.find(r=>r.variantId===selected)
   const displayed=showAll?groups:groups.filter(g=>g.key===execution)
-  const focusLabel=focus==='daysLeft'?'Оценка запаса, дни':focus==='free'?'Свободно, шт.':'Выдано за '+days+' дн., шт.'
+  const focusLabel=focus==='daysLeft'?'Оценка запаса, дни':focus==='free'?'Свободно, шт.':focus==='retailIssued'?'Розница, шт.':focus==='wholesaleIssued'?'Опт, шт.':'Выдано за '+days+' дн., шт.'
   const selectExecution=(key:string)=>{setExecution(key);setShowAll(false);setSelected(null)}
   return <div className="coverage-assortment">
     <div className="coverage-context">
       <div className="coverage-context-name"><strong>{name}</strong><small>{rows.length} вариантов{filtered?' · найдено '+matched.size:''}</small></div>
       <div className="coverage-assortment-actions">
-        <div className="coverage-switch" aria-label="Показатель размеров">{metricOrder.map(m=><button key={m} type="button" className={focus===m?'is-active':''} aria-pressed={focus===m} onClick={()=>setFocus(m)}>{m==='daysLeft'?'Дни запаса':metricLabels[m]}</button>)}</div>
+        <div className="coverage-switch" aria-label="Показатель размеров">{([...metricOrder,'retailIssued','wholesaleIssued'] as FocusMetric[]).map(m=><button key={m} type="button" className={focus===m?'is-active':''} aria-pressed={focus===m} onClick={()=>setFocus(m)}>{m==='daysLeft'?'Дни запаса':metricLabels[m]}</button>)}</div>
         <button type="button" className="coverage-extra-toggle" aria-pressed={highlight} onClick={()=>setHighlight(v=>!v)}>Выделить риск</button>
         {filtered&&<button type="button" className="coverage-extra-toggle" aria-pressed={onlyMatches} onClick={()=>{setOnlyMatches(v=>!v);setSelected(null)}}>Только найденные</button>}
       </div>
@@ -62,7 +62,7 @@ function CompactVariants({name,rows,matched,days,filtered}:{name:string;rows:Row
       return <section key={g.key} className="coverage-assortment-group">
         <header className="coverage-assortment-heading">
           <div><h4>{g.title}</h4><small>{g.rows.length} вариантов · {colors.length} цветов</small></div>
-          <div className="coverage-group-metrics"><Availability rows={g.rows}/><Metric label={m.partial?'Свободно учтено':'Свободно'} value={m.free===null?'—':fmt(m.free)+' шт.'}/><Metric label="Выдано" value={m.issued+' шт.'}/>{m.shortage>0&&<Metric label="Нехватка резерва" value={m.shortage+' шт.'}/>}</div>
+          <div className="coverage-group-metrics"><Availability rows={g.rows}/><Metric label={m.partial?'Свободно учтено':'Свободно'} value={m.free===null?'—':fmt(m.free)+' шт.'}/><Metric label="Выдано" value={m.issued+' шт.'}/><Metric label="Розница / опт" value={m.retail+' / '+m.wholesale}/>{m.shortage>0&&<Metric label="Нехватка резерва" value={m.shortage+' шт.'}/>}</div>
         </header>
         {!colors.length&&<p className="coverage-no-matches">В этом исполнении нет вариантов по выбранному фильтру.</p>}
         {colors.map(c=>{
@@ -85,9 +85,10 @@ function CompactVariants({name,rows,matched,days,filtered}:{name:string;rows:Row
               })}</div>
               {current&&<div className="coverage-size-detail" aria-live="polite">
                 <div className="coverage-size-detail-head"><div><strong>{c.name} · Размер {sizeTitle(current)}</strong><small>{variantState(current)}</small></div><button type="button" className="secondary" onClick={()=>setSelected(null)}>Закрыть</button></div>
-                <div className="coverage-size-detail-metrics"><Metric label="Остаток" value={fmt(current.physical)}/><Metric label="Резерв" value={fmt(current.reserved)}/><Metric label="Свободно" value={fmt(current.free===null?null:Math.max(0,current.free))}/><Metric label="Выдано" value={fmt(current.issued)}/><Metric label="Шт./день" value={fmt(current.rate,2)}/><Metric label="Дней запаса" value={fmt(current.daysLeft,1)}/></div>
+                <div className="coverage-size-detail-metrics"><Metric label="Остаток" value={fmt(current.physical)}/><Metric label="Резерв" value={fmt(current.reserved)}/><Metric label="Свободно" value={fmt(current.free===null?null:Math.max(0,current.free))}/><Metric label="Выдано" value={fmt(current.issued)}/><Metric label="Розница/день" value={fmt(current.rate,2)}/><Metric label="Дней запаса" value={fmt(current.daysLeft,1)}/></div>
                 {current.free!==null&&current.free<0&&<small className="coverage-signal-check">Нехватка для резерва: {-current.free} шт.</small>}
-                {current.forecastState==='insufficient'&&<small>{forecastHint(current)}</small>}
+                <div className="coverage-size-detail-metrics"><Metric label="Розница" value={fmt(current.retailIssued??null)}/><Metric label="Опт" value={fmt(current.wholesaleIssued??null)}/><Metric label="Из них замены" value={fmt(current.replacementIssued??null)}/>{!!current.unknownChannelIssued&&<Metric label="Канал неизвестен" value={fmt(current.unknownChannelIssued)}/>}<Metric label="Обычная розница" value={fmt(current.regularRetailIssued??null)}/><Metric label="Последняя выдача" value={current.lastIssueDate?.split('-').reverse().join('.')||'—'}/></div>
+                {(current.forecastState==='insufficient'||current.forecastState==='history-gap')&&<small>{forecastHint(current)}</small>}
                 {current.risk==='check'&&<small>Резерв по журналу: {current.activeReserved} шт. Требуется сверка.</small>}
                 {current.risk==='not-stocked'&&<small>На выбранной точке нет записи остатка. Это не подтверждённый ноль.</small>}
               </div>}
@@ -120,8 +121,9 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
   const modelsByKey=useMemo(()=>new Map(allModels.map(g=>[g.key,g])),[allModels])
   const totals=useMemo(()=>({attention:rows.filter(isRisk).length,zero:rows.filter(isZero).length,check:rows.filter(r=>r.risk==='check').length}),[rows])
   const shown=useMemo(()=>groupModels(selectCoverageRows(rows,filter,query)),[rows,query,filter])
+  const channels=useMemo(()=>totalsFor(rows),[rows])
   const gaps=data?.gaps
-  const hasGaps=!!gaps&&(gaps.unjournaledLines>0||gaps.unidentifiedDispatches>0||gaps.unidentifiedStock>0)
+  const hasGaps=data?.historyIncomplete??(!!gaps&&(gaps.unjournaledLines>0||gaps.unidentifiedDispatches>0||!!gaps.partiallyJournaledLines||!!gaps.unknownChannelDispatches))
   const filters=coverageFilters
   async function exportCoverage(format:'word'|'excel'){
     if(!data?.ok||loading||exporting)return
@@ -169,10 +171,11 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
         <button type="button" onClick={()=>chooseFilter('zero')}><strong>{totals.zero}</strong><span>без свободного остатка</span></button>
         {totals.check>0&&<button type="button" onClick={()=>chooseFilter('check')}><strong>{totals.check}</strong><span>нужно сверить</span></button>}
       </div>
+      <div className="coverage-channel-summary" aria-label="Выдачи по каналам"><Metric label="Выдано всего" value={channels.issued+' шт.'}/><Metric label="Розница" value={channels.retail+' шт.'}/><Metric label="Опт" value={channels.wholesale+' шт.'}/><Metric label="Из них замены" value={channels.replacements+' шт.'}/>{channels.unknownChannel>0&&<Metric label="Канал неизвестен" value={channels.unknownChannel+' шт.'}/>}</div>
       {!data.reserveModel&&<p className="demand-notice" role="alert">Учёт резервов не подтверждён. Дни запаса не рассчитываются.</p>}
       <div className="coverage-method">
-        <span>{hasGaps?'История выдач неполная. Прогноз ориентировочный.':'Прогноз ориентировочный, по зарегистрированным выдачам.'}</span>
-        <details><summary>Как считается</summary><div><p>Остатки на текущий момент. Период включает только завершённые дни. Выдачи берутся из журнала отправок за вычетом отменённых выдач; это не чистые продажи.</p><p>Свободно = остаток − резерв. Дни запаса = свободно / (выдачи / дни). Прогноз положительного остатка выводится только при выдаче не менее 5 единиц в 3 разных дня; иначе данных недостаточно. При нулевом свободном остатке и наличии выдач запас равен 0. Дни фактического наличия пока не учитываются. Порог риска: не более 3 свободных единиц или 7 дней запаса при наличии зарегистрированных выдач. Отрицательный баланс резерва не уменьшает доступный запас других размеров. Прогноз доступен в деталях варианта.</p><p>Ноль выдач означает отсутствие записей в журнале за период, а не доказанное отсутствие спроса. Если вариант не числится на точке, остаток неизвестен; он не подменяется нулём. При расхождениях учёта прогноз не выводится.</p>{gaps&&<p>Не включены: старые позиции без журнала — {gaps.unjournaledLines}, выдачи без идентификатора товара — {gaps.unidentifiedDispatches}, остатки без идентификатора — {gaps.unidentifiedStock}.</p>}</div></details>
+        <span>{hasGaps?'История выдач неполная. Прогноз положительного остатка недоступен.':'Оценка запаса по обычной рознице. Полнота истории не гарантирована.'}</span>
+        <details><summary>Как считается</summary><div><p>Остаток общий для розницы и опта. Выдачи — журнал отправок за вычетом отмен. Замены входят в общий отток и не прибавляются повторно.</p><p>Оценка дней запаса учитывает только обычные розничные выдачи: не менее 5 единиц, 3 дней и 3 заказов. При выявленных пробелах за период положительная оценка скрыта. Дни фактического наличия пока не учтены.</p><p>Сигнал: нет свободных при зарегистрированных выдачах либо оценка не более 7 дней. Небольшой остаток без устойчивых наблюдений сам по себе не означает дефицит. Прочерк — неизвестное значение.</p>{gaps&&<p>Без журнала: {gaps.unjournaledLines} · частично отражены: {gaps.partiallyJournaledLines??0} · без канала: {gaps.unknownChannelDispatches??0} · выдачи без привязки: {gaps.unidentifiedDispatches} · остатки без привязки: {gaps.unidentifiedStock}.</p>}</div></details>
       </div>
       <div className="coverage-list-head">
         <label className="coverage-search"><span>Поиск товара</span><input value={query} onChange={e=>{setQuery(e.target.value);setLimit(20);setExpanded(null)}} placeholder="Название, цвет или размер"/></label>
@@ -190,7 +193,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
             <button type="button" className="coverage-model-head" aria-expanded={open} onClick={()=>setExpanded(open?null:g.key)}>
               <span className="coverage-model-name"><strong>{g.name}</strong><small>{g.rows.length===full.rows.length?full.rows.length+' вариантов':g.rows.length+' из '+full.rows.length+' найдено'}{m.risk?' · '+m.risk+' с риском':''}{m.checks?' · '+m.checks+' на сверку':''}</small>{m.risk>0&&<span className="coverage-model-alert">{full.rows.filter(r=>r.risk==='empty').length>0?'Есть закончившиеся варианты':'Риск дефицита'}</span>}</span>
               <Metric label={m.partial?'Свободно учтено':'Свободно'} value={m.free===null?'—':fmt(m.free)+' шт.'}/>
-              <Metric label={'Выдано за '+days+' дн.'} value={m.issued+' шт.'}/>
+              <span className="coverage-metric"><small>Выдано за {days} дн.</small><b>{m.issued} шт.</b><small>Розница {m.retail} · опт {m.wholesale}</small></span>
               <Availability rows={full.rows}/>
               <span className="coverage-open-label">{open?'Свернуть ↑':'Варианты ↓'}</span>
             </button>

@@ -1,11 +1,13 @@
 export type Row = {
   variantId:number; productId:number|null; product:string; category:string|null; gender:string|null; color:string|null; material:string|null; length:string|null; size:string|null;
-  active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number; issueDays:number; forecastState:'unavailable'|'no-evidence'|'empty'|'estimated'|'insufficient';
+  active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number; issueDays:number; forecastState:'unavailable'|'no-evidence'|'empty'|'estimated'|'insufficient'|'history-gap';
+  retailIssued?:number; wholesaleIssued?:number; unknownChannelIssued?:number; replacementIssued?:number;
+  regularRetailIssued?:number; regularRetailDays?:number; regularRetailOrders?:number; lastIssueDate?:string|null; historyIncomplete?:boolean;
   free:number|null; rate:number|null; daysLeft:number|null; risk:string
 }
 export type Coverage = {
   ok:boolean; message?:string; source:string; days:number; start:string; end:string; reserveModel:boolean;
-  gaps:{unjournaledLines:number;unidentifiedDispatches:number;unidentifiedStock:number}|null; rows:Row[]
+  gaps:{unjournaledLines:number;partiallyJournaledLines?:number;unidentifiedDispatches:number;unknownChannelDispatches?:number;unidentifiedStock:number}|null; historyIncomplete?:boolean; rows:Row[]
 }
 export type Filter='all'|'attention'|'zero'|'check'|'ok'|'unknown'|'archived'
 export const labels:Record<string,string>={empty:'Нет свободных',low:'Риск дефицита',ok:'Есть запас',check:'Нужно сверить',archived:'Архивный вариант',insufficient:'Мало данных для прогноза','no-evidence':'Нет выдач в журнале','no-stock':'Нет свободных, спрос неизвестен','not-stocked':'Не числится на точке'}
@@ -32,10 +34,14 @@ export function totalsFor(rows:Row[]){
   const recorded=rows.filter(r=>r.free!==null)
   const free=recorded.length?recorded.reduce((n,r)=>n+Math.max(0,r.free!),0):null
   const issued=rows.reduce((n,r)=>n+r.issued,0)
+  const retail=rows.reduce((n,r)=>n+(r.retailIssued??0),0)
+  const wholesale=rows.reduce((n,r)=>n+(r.wholesaleIssued??0),0)
+  const unknownChannel=rows.reduce((n,r)=>n+(r.unknownChannelIssued??r.issued),0)
+  const replacements=rows.reduce((n,r)=>n+(r.replacementIssued??0),0)
   const knownDays=rows.flatMap(r=>r.daysLeft===null||!r.active?[]:[r.daysLeft])
   const coverage=knownDays.length?Math.min(...knownDays):null
   const shortage=recorded.reduce((n,r)=>n+Math.max(0,-r.free!),0)
-  return {free,issued,coverage,shortage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
+  return {free,issued,retail,wholesale,unknownChannel,replacements,coverage,shortage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
 }
 export const sizeOrder=(a:string,b:string)=>a.localeCompare(b,'ru',{numeric:true,sensitivity:'base'})
 export const categoryLabel=(v:string|null)=>v==='adult'?'Взрослые':v==='child'?'Детские':v||'Категория не указана'
@@ -49,15 +55,15 @@ export function variantGroups(rows:Row[]){
   }
   return [...groups.values()].sort((a,b)=>compareRows(a.rows[0],b.rows[0])||a.title.localeCompare(b.title,'ru'))
 }
-export type FocusMetric='free'|'issued'|'daysLeft'
-export const metricLabels:Record<FocusMetric,string>={free:'Свободно',issued:'Выдано',daysLeft:'Дней запаса'}
-export const metricShort:Record<FocusMetric,string>={free:'Св.',issued:'Выд.',daysLeft:'Дн.'}
+export type FocusMetric='free'|'issued'|'daysLeft'|'retailIssued'|'wholesaleIssued'
+export const metricLabels:Record<FocusMetric,string>={free:'Свободно',issued:'Выдано',daysLeft:'Дней запаса',retailIssued:'Розница',wholesaleIssued:'Опт'}
+export const metricShort:Record<FocusMetric,string>={free:'Св.',issued:'Выд.',daysLeft:'Дн.',retailIssued:'Розн.',wholesaleIssued:'Опт'}
 export const metricOrder:FocusMetric[]=['free','issued','daysLeft']
-export const metricText=(r:Row,m:FocusMetric)=>fmt(r[m],m==='daysLeft'?1:0)
+export const metricText=(r:Row,m:FocusMetric)=>fmt(r[m]??null,m==='daysLeft'?1:0)
 export const colorTitle=(r:Row)=>r.color||'Без цвета'
 export const sizeTitle=(r:Row)=>r.size||'Без размера'
-export const variantState=(r:Row)=>r.free!==null&&r.free<0?'Резерв больше остатка':(labels[r.risk]||r.risk)+(r.forecastState==='insufficient'&&r.risk!=='insufficient'?' · мало данных для прогноза':'')
-export const forecastHint=(r:Row)=>r.forecastState==='insufficient'?'Для прогноза нужно не менее 5 выданных единиц в 3 разных дня. Сейчас: '+r.issued+' шт., '+r.issueDays+' дн.':r.forecastState==='estimated'?'Ориентир по зарегистрированным выдачам; дни наличия товара не учтены.':r.forecastState==='empty'?'Свободного остатка нет.':'Нет данных для расчёта.'
+export const variantState=(r:Row)=>r.free!==null&&r.free<0?'Резерв больше остатка':(labels[r.risk]||r.risk)+(r.forecastState==='insufficient'&&r.risk!=='insufficient'?' · мало данных для прогноза':r.forecastState==='history-gap'?' · история неполная':'')
+export const forecastHint=(r:Row)=>r.forecastState==='history-gap'?'В выбранном периоде есть пробелы журнала. Прогноз не рассчитывается.':r.forecastState==='insufficient'?'Для оценки нужны 5 обычных розничных выдач в 3 дня и по 3 заказам. Сейчас: '+(r.regularRetailIssued??r.issued)+' шт., '+(r.regularRetailDays??r.issueDays)+' дн., '+(r.regularRetailOrders??0)+' зак.':r.forecastState==='estimated'?'Ориентир по обычным розничным выдачам; дни наличия товара не учтены.':r.forecastState==='empty'?'Свободного остатка нет.':'Нет данных для расчёта.'
 export const tone=(r:Row)=>r.free!==null&&r.free<0?'negative':r.risk
 export function groupColors(rows:Row[]){
   const groups=new Map<string|null,Row[]>()
@@ -85,10 +91,11 @@ export function coverageReportData(args:CoverageReportArgs){
  const selection=(coverageFilters.find(f=>f.key===filter)?.title||filter)+(query.trim()?' · поиск: '+query.trim():'')
  const gaps=coverage.gaps
  const notes=[
+ 'Общий отток включает розницу, опт и неизвестный канал; замены — часть этого оттока, не прибавляются повторно. Прогноз ориентируется только на обычные розничные выдачи, без опта и связанных замен.',
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
- 'Свободно по группе — сумма неотрицательных доступных остатков; отрицательный баланс отдельного варианта означает нехватку для резерва и не уменьшает доступность других вариантов. Скорость = выдачи / дни периода. Дни запаса = свободно / скорость, только если зарегистрировано не менее 5 единиц в 3 разных дня. При подтверждённом нулевом свободном остатке и наличии выдач — 0 дней. Минимум дней — среди активных вариантов с рассчитанным прогнозом.',
- 'Риск: не более 3 свободных единиц или 7 дней запаса при наличии выдач. Ноль выдач не доказывает отсутствие спроса. Прочерк — неизвестное значение, недостаточно наблюдений или невозможность расчёта. Пороги предварительные; дни фактического наличия не учитываются.',
- 'История старых выдач, возвратов и обменов может быть неполной. '+(gaps?'Без журнала: '+gaps.unjournaledLines+'; выдачи без идентификатора: '+gaps.unidentifiedDispatches+'; остатки без идентификатора: '+gaps.unidentifiedStock+'.':''),
+ 'Свободно по группе — сумма неотрицательных доступных остатков; нехватка резерва учитывается отдельно. Темп — обычные розничные выдачи / дни периода. Дни запаса рассчитываются при отсутствии выявленных пробелов и не менее 5 единиц, 3 дат и 3 заказов. При нулевом свободном остатке и зарегистрированном оттоке — 0 дней.',
+ 'История старых выдач, возвратов и обменов может быть неполной. '+(gaps?'Без журнала: '+gaps.unjournaledLines+'; частично отражены: '+(gaps.partiallyJournaledLines??0)+'; без канала: '+(gaps.unknownChannelDispatches??0)+'; выдачи без идентификатора: '+gaps.unidentifiedDispatches+'; остатки без идентификатора: '+gaps.unidentifiedStock+'.':''),
+ ...(coverage.historyIncomplete?['Обнаружены пробелы в истории точки за период. Положительный прогноз не рассчитывается; нулевой остаток остаётся фактом.']:[]),
  ...(!coverage.reserveModel?['Учёт резервов не подтверждён; прогноз не рассчитывается.']:[]),
  ]
  return {rows,models,totals,subtitle,selection,notes,when:args.generatedAt||new Date().toISOString(),allCount:coverage.rows.length}

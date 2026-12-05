@@ -7,7 +7,7 @@ import { build } from 'esbuild'
 const chrome=process.env.CHROME_BIN||'/usr/bin/google-chrome'
 assert(fs.existsSync(chrome),'Chrome is required')
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'stock-coverage-ui-'))
-const base={productId:1,product:'ШАПАН',category:'adult',gender:'ЖЕН',color:'КРАСНЫЙ',material:'ЗАМША',length:'СТАНДАРТ',size:'44',active:1,stockRows:1,physical:2,reserved:1,activeReserved:1,issued:4,issueDays:2,forecastState:'insufficient',free:1,rate:4/30,daysLeft:null,risk:'low'}
+const base={retailIssued:3,wholesaleIssued:1,regularRetailIssued:3,regularRetailDays:2,regularRetailOrders:2,replacementIssued:0,unknownChannelIssued:0,productId:1,product:'ШАПАН',category:'adult',gender:'ЖЕН',color:'КРАСНЫЙ',material:'ЗАМША',length:'СТАНДАРТ',size:'44',active:1,stockRows:1,physical:2,reserved:1,activeReserved:1,issued:4,issueDays:2,forecastState:'insufficient',free:1,rate:4/30,daysLeft:null,risk:'low'}
 const rows=[{...base,variantId:12345},{...base,variantId:12346,size:'46',physical:0,reserved:0,activeReserved:0,free:0,daysLeft:0,forecastState:'empty',risk:'empty'},{...base,variantId:12347,size:'48',physical:30,reserved:0,free:30,issued:6,issueDays:3,forecastState:'estimated',rate:6/30,daysLeft:150,risk:'ok'},{...base,variantId:12348,productId:2,product:'ЖИЛЕТ',issued:0,issueDays:0,forecastState:'no-evidence',rate:null,daysLeft:null,risk:'no-evidence'},{...base,variantId:12349,category:'child',size:'44',risk:'not-stocked',stockRows:0,physical:null,reserved:null,free:null,activeReserved:0,issued:0,issueDays:0,forecastState:'unavailable',rate:null,daysLeft:null},{...base,variantId:12350,size:'44',length:'ДЛИННЫЙ',risk:'ok',free:30,issued:6,issueDays:3,forecastState:'estimated',rate:6/30,daysLeft:150},{...base,variantId:12351,size:'44',risk:'no-stock',physical:0,reserved:0,activeReserved:0,free:0,issued:0,issueDays:0,forecastState:'no-evidence',rate:null,daysLeft:null}]
 const fixture={ok:true,source:'warehouse',days:30,start:'2026-10-29',end:'2026-11-27',reserveModel:true,gaps:{unjournaledLines:6,unidentifiedDispatches:0,unidentifiedStock:0},rows}
 const entry=`
@@ -63,7 +63,7 @@ const click=async el=>{check(el,'Missing click target');el.click();await sleep(1
  await click(document.querySelector('.coverage-extra-toggle'))
  check([...cards()].some(row=>row.classList.contains('is-dimmed')),'Risk highlight dims other sizes')
  await click(cards()[0])
- check(document.querySelector('.coverage-size-detail').textContent.includes('Шт./день'),'Exact variant details available')
+ check(document.querySelector('.coverage-size-detail').textContent.includes('Розница/день')&&document.querySelector('.coverage-size-detail').textContent.includes('Опт'),'Exact variant details and channels available')
  await click(document.querySelector('.coverage-size-detail-head button'))
  check(!document.querySelector('.coverage-size-detail'),'Detail closes')
  const filter=document.querySelector('.coverage-filter select')
