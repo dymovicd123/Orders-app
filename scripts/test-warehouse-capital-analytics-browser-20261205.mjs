@@ -6,7 +6,7 @@ import {spawn,spawnSync} from 'node:child_process'
 import {build} from 'esbuild'
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'capital-analytics-'))
 const row={stockId:1,variantId:1,productId:1,product:'ШАПАН',source:'warehouse',gender:'ЖЕН',color:'Красный',size:'44',material:'Замша',length:'Стандарт',category:'adult',quantity:10,reserved:2,free:8,costPrice:1000,costValue:10000,salePrice:2000,retailValue:20000,wholesalePrice:1500,wholesaleValue:15000,grossPotential:10000,archived:false,overReserved:false,history:{state:'idle',opening:10,minimum:10,journalIssued:0,outflowUpper:0,additions:0,lastMovement:null,lastDispatch:null}}
-const fixture={ok:true,capturedAt:'2026-12-05T09:00:00Z',pricesAvailable:true,totals:{negativeRows:0,overReservedRows:0},historyPeriod:{days:90,start:'2026-09-06',end:'2026-12-04',quality:{unlinkedMovements:0,unlinkedDispatch:0,unlinkedOrders:0}},rows:[row,{...row,stockId:2,variantId:2,product:'ЖИЛЕТ',source:'boutique',quantity:5,free:5,reserved:0,costPrice:null,costValue:null,wholesalePrice:null,wholesaleValue:null,history:{...row.history,state:'unknown'}}]}
+const fixture={turnover:[{variantId:1,productId:1,product:'ШАПАН',category:'adult',currentQuantity:10,averageQuantity:8,issued:4},{variantId:2,productId:2,product:'ЖИЛЕТ',category:'adult',currentQuantity:5,averageQuantity:null,issued:null},{variantId:3,productId:3,product:'РАСПРОДАН',category:'adult',currentQuantity:0,averageQuantity:2,issued:6}],ok:true,capturedAt:'2026-12-05T09:00:00Z',pricesAvailable:true,totals:{negativeRows:0,overReservedRows:0},historyPeriod:{days:90,start:'2026-09-06',end:'2026-12-04',quality:{unlinkedMovements:0,unlinkedDispatch:0,unlinkedOrders:0}},rows:[row,{...row,stockId:2,variantId:2,product:'ЖИЛЕТ',source:'boutique',quantity:5,free:5,reserved:0,costPrice:null,costValue:null,wholesalePrice:null,wholesaleValue:null,history:{...row.history,state:'unknown'}}]}
 const entry=`
 import React from 'react'
 import {createRoot} from 'react-dom/client'
@@ -34,10 +34,13 @@ const btn=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim
  check(document.querySelector('.warehouse-capital-picked').textContent.includes('Оптовая цена'),'variant wholesale scenario')
  await click([...document.querySelectorAll('.capital-risk-grid button')].find(b=>b.textContent.includes('История не подтверждена')))
  check(document.querySelector('.warehouse-capital-model').textContent.includes('ЖИЛЕТ'),'unknown is separate')
- await click(btn('60 дней'))
- check(window.lastDays==='60','period refresh')
+ await click(btn('90 дней'))
+ check(window.lastDays==='90','period refresh')
  await click(btn('60 дней'))
  check(document.querySelector('.capital-risk-grid'),'same period does not clear data')
+ await click(btn('Оборачиваемость'))
+ check(document.querySelector('.capital-turnover-list').textContent.includes('РАСПРОДАН'),'depleted model remains visible')
+ check(document.querySelector('.capital-turnover-summary').textContent.includes('2 / 3'),'verified subset coverage')
  await click(btn('Обзор капитала'))
  check(document.querySelectorAll('.warehouse-capital-model').length===2,'overview restores all stocks')
  check(document.documentElement.scrollWidth<=window.innerWidth+2,'page width')

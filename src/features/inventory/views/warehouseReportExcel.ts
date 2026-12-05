@@ -1,6 +1,6 @@
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
-import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, categoryLabel, sizeTitle, colorTitle, variantState, tone } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {integerRu,moneyRu,labelCategory,labelCharacteristic,labelScope,labelSource,labelSourceFilter} from './warehouseReportLocale.ts'
@@ -469,6 +469,13 @@ export function buildWarehouseCapitalXlsx(args:{
       [T('Потенциальная оптовая выручка (альтернатива рознице)'),N(v.quantity),N(analysis.wholesaleQty),analysis.wholesaleQty?MONEY(analysis.wholesaleValue):T('Не оценена')],
       ...capitalRiskOrder.map(state=>{const g=analysis.groups[state];return [T(capitalRiskLabels[state]),N(g.quantity),N(g.priced),g.priced?MONEY(g.cost):T('Не оценена')]})],[55,22,26,30]))
     sheets.push(reportSheet('История капитала','СВОБОДНЫЕ ОСТАТКИ И ИСТОРИЯ',subtitle+' · '+capital.historyPeriod.days+' дней',['Модель','Источник','Материал','Длина','Цвет','Размер','Пол','Категория','Свободно, шт.','Состояние','Себестоимость, ₸','Свободный капитал, ₸','Оптовая цена, ₸','Оптовая стоимость, ₸','Выдачи (обе точки)','Верхняя оценка оттока','Последнее движение','Средний остаток (обе точки), шт.','Дней в наличии (обе точки)'],rows.map(r=>[T(r.product),T(labelSource(r.source)),T(r.material),T(r.length),T(r.color),T(r.size),T(r.gender),T(labelCategory(r.category)),N(r.free),T(capitalRiskLabels[r.history?.state??'unknown']),r.costPrice===null?T('—'):MONEY(r.costPrice),r.costPrice===null?T('—'):MONEY(r.free*r.costPrice),r.wholesalePrice==null?T('—'):MONEY(r.wholesalePrice),r.wholesaleValue==null?T('—'):MONEY(r.wholesaleValue),r.history?.journalIssued==null?T('—'):N(r.history.journalIssued),r.history?.outflowUpper==null?T('—'):N(r.history.outflowUpper),T(r.history?.lastMovement??'—'),r.history?.averageQuantity==null?T('—'):N(Math.round(r.history.averageQuantity*100)/100),r.history?.availableDays==null?T('—'):N(r.history.availableDays)]),[35,16,20,20,20,14,14,16,18,43,23,24,20,22,22,24,20,29,27]))
+  }
+  if(capital.turnover&&choice.source==='all'){
+    const t=capitalTurnover(capital.turnover,choice.category),decimal=(n:number|null)=>n===null?T('—'):N(Math.round(n*100)/100)
+    sheets.push(reportSheet('Оборачиваемость','ОБОРАЧИВАЕМОСТЬ В ШТУКАХ',subtitle+' · склад и бутик · подтверждённая часть',['Модель','Вариантов','Подтверждено','Не оценено','Средний остаток','Выдано','Оборотов','Распродано'],[
+    [T('ИТОГО (подтверждённая часть)'),N(t.variants),N(t.verified),N(t.unknown),decimal(t.verified?t.average:null),t.verified?N(t.issued):T('—'),decimal(t.ratio),N(t.depleted)],
+    ...t.models.map(r=>[T(r.name),N(r.variants),N(r.verified),N(r.unknown),decimal(r.verified?r.average:null),r.verified?N(r.issued):T('—'),decimal(r.ratio),N(r.depleted)])],[44,15,16,15,22,16,16,17]))
+    sheets.push(reportSheet('Метод оборачиваемости','КАК ЧИТАТЬ ОБОРАЧИВАЕМОСТЬ',subtitle,['Описание'],[[T(turnoverNote)]],[115]))
   }
   const global=capital.totals
   sheets.push(reportSheet('Качество','ПОЛНОТА ДАННЫХ И ИСКЛЮЧЕНИЯ',

@@ -1,4 +1,4 @@
-import {classifyCapitalHistory,readCapitalHistory} from './warehouse-capital-history.ts'
+import {capitalTurnoverRow,classifyCapitalHistory,readCapitalHistory} from './warehouse-capital-history.ts'
 // Financial snapshot of the CURRENT physical warehouse/boutique stock only.
 // Read-only: values use current catalog execution prices, never historic purchase costs.
 import type {WarehouseCapitalRow,WarehouseCapitalTotals,WarehouseCapitalSnapshot} from '../../shared/warehouse-capital-types.ts'
@@ -113,6 +113,7 @@ export async function readWarehouseCapital(db:D1Database,days?:60|90):Promise<Wa
   }
   return {
     ok:true,capturedAt:now.toISOString(),pricesAvailable,rows,historyPeriod:history?{days:history.days,start:history.start,end:history.end,quality:history.quality}:undefined,
+    turnover:history?[...history.rows.values()].map(r=>capitalTurnoverRow(r,history.quality)):undefined,
     totals:sumWarehouseCapital(rows,quality),
     bySource:{
       warehouse:sumWarehouseCapital(rows.filter(r=>r.source==='warehouse'),sourceQuality.warehouse),

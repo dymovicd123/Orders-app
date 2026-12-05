@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {capitalHistorySql,capitalHistoryQualitySql,capitalHistoryScopeSql,scopeCapitalQuality,classifyCapitalHistory} from '../worker/domains/warehouse-capital-history.ts'
-import {capitalAnalysis} from '../shared/warehouse-capital-analysis.ts'
+import {capitalHistorySql,capitalHistoryQualitySql,capitalHistoryScopeSql,scopeCapitalQuality,classifyCapitalHistory,capitalTurnoverRow} from '../worker/domains/warehouse-capital-history.ts'
+import {capitalAnalysis,capitalTurnover} from '../shared/warehouse-capital-analysis.ts'
 const db=new DatabaseSync(':memory:')
 db.exec(`
 CREATE TABLE inventory_stock(variant_id INTEGER,inventory_source TEXT,quantity INTEGER,reserved_quantity INTEGER);
@@ -31,6 +31,7 @@ INSERT INTO orders VALUES(1,'active','sent','2026-11-02');
 INSERT INTO order_items VALUES(1,1,2,0,'warehouse',1,'written_off');
 `)
 db.exec(`ALTER TABLE inventory_movements ADD COLUMN product_id INTEGER; ALTER TABLE inventory_movements ADD COLUMN product_name_snapshot TEXT; ALTER TABLE order_items ADD COLUMN product_id INTEGER; ALTER TABLE order_items ADD COLUMN product_name_snapshot TEXT; ALTER TABLE order_dispatch_items ADD COLUMN order_item_id INTEGER; ALTER TABLE order_dispatches ADD COLUMN order_id INTEGER; CREATE TABLE catalog_products(id INTEGER PRIMARY KEY,name TEXT); CREATE TABLE catalog_variants(id INTEGER PRIMARY KEY,product_id INTEGER); INSERT INTO catalog_products VALUES(11,'A'),(22,'B'); INSERT INTO catalog_variants VALUES(1,11),(2,11),(3,22),(4,22),(5,22),(6,22),(7,22),(8,22);`)
+db.exec(`ALTER TABLE catalog_variants ADD COLUMN category TEXT DEFAULT 'adult'; ALTER TABLE order_dispatch_items ADD COLUMN movement_id INTEGER; UPDATE order_dispatch_items SET movement_id=5,order_item_id=1 WHERE dispatch_id=1; UPDATE order_dispatches SET order_id=1 WHERE id=1; UPDATE order_dispatch_items SET movement_id=12 WHERE dispatch_id=2;`)
 const start='2026-09-06',end='2026-12-04',bind={'?1':start}
 const history=db.prepare(capitalHistorySql).all({...bind,'?2':end}),quality=db.prepare(capitalHistoryQualitySql).get(bind)
 const get=(id,physical,free=physical,q=quality)=>classifyCapitalHistory(history.find(r=>r.variantId===id),physical,free,q)
@@ -68,3 +69,22 @@ const today=db.prepare(capitalHistorySql).all({...bind,'?2':end}).find(r=>r.vari
 assert.equal(today.averageQuantity,1,'today excluded from completed-day mean')
 assert.equal(today.currentQuantity,2,'today reconciles live stock')
 console.log('CAPITAL_HISTORY_SCOPED_UNKNOWN_AND_DAILY_EXPOSURE_PASS')
+
+db.exec(`
+DELETE FROM inventory_movements WHERE id=90;
+INSERT INTO catalog_variants VALUES(9,11,'adult'),(10,22,'adult');
+INSERT INTO inventory_movements VALUES(92,9,'warehouse',10,10,'arrival','arrival','soldout','2026-08-01T08:00:00Z',11,'A'),(93,9,'warehouse',-10,0,'sale','order_dispatch','soldout','2026-11-01T08:00:00Z',11,'A');
+INSERT INTO order_dispatches VALUES(9,'2026-11-01','sent',9);
+INSERT INTO order_dispatch_items VALUES(9,9,'warehouse',10,0,9,93);
+INSERT INTO orders VALUES(9,'active','sent','2026-11-01');
+INSERT INTO order_items VALUES(9,9,9,0,'warehouse',10,'written_off',11,'A');
+`)
+const turnoverHistory=db.prepare(capitalHistorySql).all({...bind,'?2':end})
+const clean=scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind))
+const depleted=capitalTurnoverRow(turnoverHistory.find(r=>r.variantId===9),clean)
+assert.equal(depleted.currentQuantity,0);assert.equal(depleted.issued,10);assert.equal(depleted.averageQuantity,560/90)
+const both=capitalTurnover(turnoverHistory.map(r=>capitalTurnoverRow(r,clean)),'all')
+assert.equal(both.depleted,1);assert(both.unknown>0)
+db.exec("UPDATE order_dispatch_items SET movement_id=NULL WHERE dispatch_id=9")
+assert.equal(capitalTurnoverRow(db.prepare(capitalHistorySql).all({...bind,'?2':end}).find(r=>r.variantId===9),clean).issued,null)
+console.log('CAPITAL_TURNOVER_DEPLETED_STOCK_AND_RECONCILIATION_PASS')

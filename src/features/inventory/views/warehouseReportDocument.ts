@@ -1,6 +1,6 @@
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
-import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {
@@ -381,6 +381,10 @@ export async function buildWarehouseCapitalDocx(args:{
     const idleModels=models.map(m=>({name:m.name,analysis:capitalAnalysis(m.items)})).filter(m=>m.analysis.idle.quantity>0).sort((a,b)=>b.analysis.idle.cost-a.analysis.idle.cost)
     if(idleModels.length)lines.push(table(['Модель','Свободно, шт.','Стоимость'],idleModels.map(m=>[m.name,integerRu(m.analysis.idle.quantity),m.analysis.idle.priced?moneyRu(m.analysis.idle.cost):'Не оценена']),[52,20,28]))
     else lines.push(paragraph('Подтверждённых залежавшихся вариантов нет.'))
+  }
+  if(capital.turnover&&choice.source==='all'){
+    const t=capitalTurnover(capital.turnover,choice.category),d=(v:number|null)=>v===null?'—':fmt(v,2)
+    lines.push(...sectionBanner('Оборачиваемость в штуках','Склад и бутик · подтверждённая часть'),paragraph('Подтверждено '+t.verified+' из '+t.variants+' вариантов. Распродано: '+t.depleted+'. Коэффициент подтверждённой части: '+d(t.ratio)+'.'),table(['Модель','Подтв. / всего','Средний остаток','Выдано','Оборотов'],t.models.map(r=>[r.name,r.verified+' / '+r.variants,d(r.verified?r.average:null),d(r.verified?r.issued:null),d(r.ratio)]),[40,16,16,14,14]),paragraph(turnoverNote,{size:16,color:palette.muted,after:100}))
   }
   lines.push(heading('Стоимость по моделям'))
   if(models.length){
