@@ -7,6 +7,13 @@ export type AutoProfitEvidence={delivery:number|null;partialOrders:number;return
 export type AdvertisingExpense={targetKzt:number|null;ddsKzt:number|null;includedKzt:number;source:'target'|'dds'|'none';differenceKzt:number|null;usdWithoutKztDays:number}
 export type AutomaticProfit={expenseExcluded?:number;stockPurchases?:number;unclassifiedExpenses?:number;commissionDeferred?:number;coveredRevenue:number;knownCost:number;gross:number;missingRevenue:number;expenseTotal:number;tax:number;result:number;net:number|null;margin:number|null;expenseLines:ExpenseLine[];expenseGroups:{group:ExpenseGroup;amount:number}[];issues:string[];estimated:boolean;delivery:number|null;workshop:number;adBudgetKzt:number|null;advertising?:AdvertisingExpense}
 const norm=(s:string)=>s.trim().toLocaleLowerCase('ru')
+export function profitDisplay(data:PerformanceSnapshot){
+ const a=data.automaticProfit
+ if(!a)return {value:null,label:'Расчёт прибыли недоступен',partial:true,coverage:null}
+ const hasKnown=[data.historical,data.retailHistorical,data.estimated].some(p=>p&&p.quantity!==0)
+ const coverage=data.orderRevenue>0?Math.max(0,Math.min(100,a.coveredRevenue/data.orderRevenue*100)):null
+ return {value:a.net!==null?a.net:hasKnown||data.orderRevenue===0?a.result:null,label:a.net!==null?'Расчётная чистая прибыль':'Прибыль по учтённым данным',partial:a.net===null,coverage}
+}
 export const expenseGroupLabels:Record<ExpenseGroup,string>={payroll:'Зарплата',premises:'Помещение',packaging:'Упаковка',services:'Сервисы и связь',marketing:'Реклама и контент',delivery:'Доставка',commissions:'Комиссии',tax:'Налоги',stock:'Закуп и поставка товара',refunds:'Возвраты',unclassified:'Прочие / не распределены'}
 const approved=new Map(DDS_CATEGORIES.map(c=>[norm(c.name),new Set(c.articles.map(norm))]))
 export function expenseGroup(category:string,article:string):ExpenseGroup{
