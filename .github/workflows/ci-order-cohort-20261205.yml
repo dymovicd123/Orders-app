@@ -25,6 +25,8 @@ jobs:
       - run: node scripts/test-client-analytics-rules-20261205.mjs
       - run: node scripts/test-order-revenue-bridge-20261205.mjs
       - run: node scripts/test-model-stock-demand-20261205.mjs
+      - run: node scripts/test-main-kpi-unshipped-net-20261103.mjs
+      - run: node scripts/test-client-channel-archive-20261206.mjs
       - run: node scripts/test-business-performance-20261205.mjs
       - run: node scripts/test-automatic-profit-20261205.mjs
       - run: node scripts/test-realized-profit-20261205.mjs
