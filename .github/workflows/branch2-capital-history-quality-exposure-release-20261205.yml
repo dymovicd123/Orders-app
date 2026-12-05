@@ -125,14 +125,14 @@ jobs:
             jq '.[0].results[0]' /tmp/capital-quality.json
             npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/capital-scope-$DAYS.sql)" --json >/tmp/capital-scope.json
             node --experimental-strip-types --input-type=module - "$DAYS" <<'NODE'
-            import fs from 'node:fs'
-            import {scopeCapitalQuality,classifyCapitalHistory} from './worker/domains/warehouse-capital-history.ts'
-            const read=p=>{const x=JSON.parse(fs.readFileSync('/tmp/capital-'+p+'.json','utf8'))[0];if(!x.success)throw Error(p);return x.results}
-            const quality=scopeCapitalQuality(read('quality')[0],read('scope'))
-            const rows=read('history'),days=Number(process.argv[2]);const verified=rows.map(r=>classifyCapitalHistory(r,r.currentQuantity,r.currentQuantity,quality)).filter(r=>r.state!=='unknown');
-            if(verified.some(r=>r.averageQuantity===null||r.averageQuantity<0||r.availableDays===null||r.availableDays<0||r.availableDays>days))throw Error('invalid verified exposure')
-            console.log(JSON.stringify({days,variants:rows.length,unscoped:quality?.unscoped,affectedModels:quality?.affectedProductIds?.length,verified:verified.length,verifiedIdle:verified.filter(r=>r.state==='idle').length,withExposure:verified.filter(r=>r.averageQuantity!==null).length}))
-            NODE
+          import fs from 'node:fs'
+          import {scopeCapitalQuality,classifyCapitalHistory} from './worker/domains/warehouse-capital-history.ts'
+          const read=p=>{const x=JSON.parse(fs.readFileSync('/tmp/capital-'+p+'.json','utf8'))[0];if(!x.success)throw Error(p);return x.results}
+          const quality=scopeCapitalQuality(read('quality')[0],read('scope'))
+          const rows=read('history'),days=Number(process.argv[2]);const verified=rows.map(r=>classifyCapitalHistory(r,r.currentQuantity,r.currentQuantity,quality)).filter(r=>r.state!=='unknown');
+          if(verified.some(r=>r.averageQuantity===null||r.averageQuantity<0||r.availableDays===null||r.availableDays<0||r.availableDays>days))throw Error('invalid verified exposure')
+          console.log(JSON.stringify({days,variants:rows.length,unscoped:quality?.unscoped,affectedModels:quality?.affectedProductIds?.length,verified:verified.length,verifiedIdle:verified.filter(r=>r.state==='idle').length,withExposure:verified.filter(r=>r.averageQuantity!==null).length}))
+          NODE
           done
           rm -f /tmp/capital-history.json /tmp/capital-quality.json /tmp/capital-scope.json
           node --experimental-strip-types --input-type=module - <<'NODE'
