@@ -287,7 +287,7 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
         {totals.returned>0?'Возвращено: '+count(totals.returned)+' шт. · ':''}
         Сохранённая цена есть для {count(totals.priced)} из {count(totals.net)} шт.
         {totals.priced<totals.net?' Поэтому суммы могут быть неполными.':''}
-        {' '}<details><summary>Как рассчитываем?</summary><p>Сумма рассчитывается по сохранённым ценам каждой позиции — это не поступившие оплаты и не прибыль. Обмены могут менять текущий состав старого заказа, поэтому исторические данные пока не являются неизменяемым журналом событий.</p></details>
+        {' '}<details><summary>Как рассчитываем?</summary><p>Стоимость товаров по ценам заказа, не поступления. Возвраты и обмены могут менять состав заказа.</p></details>
       </div>
       <details className="demand-filters">
         <summary><strong>Уточнить выборку</strong> <span>Источник товара, взрослые/детские</span></summary>

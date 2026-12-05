@@ -63,7 +63,7 @@ export const metricText=(r:Row,m:FocusMetric)=>fmt(r[m]??null,m==='daysLeft'?1:0
 export const colorTitle=(r:Row)=>r.color||'Без цвета'
 export const sizeTitle=(r:Row)=>r.size||'Без размера'
 export const variantState=(r:Row)=>r.free!==null&&r.free<0?'Резерв больше остатка':(labels[r.risk]||r.risk)+(r.forecastState==='insufficient'&&r.risk!=='insufficient'?' · мало данных для прогноза':r.forecastState==='history-gap'?' · история неполная':'')
-export const forecastHint=(r:Row)=>r.forecastState==='history-gap'?'История выдач или физических остатков не подтверждена. Прогноз не рассчитывается.':r.forecastState==='insufficient'?'Для оценки нужны 7 дней физического наличия, 5 обычных розничных выдач в 3 дня и по 3 заказам. Сейчас: '+(r.regularRetailIssued??r.issued)+' шт., '+(r.regularRetailDays??r.issueDays)+' дн., '+(r.regularRetailOrders??0)+' зак.':r.forecastState==='estimated'?'Окно '+(r.forecastDays??30)+' дн. · физически в наличии '+fmt(r.forecastAvailableDays??null)+' дн. · обычная розница '+fmt(r.forecastIssued??r.regularRetailIssued??null)+' шт. Резервы в истории наличия не восстановлены.':r.forecastState==='empty'?'Свободного остатка нет.':'Нет данных для расчёта.'
+export const forecastHint=(r:Row)=>r.forecastState==='history-gap'?'Недостаточно истории остатков.':r.forecastState==='insufficient'?'Мало продаж для прогноза.':r.forecastState==='estimated'?'В наличии '+fmt(r.forecastAvailableDays??null)+' дн. · выдано '+fmt(r.forecastIssued??r.regularRetailIssued??null)+' шт.':r.forecastState==='empty'?'Свободного остатка нет.':'Нет данных для прогноза.'
 export const tone=(r:Row)=>r.free!==null&&r.free<0?'negative':r.risk
 export function groupColors(rows:Row[]){
   const groups=new Map<string|null,Row[]>()
@@ -93,9 +93,9 @@ export function coverageReportData(args:CoverageReportArgs){
  const notes=[
  'Общий отток включает розницу, опт и неизвестный канал; замены — часть этого оттока, не прибавляются повторно. Прогноз ориентируется только на обычные розничные выдачи, без опта и связанных замен.',
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
- 'Свободно по группе — сумма неотрицательных доступных остатков; нехватка резерва учитывается отдельно. Темп — обычные розничные выдачи / подтверждённые дни физического наличия в окне 30 или 90 дней. Учитываются дни с положительным остатком хотя бы часть дня; историческая доступность после резерва не восстановлена. Дни запаса: 30 завершённых дней; при недостатке наблюдений и наличии недавней розничной выдачи — до 90 дней без выявленных пробелов. Требуются не менее 7 дней физического наличия, 5 единиц, 3 дат и 3 заказов. Несогласованная история движений исключает положительный прогноз. При нулевом свободном остатке и зарегистрированном оттоке — 0 дней.',
- 'История старых выдач, возвратов и обменов может быть неполной. '+(gaps?'Без журнала: '+gaps.unjournaledLines+'; частично отражены: '+(gaps.partiallyJournaledLines??0)+'; без канала: '+(gaps.unknownChannelDispatches??0)+'; выдачи без идентификатора: '+gaps.unidentifiedDispatches+'; остатки без идентификатора: '+gaps.unidentifiedStock+'.':''),
- ...(coverage.historyIncomplete?['Обнаружены пробелы в истории точки за период. Положительный прогноз не рассчитывается; нулевой остаток остаётся фактом.']:[]),
+ 'Дни запаса = свободный остаток / темп розничных выдач за дни физического наличия (30 или 90 дней). При недостатке истории прогноз недоступен.',
+ 'Неполная история. '+(gaps?'Без журнала: '+gaps.unjournaledLines+'; частично отражены: '+(gaps.partiallyJournaledLines??0)+'; без канала: '+(gaps.unknownChannelDispatches??0)+'; выдачи без идентификатора: '+gaps.unidentifiedDispatches+'; остатки без идентификатора: '+gaps.unidentifiedStock+'.':''),
+ ...(coverage.historyIncomplete?['История остатков неполная. Прогноз недоступен.']:[]),
  ...(!coverage.reserveModel?['Учёт резервов не подтверждён; прогноз не рассчитывается.']:[]),
  ]
  return {rows,models,totals,subtitle,selection,notes,when:args.generatedAt||new Date().toISOString(),allCount:coverage.rows.length}

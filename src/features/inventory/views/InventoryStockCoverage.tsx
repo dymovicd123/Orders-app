@@ -173,15 +173,15 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
       </div>
       {!data.reserveModel&&<p className="demand-notice" role="alert">Учёт резервов не подтверждён. Дни запаса не рассчитываются.</p>}
       <div className="coverage-method">
-        <span>{hasGaps?'История выдач неполная. Прогноз положительного остатка недоступен.':'Оценка по обычной рознице и подтверждённым дням физического наличия.'}</span>
-        <details><summary>Как считается</summary><div><p>Остаток общий для розницы и опта. Выдачи — журнал отправок за вычетом отмен. Замены входят в общий отток и не прибавляются повторно.</p><p>Единая оценка по обычным розничным выдачам за 30 завершённых дней: не менее 5 единиц, 3 дней и 3 заказов. При недостатке наблюдений, но наличии недавней выдачи, используется история за 90 дней, только если она полна по доступным проверкам. Темп считается по дням подтверждённого физического наличия (минимум 7). При расхождении движений, остатков или выдач прогноз не показывается. Исторические резервы не восстановлены.</p><p>Сигнал: нет свободных при зарегистрированных выдачах либо оценка не более 7 дней. Небольшой остаток без устойчивых наблюдений сам по себе не означает дефицит. Минимум дней по модели или исполнению — ближайший возможный дефицит среди активных вариантов с известным прогнозом. Прочерк — неизвестное значение.</p>{gaps&&<p>Без журнала: {gaps.unjournaledLines} · частично отражены: {gaps.partiallyJournaledLines??0} · без канала: {gaps.unknownChannelDispatches??0} · выдачи без привязки: {gaps.unidentifiedDispatches} · остатки без привязки: {gaps.unidentifiedStock}.</p>}</div></details>
+        {hasGaps&&<span>Недостаточно истории для прогноза.</span>}
+        <details><summary>Как считается</summary><div><p>Дни запаса — свободный остаток, разделённый на средние розничные выдачи за дни наличия. Используется 30 дней, при недостатке наблюдений — до 90.</p><p>Прочерк — мало данных. 0 дней — товар закончился. По модели показан минимальный срок среди вариантов с прогнозом.</p></div></details>
       </div>
       <div className="coverage-list-head">
         <label className="coverage-search"><span>Поиск товара</span><input value={query} onChange={e=>{setQuery(e.target.value);setLimit(20);setExpanded(null)}} placeholder="Название, цвет или размер"/></label>
         <label className="coverage-filter"><span>Показать</span><select value={filter} onChange={e=>chooseFilter(e.target.value as Filter)}>{filters.map(f=><option key={f.key} value={f.key}>{f.title}</option>)}</select></label>
       </div>
       <div className="coverage-list-caption"><strong>{filters.find(f=>f.key===filter)?.title}</strong><span>{shown.length} моделей · {shown.reduce((n,g)=>n+g.rows.length,0)} вариантов{filter==='all'?' · дефицитные вверху':''}</span></div>
-      <small className="coverage-report-scope">Отчёты включают варианты текущего фильтра и поиска. В раскрытой модели доступен весь ассортимент.</small>
+      <small className="coverage-report-scope">Отчёт по выбранным товарам.</small>
       <div className="coverage-models">
         {shown.slice(0,limit).map(g=>{
           const open=expanded===g.key
