@@ -55,6 +55,7 @@ jobs:
           import json,os,pathlib
           raw=pathlib.Path('wrangler.jsonc').read_text()
           import re
+          raw=re.sub(r'/\*[\s\S]*?\*/','',raw)
           raw=re.sub(r'(?m)^\s*//[^\n]*','',raw)
           raw=re.sub(r',\s*([}\]])',r'\1',raw)
           cfg=json.loads(raw)
