@@ -62,6 +62,18 @@ WITH keys AS (
  SELECT d.variant_id,b.opening+SUM(d.delta) OVER(PARTITION BY d.variant_id ORDER BY d.day) AS quantity
  FROM daily_delta d JOIN balance_summary b ON b.variant_id=d.variant_id
 ), daily_min AS (SELECT variant_id,MIN(quantity) AS minimum FROM running GROUP BY variant_id),
+ completed_days AS (
+ SELECT variant_id,day,SUM(delta) AS delta FROM recent WHERE day<=?2 GROUP BY variant_id,day
+), exposure_steps AS (
+ SELECT c.variant_id,c.day,b.opening+SUM(c.delta) OVER(PARTITION BY c.variant_id ORDER BY c.day) AS quantity,
+ LEAD(c.day,1,date(?2,'+1 day')) OVER(PARTITION BY c.variant_id ORDER BY c.day) AS next_day
+ FROM completed_days c JOIN balance_summary b ON b.variant_id=c.variant_id
+), exposure AS (
+ SELECT variant_id,MIN(day) AS first_day,
+ SUM(quantity*(julianday(next_day)-julianday(day))) AS unit_days,
+ SUM(CASE WHEN quantity>0 THEN julianday(next_day)-julianday(day) ELSE 0 END) AS positive_days
+ FROM exposure_steps GROUP BY variant_id
+),
  invalid_dates AS (
  SELECT variant_id,COUNT(*) AS n FROM history WHERE stamp IS NULL GROUP BY variant_id
 ), dispatch AS (
@@ -79,13 +91,15 @@ WITH keys AS (
   AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
  GROUP BY oi.variant_id
 )
-SELECT b.variant_id AS variantId,b.opening,b.current_qty AS currentQuantity,
+SELECT b.variant_id AS variantId,v.product_id AS productId,b.opening,b.current_qty AS currentQuantity,
+ (b.opening*(julianday(COALESCE(x.first_day,date(?2,'+1 day')))-julianday(?1))+COALESCE(x.unit_days,0))/(julianday(?2)-julianday(?1)+1) AS averageQuantity,
+ (CASE WHEN b.opening>0 THEN julianday(COALESCE(x.first_day,date(?2,'+1 day')))-julianday(?1) ELSE 0 END)+COALESCE(x.positive_days,0) AS availableDays,
  MIN(b.opening,COALESCE(d.minimum,b.opening)) AS minimum,
  b.errors+COALESCE(m.errors,0)+COALESCE(t.n,0)+COALESCE(i.n,0) AS errors,
  COALESCE(m.external_additions,0) AS additions,COALESCE(m.sale_movement_units,0) AS movementSales,
  COALESCE(j.units,0) AS journalIssued,COALESCE(l.units,0) AS legacyUnits,
  m.last_movement AS lastMovement,j.last_dispatch AS lastDispatch
-FROM balance_summary b LEFT JOIN movement_summary m ON m.variant_id=b.variant_id
+FROM balance_summary b LEFT JOIN catalog_variants v ON v.id=b.variant_id LEFT JOIN exposure x ON x.variant_id=b.variant_id LEFT JOIN movement_summary m ON m.variant_id=b.variant_id
  LEFT JOIN transfer_errors t ON t.variant_id=b.variant_id LEFT JOIN daily_min d ON d.variant_id=b.variant_id
  LEFT JOIN invalid_dates i ON i.variant_id=b.variant_id LEFT JOIN dispatch j ON j.variant_id=b.variant_id
  LEFT JOIN legacy l ON l.variant_id=b.variant_id
@@ -104,25 +118,64 @@ SELECT
     AND oi.variant_id IS NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
     AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))) AS unlinkedOrders
 `
-export type CapitalHistoryRaw={variantId:number;opening:number|null;currentQuantity:number;minimum:number|null;errors:number;additions:number;movementSales:number;journalIssued:number;legacyUnits:number;lastMovement:string|null;lastDispatch:string|null}
-export type CapitalHistoryQuality={unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number}
+export type CapitalHistoryRaw={variantId:number;productId?:number|null;averageQuantity?:number|null;availableDays?:number|null;opening:number|null;currentQuantity:number;minimum:number|null;errors:number;additions:number;movementSales:number;journalIssued:number;legacyUnits:number;lastMovement:string|null;lastDispatch:string|null}
+export type CapitalHistoryQuality={unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number;unscoped?:number;affectedProductIds?:number[]}
+export const capitalHistoryScopeSql=String.raw`
+WITH unlinked AS (
+ SELECT m.product_id AS product_id,m.product_name_snapshot AS snapshot
+ FROM inventory_movements m WHERE m.inventory_source IN ('warehouse','boutique') AND m.variant_id IS NULL
+  AND (date(m.created_at,'+5 hours')>=?1 OR datetime(m.created_at) IS NULL)
+ UNION ALL
+ SELECT oi.product_id,oi.product_name_snapshot
+ FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+ LEFT JOIN order_items oi ON oi.id=di.order_item_id AND oi.order_id=d.order_id
+ WHERE di.source_type IN ('warehouse','boutique') AND di.variant_id IS NULL AND d.dispatch_date>=?1
+  AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity
+ UNION ALL
+ SELECT oi.product_id,oi.product_name_snapshot
+ FROM order_items oi JOIN orders o ON o.id=oi.order_id
+ WHERE o.order_status<>'deleted' AND o.shipping_status IN ('sent','partially_sent')
+  AND (SUBSTR(o.shipping_date,1,10)>=?1 OR COALESCE(o.shipping_date,'')='')
+  AND COALESCE(oi.is_workshop,0)=0 AND COALESCE(NULLIF(oi.source_type,''),'warehouse') IN ('warehouse','boutique')
+  AND oi.variant_id IS NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
+  AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
+), scoped AS (
+ SELECT CASE WHEN p.id>0 AND TRIM(COALESCE(u.snapshot,''))<>'' AND TRIM(u.snapshot)=TRIM(p.name) THEN p.id ELSE NULL END AS productId
+ FROM unlinked u LEFT JOIN catalog_products p ON p.id=u.product_id
+)
+SELECT productId,COUNT(*) AS n FROM scoped GROUP BY productId LIMIT 20001
+`;
+export function scopeCapitalQuality(quality:CapitalHistoryQuality|null,scopes:{productId:number|null;n:number}[]):CapitalHistoryQuality|null{
+ if(!quality)return null
+ const total=quality.unlinkedMovements+quality.unlinkedDispatch+quality.unlinkedOrders
+ if(scopes.reduce((n,r)=>n+r.n,0)!==total||scopes.length>20000)return {...quality,unscoped:total,affectedProductIds:[]}
+ return {...quality,unscoped:scopes.filter(r=>r.productId===null||r.productId<=0).reduce((n,r)=>n+r.n,0),affectedProductIds:scopes.flatMap(r=>r.productId!==null&&r.productId>0?[r.productId]:[])}
+}
+export function capitalHistoryBlocked(raw:CapitalHistoryRaw|undefined,quality:CapitalHistoryQuality|null){
+ if(!quality)return true
+ const total=quality.unlinkedMovements+quality.unlinkedDispatch+quality.unlinkedOrders
+ if(total===0)return false
+ if(quality.unscoped===undefined||quality.unscoped>0||!quality.affectedProductIds?.length||!raw?.productId)return true
+ return quality.affectedProductIds.includes(raw.productId)
+}
 export function classifyCapitalHistory(raw:CapitalHistoryRaw|undefined,physical:number,free:number,quality:CapitalHistoryQuality|null):CapitalHistory{
  const upper=raw?raw.journalIssued+raw.movementSales+raw.legacyUnits:null
  const base={opening:raw?.opening??null,minimum:raw?.minimum??null,journalIssued:raw?.journalIssued??null,outflowUpper:upper,additions:raw?.additions??null,lastMovement:raw?.lastMovement??null,lastDispatch:raw?.lastDispatch??null}
  let state:CapitalRiskState='unknown'
- if(raw&&quality&&raw.errors===0&&raw.currentQuantity===physical&&raw.opening!==null&&raw.minimum!==null&&quality.unlinkedMovements+quality.unlinkedDispatch+quality.unlinkedOrders===0){
+ if(raw&&quality&&raw.errors===0&&raw.currentQuantity===physical&&raw.opening!==null&&raw.minimum!==null&&!capitalHistoryBlocked(raw,quality)){
    if(raw.opening<=0||raw.minimum<=0)state='new'
    else if(upper===0)state=raw.additions===0?'idle':'replenished'
    else if(upper!==null&&free>=upper*3)state='slow'
    else if(upper!==null&&free>=upper*2)state='excess'
    else state='other'
  }
- return {...base,state}
+ const verified=state!=='unknown';
+ return {...base,state,averageQuantity:verified?raw?.averageQuantity??null:null,availableDays:verified?raw?.availableDays??null:null}
 }
 export async function readCapitalHistory(db:D1Database,days:60|90,now:Date){
  const {start,end}=coverageWindow(now,days)
- const [result,quality]=await Promise.all([db.prepare(capitalHistorySql).bind(start).all<CapitalHistoryRaw>(),db.prepare(capitalHistoryQualitySql).bind(start).first<CapitalHistoryQuality>()])
+ const [result,quality,scopes]=await Promise.all([db.prepare(capitalHistorySql).bind(start,end).all<CapitalHistoryRaw>(),db.prepare(capitalHistoryQualitySql).bind(start).first<CapitalHistoryQuality>(),db.prepare(capitalHistoryScopeSql).bind(start).all<{productId:number|null;n:number}>()])
  const rows=result.results||[]
  if(rows.length>20000)throw Error('Слишком много товаров для полной оценки истории запасов.')
- return {days,start,end,quality,rows:new Map(rows.map(r=>[r.variantId,r]))}
+ return {days,start,end,quality:scopeCapitalQuality(quality,scopes.results||[]),rows:new Map(rows.map(r=>[r.variantId,r]))}
 }
