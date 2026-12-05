@@ -1,0 +1,53 @@
+name: Main wholesale duplicate read-only audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-wholesale-duplicate-audit-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-wholesale-duplicate-audit-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Read only order creation provenance
+        run: |
+          node --input-type=module <<'NODE'
+          const api='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const prod='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function query(sql,params=[]){
+            if(!/^SELECT\s/i.test(sql)||/;|\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE)\s+(?:INTO|FROM|TABLE|INDEX|orders|users)\b/i.test(sql))throw Error('Read only')
+            const r=await fetch(api+'/d1/database/'+prod+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+            const v=await r.json()
+            if(!r.ok||!v.success||!v.result[0].success)throw Error('D1 query failed: '+JSON.stringify(v.errors))
+            return v.result[0].results
+          }
+          const ids=['ORD-20261205112918-26E0F48B','ORD-20261205122331-5F1041FF']
+          const cols=async t=>(await query('SELECT name FROM pragma_table_info(?)',[t])).map(x=>x.name)
+          const oc=await cols('orders')
+          const fields=['id','external_id','order_date','created_at','updated_at','order_status','shipping_status','sales_channel','wholesale_created_by_user_id','total_amount','received_amount','debt_amount'].filter(x=>oc.includes(x))
+          const rows=await query('SELECT '+fields.join(',')+' FROM orders WHERE external_id IN (?,?)',ids)
+          console.log('ORDERS',JSON.stringify(rows))
+          const tables=(await query("SELECT name FROM sqlite_master WHERE type='table' AND (name LIKE '%audit%' OR name LIKE '%event%' OR name LIKE '%operation%' OR name LIKE '%user%' OR name LIKE '%log%')")).map(x=>x.name)
+          console.log('TABLES',JSON.stringify(tables))
+          for(const t of tables.filter(t=>/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(t))){
+            const c=await cols(t)
+            console.log('SCHEMA',t,JSON.stringify(c))
+            if(t==='users'){
+              const f=['id','username','login','name','display_name','role','employee_id'].filter(x=>c.includes(x))
+              const u=[...new Set(rows.map(x=>x.wholesale_created_by_user_id).filter(Boolean))]
+              if(u.length&&f.includes('id'))console.log('CREATORS',JSON.stringify(await query('SELECT '+f.join(',')+' FROM users WHERE id IN ('+u.map(()=>'?').join(',')+')',u)))
+            }
+            if(!/audit|event|operation|log/.test(t))continue
+            const target=['order_id','target_id','entity_id','object_id'].find(x=>c.includes(x))
+            if(!target)continue
+            const f=['id','order_id','target_id','entity_id','object_id','target_type','entity_type','object_type','operation_type','event_type','action','action_type','status','created_at','updated_at','actor_user_id','actor_id','user_id','created_by_user_id','actor_role'].filter(x=>c.includes(x))
+            const u=rows.map(x=>x.id)
+            if(u.length&&f.length)console.log('EVENTS',t,JSON.stringify(await query('SELECT '+f.join(',')+' FROM '+t+' WHERE '+target+' IN ('+u.map(()=>'?').join(',')+') LIMIT 40',u)))
+          }
+          NODE
