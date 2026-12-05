@@ -32,23 +32,16 @@ jobs:
             if(!/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)||/\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|ALTER\s+TABLE|DROP\s+TABLE|CREATE\s+TABLE)\b/i.test(sql))throw Error('Read-only adapter denied statement')
             function bind(...params){async function query(){const r=await fetch(api+'/d1/database/'+prod+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})});const v=await r.json();if(!r.ok||!v.success||!v.result[0].success)throw Error('D1 '+JSON.stringify(v.errors));return v.result[0]}return {bind,all:query,first:async(col)=>{const r=(await query()).results[0]??null;return col?r?.[col]??null:r},raw:async()=>{const r=await query();return r.results.map(Object.values)}}}return bind()
           }}
-          const orders=(await db.prepare("SELECT o.id,o.external_id,o.order_date,o.order_status,o.shipping_status,o.customer_id,COALESCE(o.customer_name_override,c.display_name) AS name,o.total_amount FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE o.sales_channel='wholesale' AND o.order_status NOT IN ('deleted','archived') AND o.archived_at IS NULL ORDER BY o.id").all()).results
-          const excluded=new Set(orders.filter(o=>o.id===2625||o.id===2629||/шынар/i.test(o.name||'')).map(o=>o.customer_id).filter(x=>x!=null))
-          const invalid=await invalidWholesaleMarginOrders(db,orders.map(o=>o.id))
-          for(const o of orders){
-            const skip=o.id===2625||o.id===2629||excluded.has(o.customer_id)||/шынар/i.test(o.name||'')
-            console.log('ORDER',JSON.stringify({...o,skip,invalid:invalid.has(o.id)}))
-            if(skip)continue
-            const rows=(await db.prepare('SELECT id,product_name_snapshot,product_id,variant_id,quantity,line_total,wholesale_unit_cost_snapshot,material_snapshot,length_snapshot,audience_type,size_snapshot,is_workshop FROM order_items WHERE order_id=? AND quantity>0 ORDER BY id').bind(o.id).all()).results
-            for(const i of rows){
-              let candidate=null
-              if(i.wholesale_unit_cost_snapshot===null)candidate=await readWholesaleOrderItemCost(db,i.product_id||0,i.variant_id||0,{isWorkshop:!!i.is_workshop,material:i.material_snapshot||'',length:i.length_snapshot||'',category:i.audience_type||'',size:i.size_snapshot||''})
-              console.log('ITEM',JSON.stringify({order:o.id,...i,candidate}))
-              if(i.wholesale_unit_cost_snapshot===null&&candidate===null&&i.product_id){
-                const p=(await db.prepare('SELECT sp.id,sp.material,sp.length,sp.is_active,ep.category,ep.cost_price FROM catalog_stock_positions sp LEFT JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id WHERE sp.product_id=?').bind(i.product_id).all()).results
-                console.log('OPTIONS',JSON.stringify({item:i.id,p}))
-              }
-            }
+          const all=(await db.prepare("SELECT id,name,category,is_active FROM catalog_products").all()).results
+          const candidates=all.filter(x=>/этно|жилет/i.test(x.name))
+          console.log('PRODUCTS',JSON.stringify(candidates))
+          const exact=candidates.filter(x=>/этно.*жилет|жилет.*этно/i.test(x.name)||x.id===127)
+          for(const p of exact){
+            console.log('POSITIONS',JSON.stringify({p,rows:(await db.prepare('SELECT sp.id,sp.category AS pos_category,sp.material,sp.length,sp.is_active,ep.category,ep.cost_price,ep.sale_price,ep.wholesale_sale_price,ep.updated_at FROM catalog_stock_positions sp LEFT JOIN catalog_execution_prices ep ON sp.id=ep.stock_position_id WHERE sp.product_id=?').bind(p.id).all()).results}))
+            console.log('VARIANTS',JSON.stringify({p:p.id,rows:(await db.prepare('SELECT id,stock_position_id,material,length,category,is_active FROM catalog_variants WHERE product_id=? LIMIT 30').bind(p.id).all()).results}))
+            console.log('HISTORY',JSON.stringify({p:p.id,rows:(await db.prepare("SELECT i.order_id,i.id,i.product_name_snapshot,i.material_snapshot,i.length_snapshot,i.audience_type,i.quantity,i.wholesale_unit_cost_snapshot,o.order_date,o.order_status FROM order_items i JOIN orders o ON o.id=i.order_id WHERE i.product_id=? AND i.wholesale_unit_cost_snapshot IS NOT NULL AND o.order_status NOT IN ('deleted','archived') AND o.id NOT IN (2625,2629) ORDER BY i.id DESC LIMIT 30").bind(p.id).all()).results}))
           }
-          console.log('ADMINS',JSON.stringify((await db.prepare("SELECT id,display_name,role FROM app_users WHERE role='admin' AND is_active=1").all()).results))
+          console.log('ALIASES',JSON.stringify((await db.prepare('SELECT alias_key,raw_value,product_id FROM catalog_product_aliases WHERE product_id=?').bind(127).all()).results))
+          console.log('SETTLEMENT',JSON.stringify((await db.prepare('SELECT order_item_id,quantity,unit_cost,amount_delta,event_type FROM workshop_settlement_events WHERE order_id=?').bind(2627).all()).results))
+          console.log('SHYNAR_STATE',JSON.stringify((await db.prepare('SELECT id,order_status,archived_at FROM orders WHERE id IN (2625,2629)').all()).results))
           NODE
