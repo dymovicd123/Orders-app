@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
-import { stockCoverageSql, stockCoverageGapsSql, coverageMetrics, coverageWindow, incompleteCoverageHistory } from '../worker/domains/warehouse-stock-coverage.ts'
+import { stockCoverageSql, stockCoverageGapsSql, coverageMetrics, unifiedCoverageMetrics, coverageWindow, incompleteCoverageHistory } from '../worker/domains/warehouse-stock-coverage.ts'
 const db=new DatabaseSync(':memory:')
 db.exec(`
 CREATE TABLE inventory_stock (variant_id INTEGER, inventory_source TEXT, quantity INTEGER, reserved_quantity INTEGER);
@@ -79,3 +79,10 @@ assert(demand.includes("url.searchParams.get('mode') === 'coverage'"))
 const ui=readFileSync('src/features/inventory/views/InventoryDemandStatistics.tsx','utf8')
 assert(ui.includes("statisticsView==='coverage'")&&ui.includes('<InventoryStockCoverage active={active}/>'))
 console.log('STOCK_COVERAGE_EXACT_SKU_SOURCE_CANCELLED_DISPATCH_RESERVES_AND_UNKNOWN_HISTORY_PASS')
+
+const recentDemand={...rows.find(r=>r.variantId===1),regularRetailIssued:2,regularRetailDays:2,regularRetailOrders:2};
+const wideDemand={...recentDemand,regularRetailIssued:9,regularRetailDays:4,regularRetailOrders:4};
+assert.equal(unifiedCoverageMetrics(recentDemand,true,false,wideDemand,false).forecastDays,90);
+assert.equal(unifiedCoverageMetrics(recentDemand,true,false,wideDemand,false).daysLeft,20);
+assert.equal(unifiedCoverageMetrics(recentDemand,true,false,wideDemand,true).daysLeft,null);
+assert.equal(unifiedCoverageMetrics({...recentDemand,regularRetailIssued:0},true,false,wideDemand,false).daysLeft,null);
