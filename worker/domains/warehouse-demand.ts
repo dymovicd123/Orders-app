@@ -6,11 +6,17 @@ import { readStockCoverage,coverageWindow } from './warehouse-stock-coverage.ts'
 // sale-event ledger. We explicitly disclose that limitation in the response and UI.
 const demandBaseSql = String.raw`
 WITH returns_by_item AS (
-  SELECT ri.order_item_id, SUM(ri.quantity) AS returned_qty
+  SELECT ri.order_item_id,
+    SUM(CASE WHEN r.return_date <= ? THEN ri.quantity ELSE 0 END) AS returned_qty,
+    SUM(CASE WHEN ri.contract_quantity_applied=1 OR EXISTS(
+      SELECT 1 FROM return_v2_legacy_baseline_items bi
+      WHERE bi.return_item_id=ri.id AND bi.order_item_id=ri.order_item_id AND bi.quantity=ri.quantity
+    ) THEN ri.quantity ELSE 0 END) AS applied_qty
   FROM return_items ri
   JOIN returns r ON r.id = ri.return_id
-  WHERE r.return_date <= ?
-    AND COALESCE(r.status, 'completed') <> 'cancelled'
+  JOIN order_items original ON original.id=ri.order_item_id
+  WHERE r.order_id=original.order_id AND ri.quantity>0
+    AND COALESCE(r.status, 'completed') = 'completed'
     AND NOT EXISTS (
       SELECT 1 FROM exchanges e
       WHERE e.refund_return_id = r.id
@@ -32,8 +38,8 @@ WITH returns_by_item AS (
     COALESCE(NULLIF(TRIM(oi.audience_type), ''), 'unknown') AS category,
     CASE WHEN oi.is_workshop = 1 THEN 'workshop'
       ELSE COALESCE(NULLIF(oi.source_type, ''), 'warehouse') END AS source,
-    CAST(oi.quantity AS INTEGER) AS sold,
-    MIN(CAST(oi.quantity AS INTEGER), MAX(0, COALESCE(rb.returned_qty, 0))) AS returned,
+    CAST(oi.quantity AS INTEGER)+COALESCE(rb.applied_qty,0) AS sold,
+    MIN(CAST(oi.quantity AS INTEGER)+COALESCE(rb.applied_qty,0), MAX(0, COALESCE(rb.returned_qty, 0))) AS returned,
     CASE
       WHEN oi.unit_price > 0 OR
         (COALESCE(o.pricing_mode, '') = 'itemized_v1' AND oi.unit_price = 0)
@@ -52,11 +58,14 @@ WITH returns_by_item AS (
         AND SUBSTR(o.shipping_date, 1, 10) BETWEEN ? AND ?)
     )
     AND (? = 'all' OR o.sales_channel = ?)
-    AND oi.quantity > 0
+    AND oi.quantity >= 0 AND oi.quantity+COALESCE(rb.applied_qty,0)>0
     AND COALESCE(oi.stock_writeoff_status, '') NOT IN
       ('cancelled', 'replaced_edit', 'reversed_delete')
 )
 `;
+export const warehouseDemandCountersSql = String.raw`SELECT
+ (SELECT COUNT(*) FROM orders WHERE order_date BETWEEN ?1 AND ?2 AND order_status NOT IN ('deleted','cancelled') AND (?3='all' OR sales_channel=?3)) AS all_orders,
+ (SELECT COUNT(*) FROM orders WHERE shipping_status='sent' AND SUBSTR(shipping_date,1,10) BETWEEN ?1 AND ?2 AND order_status NOT IN ('deleted','cancelled') AND (?3='all' OR sales_channel=?3)) AS sent_orders`;
 export const warehouseDemandSql = demandBaseSql + String.raw`
 SELECT product, color, size, material, length, gender, category, source,
        SUM(sold) AS sold,
@@ -155,10 +164,8 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
 
   const [result, counters] = await Promise.all([
     db.prepare(warehouseDemandSql).bind(...binds).all<DemandRow>(),
-    db.prepare(`SELECT COUNT(*) AS all_orders,
-      COALESCE(SUM(CASE WHEN shipping_status = 'sent' THEN 1 ELSE 0 END), 0) AS sent_orders
-      FROM orders WHERE order_date BETWEEN ? AND ? AND order_status <> 'deleted' AND (? = 'all' OR sales_channel = ?)`)
-      .bind(start, end, channel, channel).first<{ all_orders: number; sent_orders: number }>(),
+    db.prepare(warehouseDemandCountersSql)
+      .bind(start, end, channel).first<{ all_orders: number; sent_orders: number }>(),
   ]);
   const raw = result.results || [];
   const truncated = raw.length > 6000;
@@ -177,6 +184,6 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     periodShippedOrderCount: num(counters?.sent_orders),
     method: scope === 'orders' ? 'created_order_cohort_current_items' : 'shipped_order_cohort_current_items',
     note: scope === 'orders'
-      ? 'Спрос по дате оформления: включены все не удалённые заказы, в том числе ещё не отправленные. Эти количества нельзя называть фактическими продажами. Обмены меняют текущий состав заказов. Сумма по сохранённым ценам позиций — не оплата и не прибыль.'
-      : 'Выданные товары по дате отправки. Обмены, внесённые позднее, могут изменить прошлый период. Возвраты учитываются до конца выбранного периода. Цена берётся из сохранённой unit_price, сумма — не поступление денег.' };
+      ? 'Спрос по дате оформления: включены все не удалённые заказы, в том числе ещё не отправленные. Обмены и редактирование меняют текущий состав заказов. Возвраты, уже уменьшившие количество позиции, восстанавливаются до вычитания за выбранный период. Сумма по сохранённым ценам позиций — не оплата и не прибыль.'
+      : 'Текущий состав полностью отправленных заказов по дате полной отправки. Частичные выдачи до завершения заказа здесь не учитываются. Поздние обмены и редактирование могут изменить прошлый период. Возвраты учитываются до конца выбранного периода. Цена берётся из сохранённой unit_price, сумма — не поступление денег.' };
 }

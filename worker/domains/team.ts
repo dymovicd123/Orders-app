@@ -347,7 +347,7 @@ export async function listLeadRecords(db: D1Database, url: URL) {
     `SELECT lr.id, lr.lead_date, lr.manager_id, m.name AS manager, COALESCE(m.color_key, '#475569') AS manager_color,
             lr.accepted_count, lr.bad_count,
             MAX(0, lr.accepted_count - lr.bad_count) AS qualified_count,
-            COALESCE((SELECT COUNT(*) FROM orders o WHERE o.manager_id = lr.manager_id AND o.order_date = lr.lead_date AND o.order_status <> 'deleted'), 0) AS sales_count,
+            COALESCE((SELECT COUNT(*) FROM orders o WHERE o.manager_id = lr.manager_id AND o.order_date = lr.lead_date AND o.sales_channel='retail' AND o.order_status NOT IN ('deleted','cancelled')), 0) AS sales_count,
             COALESCE(lr.comment, '') AS comment,
             lr.created_at, lr.updated_at
      FROM lead_records lr
