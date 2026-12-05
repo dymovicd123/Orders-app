@@ -155,6 +155,13 @@ export async function getClientsSummary(db: D1Database) {
 }
 
 
+export function clientDebtOutsideCardsSql(retailOnly=false) {
+  return `SELECT COUNT(*) AS n, COALESCE(SUM(o.debt_amount),0) AS amount
+    FROM orders o LEFT JOIN customers c ON c.id=o.customer_id
+    WHERE o.order_status<>'deleted' AND o.debt_amount>0
+      AND (c.id IS NULL OR COALESCE(c.is_active,1)<>1)${retailOnly?" AND o.sales_channel='retail'":''}`
+}
+
 export async function listClients(db: D1Database, url: URL) {
   const mode = normalizeClientMode(url.searchParams.get('mode'));
   const q = cleanText(url.searchParams.get('q'));
@@ -170,6 +177,7 @@ export async function listClients(db: D1Database, url: URL) {
 
   const rows = await db.prepare(`
     ${cte},
+    debt_outside_cards AS (${clientDebtOutsideCardsSql(retailOnly)}),
     summary AS (
       SELECT
         COALESCE(SUM(CASE WHEN order_count > 0 THEN 1 ELSE 0 END), 0) AS total_clients,
@@ -213,6 +221,8 @@ export async function listClients(db: D1Database, url: URL) {
       summary.repeat_clients AS summary_repeat_clients,
       summary.debt_clients AS summary_debt_clients,
       summary.total_debt AS summary_total_debt,
+      debt_outside_cards.n AS outside_debt_orders,
+      debt_outside_cards.amount AS outside_debt_amount,
       summary.total_sales AS summary_total_sales,
       summary.total_received AS summary_total_received,
       summary.total_returns AS summary_total_returns,
@@ -236,7 +246,7 @@ export async function listClients(db: D1Database, url: URL) {
       filtered.archived_order_count,
       filtered.cities,
       filtered.managers
-    FROM summary
+    FROM summary CROSS JOIN debt_outside_cards
     LEFT JOIN filtered ON 1 = 1
     ORDER BY COALESCE(filtered.page_order, 0)`
   ).bind(...bindings, ...bindings, limit, offset).all<Record<string, unknown>>();
@@ -252,6 +262,8 @@ export async function listClients(db: D1Database, url: URL) {
     repeatClients: toInt(summaryRow.summary_repeat_clients, 0),
     debtClients: toInt(summaryRow.summary_debt_clients, 0),
     totalDebt: toInt(summaryRow.summary_total_debt, 0),
+    debtOutsideCards: toInt(summaryRow.outside_debt_amount, 0),
+    debtOutsideCardsOrders: toInt(summaryRow.outside_debt_orders, 0),
     totalSales: summaryTotalSales,
     totalReceived: toInt(summaryRow.summary_total_received, 0),
     totalReturns: toInt(summaryRow.summary_total_returns, 0),
