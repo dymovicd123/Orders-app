@@ -4056,7 +4056,7 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && wholesalePreview && orderPanel === 'wholesale-list'} label="Оптовые заказы">
-        {activeSector==='orders' && wholesalePreview && orderPanel==='wholesale-list' && <WholesaleOrdersSection apiFetch={apiFetch} costCorrectionEnabled={wholesaleCreateEnabled&&isAdmin} refreshRevision={wholesaleReadRevision} offset={wholesaleOffset} onOffsetChange={setWholesaleOffset} onPage={setWholesalePage} selected={wholesaleCostOrderId} onSelect={setWholesaleCostOrderId} onCreate={() => {setWholesaleOrder(null);setWholesaleCostOrderId(null);setOrderPanel('wholesale-create')}} />}
+        {activeSector==='orders' && wholesalePreview && orderPanel==='wholesale-list' && <WholesaleOrdersSection apiFetch={apiFetch} costCorrectionEnabled={wholesaleCreateEnabled&&wholesaleAuthorized} refreshRevision={wholesaleReadRevision} offset={wholesaleOffset} onOffsetChange={setWholesaleOffset} onPage={setWholesalePage} selected={wholesaleCostOrderId} onSelect={setWholesaleCostOrderId} onCreate={() => {setWholesaleOrder(null);setWholesaleCostOrderId(null);setOrderPanel('wholesale-create')}} />}
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && (orderPanel === 'create' || (wholesalePreview && orderPanel === 'wholesale-create'))} label="Создание заказа">

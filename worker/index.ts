@@ -1,3 +1,4 @@
+import {restrictWholesaleAccess} from './domains/wholesale-access-guard.ts'
 import {canAccessWholesale} from '../shared/wholesaleAccess.ts'
 import { readOrderDeliveryExpenses, updateOrderDeliveryExpenses } from './domains/delivery-expenses.ts'
 import {handleTargetRoute,targetAccessDenied} from './domains/target.ts'
@@ -161,6 +162,8 @@ export default {
         }
         const targetDenied = targetAccessDenied(authUser,url.pathname,request.method);
         if(targetDenied)return targetDenied;
+        const wholesaleDenied=await restrictWholesaleAccess(env.DB,request,url,authUser);
+        if(wholesaleDenied)return wholesaleDenied;
         request = withAuthenticatedHeaders(request, authUser) as any;
         // The job title is read from the authenticated account's active employee record,
         // never from a caller-provided role header.
@@ -287,7 +290,7 @@ export default {
       }
 
       if (url.pathname === '/api/dashboard' && request.method === 'GET') {
-        return json(await getDashboardInsights(env.DB));
+        return json(await getDashboardInsights(env.DB,url.searchParams.get('salesChannel')==='retail'));
       }
 
       if (url.pathname === '/api/reference-data' && request.method === 'GET') {
@@ -976,7 +979,7 @@ export default {
       }
 
       if (url.pathname === '/api/workshop/counts' && request.method === 'GET') {
-        return json({ ok: true, ...(await readWorkshopCounts(env.DB)) });
+        return json({ ok: true, ...(await readWorkshopCounts(env.DB,url.searchParams.get('salesChannel')==='retail')) });
       }
 
       if (url.pathname === '/api/workshop' && request.method === 'GET') {

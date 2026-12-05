@@ -1,3 +1,4 @@
+import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
 import type {AuthUser} from '../core/types.ts'
 import {invalidWholesaleMarginOrders} from './wholesale-lifecycle-margin.ts'
 
@@ -5,18 +6,18 @@ type Input={requestId?:unknown;expectedCost?:unknown;expectedQuantity?:unknown;e
 type Audit={request_id:string;order_id:number;item_id:number;quantity:number;line_total:number;previous_cost:number|null;next_cost:number;reason:string;actor_user_id:number;created_at:string;product_name:string}
 function fail(message:string,status=409){return Object.assign(new Error(message),{status})}
 const validCost=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=1000000000
-function admin(actor:AuthUser|null){
- if(actor?.role!=='admin'||!Number.isSafeInteger(actor.id)||actor.id<=0)throw fail('Нет доступа.',403)
+function authorizedActor(actor:AuthUser|null){
+ if(!actor||!canAccessWholesale(actor)||!Number.isSafeInteger(actor.id)||actor.id<=0)throw fail('Нет доступа.',403)
  return actor.id
 }
 export async function readWholesaleCostHistory(db:D1Database,orderId:number,actor:AuthUser|null){
- admin(actor)
+ authorizedActor(actor)
  const rows=await db.prepare(`SELECT request_id,order_id,item_id,quantity,line_total,previous_cost,next_cost,reason,actor_user_id,created_at,product_name
   FROM wholesale_cost_corrections WHERE order_id=? ORDER BY created_at DESC,request_id DESC LIMIT 100`).bind(orderId).all<Audit>()
  return rows.results||[]
 }
 export async function correctWholesaleCost(db:D1Database,orderId:number,itemId:number,input:Input,actor:AuthUser|null){
- const actorId=admin(actor)
+ const actorId=authorizedActor(actor)
  const order=await db.prepare("SELECT id FROM orders WHERE id=? AND sales_channel='wholesale'").bind(orderId).first<{id:number}>()
  if(!order)throw fail('Оптовый заказ не найден.',404)
  const key=typeof input.requestId==='string'?input.requestId:''
