@@ -178,6 +178,8 @@ export function unifiedCoverageMetrics(row:CoverageRaw, reserveModel:boolean, hi
    const estimate=exposureForecast(longer,90,reserveModel,false,longerExposure)
    if(estimate.forecastState==='estimated')return {...recent,rate:estimate.rate,daysLeft:estimate.daysLeft,risk:estimate.risk,forecastState:estimate.forecastState,forecastDays:estimate.forecastDays,forecastAvailableDays:estimate.forecastAvailableDays,forecastIssued:estimate.forecastIssued}
  }
+ const candidate=recent.daysLeft??recent.indicativeDays
+ if(row.active&&recent.free!==null&&recent.free>=0&&row.regularRetailIssued>=3&&(recent.free<3||(candidate!==null&&candidate<=7))&&recent.risk!=='check')return {...recent,risk:recent.free===0?'empty':'low',hitWarning:true}
  return recent
 }
 export function coverageWindow(now:Date, days:number) {

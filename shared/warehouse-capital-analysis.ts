@@ -1,7 +1,7 @@
 import type {WarehouseCapitalRow,CapitalRiskState,CapitalTurnoverRow} from './warehouse-capital-types.ts'
 export const capitalRiskLabels:Record<CapitalRiskState,string>={idle:'Залежавшиеся варианты',slow:'Медленный отток',excess:'Потенциальный избыток',new:'Новое наличие',replenished:'Пополнялись без подтверждённых продаж',other:'Прочие запасы',unknown:'История не подтверждена'}
 export const capitalRiskOrder:CapitalRiskState[]=['idle','slow','excess','replenished','new','other','unknown']
-export const capitalHistoryNote='Залежавшиеся товары — свободные остатки без продаж и пополнений за период. Медленные и избыточные запасы определяются по движению товаров. Суммы оценены по себестоимости; неполная история выделяется отдельно.'
+export const capitalHistoryNote='Залежавшиеся товары — подтверждённое наличие весь период без продаж. Пополнявшиеся без продаж выделены отдельно, но тоже относятся к остаткам без продаж. Медленные и избыточные запасы определяются по движению товаров. Суммы оценены по себестоимости; неполная история выделяется отдельно.'
 export function capitalAnalysis(rows:WarehouseCapitalRow[]){
  let wholesaleQty=0,wholesaleValue=0,knownCapital=0,freeCost=0,reservedCost=0
  const groups=Object.fromEntries(capitalRiskOrder.map(state=>[state,{quantity:0,priced:0,cost:0,models:new Set<string>()}])) as Record<CapitalRiskState,{quantity:number;priced:number;cost:number;models:Set<string>}>
@@ -12,8 +12,8 @@ export function capitalAnalysis(rows:WarehouseCapitalRow[]){
   const g=groups[r.history?.state??'unknown'];g.quantity+=r.free;g.models.add(r.product)
   if(r.costPrice!==null){g.priced+=r.free;g.cost+=r.free*r.costPrice}
  }
- const idle=groups.idle,attentionCost=groups.slow.cost+groups.excess.cost,unknownCost=groups.unknown.cost
- return {wholesaleQty,wholesaleValue,knownCapital,freeCost,reservedCost,groups,idle,attentionCost,unknownCost,otherCost:Math.max(0,freeCost-idle.cost-attentionCost-unknownCost)}
+ const idle=groups.idle,noSales={quantity:idle.quantity+groups.replenished.quantity,priced:idle.priced+groups.replenished.priced,cost:idle.cost+groups.replenished.cost},attentionCost=groups.slow.cost+groups.excess.cost,unknownCost=groups.unknown.cost
+ return {wholesaleQty,wholesaleValue,knownCapital,freeCost,reservedCost,groups,idle,noSales,attentionCost,unknownCost,otherCost:Math.max(0,freeCost-idle.cost-attentionCost-unknownCost)}
 }
 
 export const turnoverNote='Оборачиваемость = выдачи за период / средний физический остаток. Учитываются склад и бутик, розница и опт. При неполной истории или нулевом среднем остатке расчёт недоступен.'
