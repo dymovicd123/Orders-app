@@ -1,0 +1,156 @@
+name: Main full analytics reconciliation read-only
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-all-analytics-audit-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-all-analytics-audit-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 90aa1409d4cd28130082eec3a683bec4a733e61d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {listFinanceReports} from './worker/domains/finance-reports.ts'
+          import {listOrdersFinanceSummary} from './worker/domains/activity.ts'
+          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
+          import {readSalesChannelSummary,listWholesaleOperationalOrders} from './worker/domains/wholesale-read.ts'
+          import {readDdsMonth} from './worker/domains/dds.ts'
+          import {getCashRegisterState} from './worker/domains/cash.ts'
+          import {readWorkshopSettlementSummary} from './worker/domains/workshop-settlements.ts'
+          import {handleTargetRoute} from './worker/domains/target.ts'
+          import {getDashboardInsights} from './worker/domains/inventory-read.ts'
+          import {readWarehouseCapital} from './worker/domains/warehouse-capital.ts'
+          import {listWarehouseDemand} from './worker/domains/warehouse-demand.ts'
+          import {stockCoverageSql,coverageWindow,stockCoverageGapsSql,coverageGapScope,unifiedCoverageMetrics} from './worker/domains/warehouse-stock-coverage.ts'
+          import {stockExposureSql,verifiedAvailableDays} from './worker/domains/warehouse-stock-exposure.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const startDate='2026-12-01',endDate='2026-12-05',month='2026-12',admin={id:1,role:'admin'},p={startDate,endDate,salesChannel:'all'}
+          await check('sales-cohorts',async()=>{
+            const ordered=await all("SELECT sales_channel channel,shipping_status status,COUNT(*) n,SUM(total_amount) total,SUM(received_amount) received,SUM(debt_amount) debt FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ? AND ? GROUP BY 1,2",startDate,endDate)
+            const shipped=await all("SELECT sales_channel channel,COUNT(*) n,SUM(total_amount) total FROM orders WHERE order_status<>'deleted' AND shipping_status='sent' AND SUBSTR(shipping_date,1,10) BETWEEN ? AND ? GROUP BY 1",startDate,endDate)
+            const archive=await one("SELECT COUNT(*) n,COALESCE(SUM(total_amount),0) total FROM retained_sales_finance_only WHERE order_date BETWEEN ? AND ?",startDate,endDate)
+            const cash=await one("SELECT COUNT(*) n,COALESCE(SUM(p.amount),0) total FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.order_status<>'deleted' AND p.payment_date BETWEEN ? AND ?",startDate,endDate)
+            const a=await listOrdersFinanceSummary(db,url(p))
+            const w=await readSalesChannelSummary(db,url({from:startDate,to:endDate}))
+            const b=await readBusinessPerformance(db,url(p),'shipment',true)
+            assert(b.ok,b.message)
+            eq(a.overview.totalSales,sum(ordered,x=>x.total),'Order summary')
+            eq(w.all.sales,a.overview.totalSales+archive.total,'Channel summary')
+            eq(a.overview.grossReceived,cash.total,'Payment summary')
+            console.log('SALES_COHORTS',JSON.stringify({ordered,shipped,archive,cash,orderSummary:a.overview,channels:w.rows,realized:{orders:b.orderCount,revenue:b.orderRevenue,unknownRevenue:b.unknownRevenue,unknownQuantity:b.unknownQuantity,quality:b.realization,expenses:b.automaticProfit?.expenseTotal,net:b.automaticProfit?.net}}))
+          })
+          await check('finance-summary-operations-debts-returns-methods',async()=>{
+            const f=await listFinanceReports(db,url({...p,scope:'finance'}))
+            const w=await readSalesChannelSummary(db,url({from:startDate,to:endDate}))
+            const debt=await one("SELECT COUNT(*) n,COALESCE(SUM(debt_amount),0) total FROM orders WHERE order_status<>'deleted' AND debt_amount>0")
+            const o=f.overview,c=f.reports.consistency
+            console.log('FINANCE_RECONCILIATION',JSON.stringify({overview:o,consistency:c,channelTotals:w.all,liveDebt:debt,returnsRows:f.reports.returns.length,exchangeRows:f.reports.exchanges.length,closedDebts:f.reports.closedDebts.length}))
+            assert(c.ok,'Payment method and operation mismatch')
+            eq(o.totalSales,w.all.sales,'Finance vs channel sales')
+            eq(o.currentDebt,debt.total,'Current debt')
+            eq(o.grossReceived,w.all.payments,'Gross receipts')
+            eq(o.totalReturned,w.all.refunds,'Returns')
+            eq(o.deliveryExpensesTotal,w.all.delivery,'Delivery')
+          })
+          await check('dds',async()=>{
+            const d=await readDdsMonth(db,month,admin)
+            const x=await one("SELECT COALESCE(SUM(CASE WHEN kind IN ('funding','reversal_expense') THEN amount ELSE -amount END),0) balance FROM dds_entries")
+            eq(d.currentBalance,x.balance,'DDS balance')
+            eq(d.closingBalance,d.openingBalance+d.monthAdded-d.monthSpent+d.monthAdjusted,'DDS monthly identity')
+            eq(d.monthSpent,sum(d.categories,c=>c.total),'DDS categories')
+            console.log('DDS_TOTALS',JSON.stringify({opening:d.openingBalance,added:d.monthAdded,spent:d.monthSpent,adjusted:d.monthAdjusted,closing:d.closingBalance,current:d.currentBalance}))
+          })
+          await check('cash-register',async()=>{
+            const d=await getCashRegisterState(db)
+            const x=await one("SELECT COALESCE(SUM(CASE WHEN direction='in' THEN amount ELSE -amount END),0) balance FROM cash_register_entries WHERE id>COALESCE((SELECT MAX(id) FROM cash_register_entries WHERE entry_type='ledger_reset'),0)")
+            console.log('CASH_TOTALS',JSON.stringify({keys:Object.keys(d),ledger:x.balance,balance:d.currentBalance??d.summary?.currentBalance??null}))
+            eq(d.currentBalance??d.summary?.currentBalance??d.balance,x.balance,'Cash register balance')
+          })
+          await check('workshop',async()=>{
+            const d=await readWorkshopSettlementSummary(db)
+            const x=await one("SELECT COALESCE(SUM(amount_delta),0) balance FROM workshop_settlement_events")
+            eq(d.confirmedDebt-d.correctionCredit,x.balance,'Workshop debt')
+            console.log('WORKSHOP_TOTALS',JSON.stringify({debt:d.confirmedDebt,credit:d.correctionCredit,unpriced:d.unresolvedPrices}))
+          })
+          await check('target-both-campaigns',async()=>{
+            const actual=await all("SELECT campaign_type type,SUM(budget_kzt_minor) budget,SUM(impressions) impressions,SUM(all_clicks) clicks,SUM(link_clicks) linkClicks,SUM(whatsapp) leads FROM target_daily_metrics WHERE business_date BETWEEN ? AND ? GROUP BY 1",startDate,endDate)
+            for(const type of ['messages','traffic']){
+              const response=await handleTargetRoute(db,new Request('https://internal.invalid/api/target/month?month='+month+'&type='+type),admin)
+              const d=await response.json();assert(response.ok&&d.ok,d.message)
+              console.log('TARGET_TOTALS',JSON.stringify({type,summary:d.summary,raw:actual.find(x=>x.type===type),business:d.business?{lead:d.business.lead}:null}))
+            }
+          })
+          await check('dashboard',async()=>{const d=await getDashboardInsights(db,false);assert(d&&typeof d==='object');console.log('DASHBOARD_KEYS',JSON.stringify(Object.keys(d)))})
+          await check('wholesale-operational',async()=>{const d=await listWholesaleOperationalOrders(db,url({from:startDate,to:endDate}));assert(d.ok);const x=await one("SELECT COUNT(*) n FROM orders WHERE order_status<>'deleted' AND sales_channel='wholesale' AND order_date BETWEEN ? AND ?",startDate,endDate);console.log('WHOLESALE_LIST',JSON.stringify({rows:d.orders.length,totalCount:d.totalCount,baseline:x.n}));assert(d.orders.every(o=>o.sales_channel==='wholesale'));eq(d.totalCount,x.n,'Wholesale order count')})
+          await check('warehouse-capital-turnover',async()=>{
+            const c=await readWarehouseCapital(db,60)
+            const physical=await all("SELECT inventory_source source,SUM(CASE WHEN quantity>0 THEN quantity ELSE 0 END) qty FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique') GROUP BY 1")
+            for(const x of physical)eq(c.bySource[x.source].quantity,x.qty,'Physical balance '+x.source)
+            eq(c.totals.knownCost,c.totals.knownFreeCost+c.totals.knownReservedCost,'Capital')
+            console.log('CAPITAL_TOTALS',JSON.stringify({totals:c.totals,turnover:c.turnover?.length,verified:c.turnover?.filter(r=>r.averageQuantity!==null&&r.issued!==null).length}))
+          })
+          await check('warehouse-demand-trends',async()=>{
+            for(const mode of ['orders','shipped']){
+              const d=await listWarehouseDemand(db,url({start:startDate,end:endDate,scope:mode,channel:'all'}));assert(d.ok&&!d.truncated,d.message)
+              console.log('DEMAND_TOTALS',JSON.stringify({scope:mode,orders:d.periodOrderCount,sent:d.periodShippedOrderCount,units:sum(d.rows,x=>x.sold),returned:sum(d.rows,x=>x.returned),revenue:sum(d.rows,x=>x.knownRevenue)}))
+            }
+            const d=await listWarehouseDemand(db,url({mode:'trends',days:'30',channel:'all'}));assert(d.ok,d.message)
+            console.log('TRENDS_TOTALS',JSON.stringify({current:sum(d.currentRows,x=>x.sold),previous:sum(d.previousRows,x=>x.sold),currentQuality:d.currentQuality,previousQuality:d.previousQuality}))
+          })
+          for(const source of ['warehouse','boutique'])await check('forecast-'+source,async()=>{
+            const {start,end}=coverageWindow(new Date(),30)
+            const raw=await all(stockCoverageSql,source,start,end)
+            const gaps=await one(stockCoverageGapsSql,source,start,end),scope=coverageGapScope(gaps)
+            const exposure=new Map((await all(stockExposureSql,source,start,end)).map(r=>[r.variantId,r]))
+            const reasons={}
+            for(const r of raw.filter(r=>r.physical>0&&r.regularRetailIssued>0)){
+              const x=exposure.get(r.variantId)
+              const reason=scope.global||scope.variantIds.has(r.variantId)?'journalGap':!x?'noExposure':x.errors?'movementErrors':x.movementIssued!==r.issued?'issuedMismatch':verifiedAvailableDays(r,x,30)===null?'exposureMismatch':r.regularRetailIssued<5||r.regularRetailDays<3||r.regularRetailOrders<3?'smallSample':'eligible'
+              reasons[reason]=(reasons[reason]||0)+1
+            }
+            const ethno=raw.filter(r=>r.product.toUpperCase().includes('ЭТНО КАРДИГАН')).map(r=>unifiedCoverageMetrics(r,true,scope.global||scope.variantIds.has(r.variantId),undefined,true,exposure.get(r.variantId)))
+            console.log('FORECAST_DIAGNOSIS',JSON.stringify({source,reasons,ethno:{variants:ethno.length,free:sum(ethno,r=>Math.max(0,r.free??0)),issued:sum(ethno,r=>r.issued),zero:ethno.filter(r=>r.daysLeft===0).length,positive:ethno.filter(r=>r.forecastState==='estimated').length,unknown:ethno.filter(r=>r.daysLeft===null).length,burgundy44:ethno.filter(r=>String(r.color).toUpperCase().includes('БОРД')&&r.size==='44').map(r=>({free:r.free,issued:r.issued,retail:r.regularRetailIssued,orders:r.regularRetailOrders,days:r.regularRetailDays,available:r.forecastAvailableDays,state:r.forecastState,exposure:exposure.get(r.variantId)}))}}))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
