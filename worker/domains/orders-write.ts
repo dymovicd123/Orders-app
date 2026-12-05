@@ -1,3 +1,4 @@
+import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
 import { readWholesaleCatalogUnitCost, normalizeSalesChannel, isWholesaleOrder, readWholesaleCostSnapshots } from './wholesale-margin.ts'
 import { normalizeDeliveryExpenses, requireDeliveryExpenseSchema, saveCreatedOrderDeliveryExpenses, type DeliveryExpense } from './delivery-expenses.ts'
 import { assertActivePaymentMethod, assertActivePaymentMethods } from './payment-method-validation.ts'
@@ -722,7 +723,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
   if (wholesale) {
     if (!options.allowWholesale) throw new OrderInputValidationError('Создание оптовых заказов пока недоступно.');
     if (!actor || !Number.isSafeInteger(actor.id) || actor.id <= 0 ||
-        (actor.role !== 'admin' && !(actor.role === 'manager' && actor.employeeRole === 'Менеджер'))) {
+        !canAccessWholesale(actor)) {
       throw new OrderInputValidationError('Нет доступа к оформлению оптового заказа.');
     }
     if (input.managerId != null || cleanText(input.managerName)) throw new OrderInputValidationError('Оптовый заказ не привязывается к менеджеру.');
