@@ -59,7 +59,7 @@ for(const user of [{role:'admin'},{role:'manager',employeeRole:'Менеджер
  assert.equal(canAccessWholesale(user),true)
  assert.equal((await handleWholesaleRead(db,new Request(url),user,true)).status,200)
  assert.equal((await (await handleWholesaleRead(db,new Request('https://test.invalid/api/wholesale/capabilities'),user,true)).json()).createEnabled,true)
- assert.equal((await handleWholesaleRead(db,new Request('https://test.invalid/api/wholesale/orders/1'),user,true)).status,200)
+ assert.equal((await handleWholesaleRead(db,new Request('https://test.invalid/api/wholesale/orders/1'),user,false)).status,200)
 }
 for(const user of [null,{role:'manager',employeeRole:'Таргетолог'},{role:'manager',employeeRole:'Упаковщик'},{role:'manager',employeeRole:'Логист'},{role:'manager',employeeRole:'Аналитик'}]){
  assert.equal(canAccessWholesale(user),false)
