@@ -1,0 +1,162 @@
+name: Branch2 warehouse capital analytics controlled release
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-inventory-capital-analytics-release-20261205.yml']
+permissions:
+  contents: read
+concurrency:
+  group: branch2-controlled-worker-deployment
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-inventory-capital-analytics-release-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5245ff5ced0804a364741edfdc04603c7ead1d13
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Pin reviewed source and isolated test deployment
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5245ff5ced0804a364741edfdc04603c7ead1d13"
+          git fetch --no-tags origin refs/heads/branch2
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          python3 - <<'PY'
+          import json, pathlib
+          cfg=json.loads(pathlib.Path('wrangler.jsonc').read_text())
+          assert cfg['name']=='orders-app-branch2'
+          assert cfg['main']=='worker/index.ts' and not cfg.get('env')
+          assert cfg['d1_databases']==[{'binding':'DB','database_name':'orders_db_branch2_mirror_20261027','database_id':'0904a573-21ff-44d8-93b0-c9200f771702'}]
+          assert cfg['vars']['RETURN_V2_ENABLED']=='true'
+          cfg['vars']['WHOLESALE_ENABLED']='true'
+          cfg['keep_vars']=True
+          cfg.pop('build',None)
+          pathlib.Path('.wholesale-release.jsonc').write_text(json.dumps(cfg,indent=2))
+          print('BRANCH2_EXACT_RELEASE_TARGET_PASS')
+          PY
+      - run: npm ci --no-audit --no-fund
+      - name: HTTP and browser acceptance on disposable SQLite and simulated UI
+        run: |
+          set -euo pipefail
+          node scripts/test-stock-coverage-workspace-20261205.mjs
+          node scripts/test-warehouse-stock-coverage-20261128.mjs
+          node scripts/test-stage05-warehouse-demand.mjs
+          node scripts/test-warehouse-capital-readonly-20261110.mjs
+          node scripts/test-warehouse-capital-analytics-browser-20261205.mjs
+          node scripts/test-warehouse-capital-ux-full-word-20261111.mjs
+          node scripts/test-warehouse-reports-navigation-20261111.mjs
+          node --experimental-strip-types scripts/test-warehouse-reports-excel-20261110.mjs
+          node --experimental-strip-types scripts/test-warehouse-report-documents-20261111.mjs
+          node scripts/test-warehouse-stock-coverage-ui-20261128.mjs
+          node --experimental-strip-types scripts/test-warehouse-stock-coverage-reports-20261128.mjs
+          npm run release:check
+          npm run build
+          npx --no-install wrangler deploy --config .wholesale-release.jsonc --name orders-app-branch2 --keep-vars --strict --dry-run --outdir /tmp/coverage-dryrun
+      - name: Confirm live Branch2 binding and audit production dependencies
+        run: |
+          set -euo pipefail
+          npm audit --omit=dev --audit-level=moderate
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" > /tmp/wholesale-settings.json
+          jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="0904a573-21ff-44d8-93b0-c9200f771702"))] | length==1) and ([.result.bindings[] | select(.name=="WHOLESALE_ENABLED" and .text=="true")] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)' /tmp/wholesale-settings.json
+      - name: Verify schema and deploy only Branch2 with wholesale enabled
+        run: |
+          set -euo pipefail
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --config wrangler.jsonc --remote --command "SELECT (SELECT COUNT(*) FROM pragma_table_info('orders') WHERE name IN ('sales_channel','wholesale_created_by_user_id')) AS order_cols,(SELECT COUNT(*) FROM pragma_table_info('order_items') WHERE name='wholesale_unit_cost_snapshot') AS item_cols,(SELECT COUNT(*) FROM pragma_table_info('retained_order_summaries') WHERE name='sales_channel') AS retained_cols,(SELECT COUNT(*) FROM sqlite_master WHERE name IN ('idx_orders_sales_channel_date','trg_orders_sales_channel_immutable','idx_retained_orders_channel_date','idx_critical_operations_target_status','wholesale_cost_corrections','trg_wholesale_cost_correction_apply','trg_wholesale_cost_corrections_immutable','trg_wholesale_cost_corrections_no_delete','retained_sales_finance','retained_sales_finance_only')) AS objects" --json > /tmp/wholesale-schema.json
+          jq -e '.[0].results[0] | .order_cols==2 and .item_cols==1 and .retained_cols==1 and .objects==10' /tmp/wholesale-schema.json
+          git fetch --no-tags origin refs/heads/branch2
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          DB=orders_db_branch2_mirror_20261027
+          SCHEMA="SELECT COUNT(*) AS n FROM pragma_table_info('catalog_execution_prices') WHERE name='wholesale_sale_price' AND type='INTEGER'"
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$SCHEMA" --json >/tmp/wholesale-price-schema.json
+          jq -e '.[0].results[0].n == 1' /tmp/wholesale-price-schema.json
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$SCHEMA" --json | jq -e '.[0].results[0].n == 1'
+          git fetch --no-tags origin refs/heads/branch2
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          node --experimental-strip-types --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          import {stockCoverageSql,stockCoverageGapsSql,coverageWindow} from './worker/domains/warehouse-stock-coverage.ts'
+          for(const source of ['warehouse','boutique']){
+            const {start,end}=coverageWindow(new Date(),30)
+            const bind=sql=>sql.replaceAll('?1',"'"+source+"'").replaceAll('?2',"'"+start+"'").replaceAll('?3',"'"+end+"'")
+            fs.writeFileSync('/tmp/coverage-'+source+'.sql',bind(stockCoverageSql))
+            fs.writeFileSync('/tmp/coverage-gaps-'+source+'.sql',bind(stockCoverageGapsSql))
+          }
+          NODE
+          for SOURCE in warehouse boutique; do
+            npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/coverage-$SOURCE.sql)" --json >/tmp/coverage-$SOURCE.json
+            jq -e '.[0].success and (.[0].results|length>0) and (.[0].results|length<=6000) and ([.[0].results[] | select(.issued != (.retailIssued+.wholesaleIssued+.unknownChannelIssued) or .replacementIssued>.issued or .regularRetailIssued>.retailIssued)]|length==0)' /tmp/coverage-$SOURCE.json
+            npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/coverage-gaps-$SOURCE.sql)" --json >/tmp/coverage-gaps-$SOURCE.json
+            jq -e '.[0].success and (.[0].results[0].partiallyJournaledLines|type=="number")' /tmp/coverage-gaps-$SOURCE.json
+            jq '[.[0].results[]] | {variants:length,issued:map(.issued)|add,retail:map(.retailIssued)|add,wholesale:map(.wholesaleIssued)|add,unknown:map(.unknownChannelIssued)|add,replacements:map(.replacementIssued)|add}' /tmp/coverage-$SOURCE.json
+            jq '.[0].results[0]' /tmp/coverage-gaps-$SOURCE.json
+          done
+          node --experimental-strip-types --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          import {capitalHistorySql,capitalHistoryQualitySql} from './worker/domains/warehouse-capital-history.ts'
+          import {coverageWindow} from './worker/domains/warehouse-stock-coverage.ts'
+          for(const days of [60,90]){
+            const {start}=coverageWindow(new Date(),days)
+            const bind=sql=>sql.replaceAll('?1',"'"+start+"'")
+            fs.writeFileSync('/tmp/capital-history-'+days+'.sql',bind(capitalHistorySql))
+            fs.writeFileSync('/tmp/capital-quality-'+days+'.sql',bind(capitalHistoryQualitySql))
+          }
+          NODE
+          for DAYS in 60 90; do
+            npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/capital-history-$DAYS.sql)" --json >/tmp/capital-history.json
+            jq -e '.[0].success and (.[0].results|length>0 and length<=20000) and (.[0].results|map(.variantId)|length==(unique|length))' /tmp/capital-history.json
+            jq '.[0].results | {variants:length,verified:map(select(.errors==0 and .opening!=null and .minimum!=null))|length,positiveThroughout:map(select(.errors==0 and .opening>0 and .minimum>0))|length,zeroOutflow:map(select(.errors==0 and .opening>0 and .minimum>0 and .additions==0 and .movementSales==0 and .journalIssued==0 and .legacyUnits==0))|length}' /tmp/capital-history.json
+            npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/capital-quality-$DAYS.sql)" --json >/tmp/capital-quality.json
+            jq -e '.[0].success and (.[0].results[0].unlinkedMovements|type=="number")' /tmp/capital-quality.json
+            jq '.[0].results[0]' /tmp/capital-quality.json
+          done
+          rm -f /tmp/capital-history.json /tmp/capital-quality.json
+          npx --no-install wrangler deploy --config .wholesale-release.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/wholesale-deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/wholesale-deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify live version, test D1 and enabled capability
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/wholesale-deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/wholesale-deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" > /tmp/wholesale-settings.json
+          jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="0904a573-21ff-44d8-93b0-c9200f771702"))] | length==1) and ([.result.bindings[] | select(.name=="WHOLESALE_ENABLED" and .text=="true")] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)' /tmp/wholesale-settings.json
+          HOST=https://orders-app-branch2.orders-clothes.workers.dev
+          curl -fsS --retry 3 "$HOST/api/health" | jq -e '.ok==true'
+          STATUS=$(curl -sS -o /tmp/anonymous.json -w '%{http_code}' "$HOST/api/wholesale/capabilities")
+          test "$STATUS" = "401" || test "$STATUS" = "403"
+          STATUS=$(curl -sS -o /tmp/anonymous-capital.json -w '%{http_code}' "$HOST/api/reports/warehouse-capital?days=90")
+          test "$STATUS" = "401" || test "$STATUS" = "403"
+          curl -fsS --compressed "$HOST/" -o /tmp/branch2-index.html
+          ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/branch2-index.html | head -1)
+          test -n "$ASSET" && test -f "dist/client$ASSET"
+          curl -fsS --compressed --retry 3 "$HOST$ASSET" -o /tmp/branch2-ui.js
+          cmp "dist/client$ASSET" /tmp/branch2-ui.js
+          for FILE in $(find dist/client/assets -name "InventoryDemandStatistics-*.js" -o -name "InventoryStockCoverage-*.js"); do
+            curl -fsS --compressed --retry 3 "$HOST/assets/$(basename "$FILE")" -o /tmp/branch2-ui.js
+            cmp "$FILE" /tmp/branch2-ui.js
+          done
+          grep -R -l --include="*.js" "capital-allocation" dist/client/assets >/tmp/coverage-assets.txt
+          test -s /tmp/coverage-assets.txt
+          while IFS= read -r FILE; do
+            curl -fsS --compressed --retry 3 "$HOST/assets/$(basename "$FILE")" -o /tmp/branch2-ui.js
+            cmp "$FILE" /tmp/branch2-ui.js
+          done </tmp/coverage-assets.txt
+          echo "BRANCH2_CAPITAL_ANALYTICS_LIVE_VERIFIED revision=5245ff5ced0804a364741edfdc04603c7ead1d13 version=$EXPECTED_VERSION"
+      - name: Remove temporary private data
+        if: always()
+        run: rm -f /tmp/branch2-wholesale-before.sql /tmp/wholesale-settings.json /tmp/wholesale-deployments.json
