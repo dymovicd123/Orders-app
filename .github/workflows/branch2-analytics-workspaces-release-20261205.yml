@@ -1,4 +1,4 @@
-name: Branch2 analytics pre-release read-only verification
+name: Branch2 automatic profitability read-only verification
 on:
   pull_request:
     branches: [branch2]
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: a5dda9d4dcebb281d958b9c9d2b277be59a23fd5
+          ref: 23d2e56a7e27a2078cef453cb614d354e3aac5fe
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -24,9 +24,7 @@ jobs:
         run: |
           node --experimental-strip-types --input-type=module <<'NODE'
           import assert from 'node:assert/strict'
-          import {readStockCoverage,coverageWindow} from './worker/domains/warehouse-stock-coverage.ts'
-          import {stockExposureSql} from './worker/domains/warehouse-stock-exposure.ts'
-          import {readModelTrendHistory} from './worker/domains/warehouse-model-trend-history.ts'
+          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
           const dbId='0904a573-21ff-44d8-93b0-c9200f771702'
           const api='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
           const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
@@ -40,20 +38,15 @@ jobs:
             assert(/^\s*(SELECT|WITH)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE)\b/i.test(sql),'Non-read statement rejected')
             function bind(...params){async function run(){queries++;const r=await fetch(api+'/d1/database/'+dbId+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})});const j=await r.json();assert(r.ok&&j.success&&j.result[0].success,'D1 query rejected: '+JSON.stringify(j.errors));rowsRead+=j.result[0].meta?.rows_read??0;return j.result[0]}return {bind,all:run,first:async()=>((await run()).results[0]??null)}}return bind()
           }}
-          const now=new Date(),cur=coverageWindow(now,30),wide=coverageWindow(now,60)
-          const previousEnd=new Date(Date.parse(cur.start+'T00:00:00Z')-86400000).toISOString().slice(0,10)
-          for(const source of ['warehouse','boutique']){
-            const exposure=(await db.prepare(stockExposureSql).bind(source,cur.start,cur.end).all()).results
-            const data=await readStockCoverage(db,new URL('https://internal.invalid/?source='+source))
-            assert(data.ok)
-            const estimates=data.rows.filter(r=>r.forecastState==='estimated')
-            assert(estimates.every(r=>r.forecastAvailableDays>=7&&r.forecastAvailableDays<=r.forecastDays&&r.free>0&&Math.abs(r.daysLeft-r.free*r.forecastAvailableDays/r.forecastIssued)<1e-8))
-            console.log('COVERAGE',JSON.stringify({source,variants:data.rows.length,knownPhysicalExposure:exposure.filter(r=>r.errors===0&&r.availableDays!==null).length,positiveForecasts:estimates.length,historyIncomplete:data.historyIncomplete,states:Object.fromEntries([...new Set(data.rows.map(r=>r.forecastState))].map(s=>[s,data.rows.filter(r=>r.forecastState===s).length]))}))
+          for(const [startDate,endDate] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-05']]){
+            const data=await readBusinessPerformance(db,new URL('https://internal.invalid/?'+new URLSearchParams({startDate,endDate,salesChannel:'all'})),'shipment',true)
+            assert(data.ok,JSON.stringify(data))
+            const a=data.automaticProfit
+            assert(a)
+            assert.equal(a.result,a.gross-a.expenseTotal)
+            assert.equal(a.gross,a.coveredRevenue-a.knownCost)
+            assert.equal(a.expenseTotal,a.expenseLines.filter(x=>x.included).reduce((n,x)=>n+x.amount,0))
+            console.log('PROFIT_PREFLIGHT',JSON.stringify({startDate,endDate,orders:data.orderCount,revenue:data.orderRevenue,covered:a.coveredRevenue,cost:a.knownCost,expenseTotal:a.expenseTotal,result:a.result,net:a.net,issues:a.issues,groups:a.expenseGroups}))
           }
-          for(const [start,end] of [[wide.start,previousEnd],[cur.start,cur.end]]){
-            const x=await readModelTrendHistory(db,start,end,'all')
-            assert(x.rows.every(r=>r.sold>=0&&r.fallbackQuantity>=0&&r.fallbackQuantity<=r.sold))
-            console.log('DEMAND',JSON.stringify({start,end,quality:x.quality,models:x.rows.length,ordered:x.rows.reduce((n,r)=>n+r.sold,0),fallbackUnits:x.rows.reduce((n,r)=>n+r.fallbackQuantity,0)}))
-          }
-          console.log('READONLY_ANALYTICS_PASS',JSON.stringify({queries,rowsRead}))
+          console.log('READ_ONLY_OK',JSON.stringify({queries,rowsRead}))
           NODE
