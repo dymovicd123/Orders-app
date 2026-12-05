@@ -17,7 +17,7 @@ WITH returns_by_item AS (
   GROUP BY ri.order_item_id
 ), sale_lines AS (
   SELECT
-    oi.id AS item_id, o.id AS order_id, o.external_id AS external_id,
+    oi.id AS item_id, o.id AS order_id, o.external_id AS external_id, oi.product_id AS product_id,
     SUBSTR(o.shipping_date, 1, 10) AS shipped_at,
     o.order_date AS ordered_at, o.sales_channel AS sales_channel,
     o.total_amount AS order_total,
@@ -43,7 +43,7 @@ WITH returns_by_item AS (
   FROM order_items oi
   JOIN orders o ON o.id = oi.order_id
   LEFT JOIN returns_by_item rb ON rb.order_item_id = oi.id
-  WHERE o.order_status <> 'deleted'
+  WHERE o.order_status NOT IN ('deleted','cancelled')
     AND (
       (? = 'orders' AND o.order_date BETWEEN ? AND ?)
       OR (? = 'shipped' AND o.shipping_status = 'sent'
@@ -82,10 +82,14 @@ LIMIT 51 OFFSET ?
 `;
 
 export const warehouseModelTrendSql = demandBaseSql + String.raw`
-SELECT product,source,category,SUM(sold) AS sold,SUM(returned) AS returned,SUM(sold-returned) AS net,
- SUM(CASE WHEN recorded_price IS NOT NULL THEN sold-returned ELSE 0 END) AS priced_quantity,
- SUM(CASE WHEN recorded_price IS NOT NULL THEN (sold-returned)*recorded_price ELSE 0 END) AS known_revenue
-FROM sale_lines GROUP BY product,source,category ORDER BY product,source,category LIMIT 6001
+SELECT COALESCE('product:'||sl.product_id,'name:'||sl.product) AS product_key,
+ COALESCE(NULLIF(TRIM(p.name),''),sl.product) AS product,source,
+ CASE WHEN sl.category IN ('adult','ВЗРОСЛЫЙ','Взрослый') THEN 'adult' WHEN sl.category IN ('child','ДЕТСКИЙ','Детский') THEN 'child' ELSE 'unknown' END AS category,
+ SUM(sold) AS sold,SUM(returned) AS returned,SUM(sold-returned) AS net,
+ SUM(CASE WHEN recorded_price IS NOT NULL THEN sold ELSE 0 END) AS priced_quantity,
+ SUM(CASE WHEN recorded_price IS NOT NULL THEN sold*recorded_price ELSE 0 END) AS known_revenue
+FROM sale_lines sl LEFT JOIN catalog_products p ON p.id=sl.product_id
+GROUP BY product_key,COALESCE(NULLIF(TRIM(p.name),''),sl.product),source,CASE WHEN sl.category IN ('adult','ВЗРОСЛЫЙ','Взрослый') THEN 'adult' WHEN sl.category IN ('child','ДЕТСКИЙ','Детский') THEN 'child' ELSE 'unknown' END ORDER BY product,source,category LIMIT 6001
 `;
 
 type DemandRow = Record<string, string | number | null>;
@@ -100,14 +104,14 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
   if(url.searchParams.get('mode')==='trends'){
     const days=Number(url.searchParams.get('days')||30);
     const channel=url.searchParams.get('channel')||'all';
-    const scope=url.searchParams.get('scope')||'shipped';
-    if(![30,60,90].includes(days)||!['all','retail','wholesale'].includes(channel)||!['orders','shipped'].includes(scope))return {ok:false,message:'Проверьте период и канал продаж.'};
+    const scope='orders';
+    if(![30,60,90].includes(days)||!['all','retail','wholesale'].includes(channel))return {ok:false,message:'Проверьте период и канал продаж.'};
     const now=new Date(),current=coverageWindow(now,days),wide=coverageWindow(now,days*2);
     const previous={start:wide.start,end:new Date(Date.parse(current.start+'T00:00:00Z')-86400000).toISOString().slice(0,10)};
     const query=(p:{start:string;end:string})=>db.prepare(warehouseModelTrendSql).bind(p.end,scope,p.start,p.end,scope,p.start,p.end,channel,channel).all<DemandRow>();
     const [a,b]=await Promise.all([query(current),query(previous)]);
     if((a.results||[]).length>6000||(b.results||[]).length>6000)return {ok:false,message:'Слишком много моделей для полного сравнения.'};
-    const convert=(rows:DemandRow[])=>rows.map(r=>({product:txt(r.product),source:txt(r.source),category:txt(r.category),sold:num(r.sold),returned:num(r.returned),net:num(r.net),pricedQuantity:num(r.priced_quantity),knownRevenue:num(r.known_revenue)}));
+    const convert=(rows:DemandRow[])=>rows.map(r=>({productKey:txt(r.product_key),product:txt(r.product),source:txt(r.source),category:txt(r.category),sold:num(r.sold),returned:num(r.returned),net:num(r.net),pricedQuantity:num(r.priced_quantity),knownRevenue:num(r.known_revenue)}));
     return {ok:true,days,current,previous,scope,channel,currentRows:convert(a.results||[]),previousRows:convert(b.results||[])};
   }
   const start = txt(url.searchParams.get('start'));
