@@ -1,3 +1,5 @@
+import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
+import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
 import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, categoryLabel, sizeTitle, colorTitle, variantState, tone } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
@@ -555,4 +557,17 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  reportSheet('Требуют внимания','РИСК ДЕФИЦИТА И СВЕРКА',sub,detailHeaders,riskRecords,detailWidths),
  reportSheet('Все варианты','ВСЕ ВАРИАНТЫ ВЫБОРКИ',sub,detailHeaders,variantRecords,detailWidths)
  ],true)
+}
+
+export function buildModelTrendsXlsx(args:{data:TrendResponse;choice:TrendChoice}):Uint8Array{
+ const {data,choice}=args,a=modelTrends(data,choice)
+ const subtitle=data.previous.start+' — '+data.previous.end+' / '+data.current.start+' — '+data.current.end+' · '+trendChannelLabel(data.channel)+' · '+trendScopeLabel(data.scope)+' · '+labelSourceFilter(choice.source)+' · '+labelCategory(choice.category)
+ const records=a.models.map(m=>[T(m.name),N(m.previous.net),N(m.current.net),N(m.delta),m.percent===null?T('—'):N(m.percent,18),T(m.status),N(m.previous.sold),N(m.current.sold),N(m.previous.returned),N(m.current.returned),N(m.previous.priced),N(m.current.priced),m.previous.priced?MONEY(m.previous.revenue):T('—'),m.current.priced?MONEY(m.current.revenue):T('—')])
+ return packageSheets([
+ reportSheet('Сводка','ДИНАМИКА МОДЕЛЕЙ',subtitle,['Показатель','Предыдущий период','Текущий период'],[
+ [T('Товары без возвратов'),N(a.previous.net),N(a.current.net)],[T('Товаров всего'),N(a.previous.sold),N(a.current.sold)],[T('Возвраты'),N(a.previous.returned),N(a.current.returned)],[T('С известной ценой'),N(a.previous.priced),N(a.current.priced)],[T('Известная стоимость'),a.previous.priced?MONEY(a.previous.revenue):T('—'),a.current.priced?MONEY(a.current.revenue):T('—')],[T('Изменение, шт.'),T('—'),N(a.delta)],[T('Изменение, %'),T('—'),a.percent===null?T('—'):N(a.percent,18)],[T('Моделей с ростом / снижением'),N(a.up),N(a.down)]
+ ],[43,26,26]),
+ reportSheet('Модели','СРАВНЕНИЕ МОДЕЛЕЙ',subtitle,['Модель','Было, шт.','Стало, шт.','Изменение, шт.','Изменение, %','Состояние','Было всего','Стало всего','Было возвратов','Стало возвратов','Было с ценой','Стало с ценой','Было стоимость, ₸','Стало стоимость, ₸'],records,[36,17,17,19,19,37,16,16,19,19,18,18,26,26]),
+ reportSheet('Методика','КАК ЧИТАТЬ ДАННЫЕ',subtitle,['Описание'],[[T(trendNote)]],[115])
+ ])
 }

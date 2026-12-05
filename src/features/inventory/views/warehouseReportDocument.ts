@@ -1,3 +1,5 @@
+import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
+import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
 import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
@@ -491,4 +493,15 @@ export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Bl
  }
  if(!models.length)lines.push(paragraph('Нет вариантов по выбранным фильтрам.'))
  return Packer.toBlob(document(lines,'Запасы и дефицит'))
+}
+
+export async function buildModelTrendsDocx(args:{data:TrendResponse;choice:TrendChoice}):Promise<Blob>{
+ const {data,choice}=args,a=modelTrends(data,choice)
+ const lines:Line[]=[...banner('Склад · Статистика','Динамика моделей','Два равных завершённых периода',new Date().toISOString(),[['Предыдущий',data.previous.start+' — '+data.previous.end],['Текущий',data.current.start+' — '+data.current.end],['Канал',trendChannelLabel(data.channel)],['Показатель',trendScopeLabel(data.scope)],['Источник',labelSourceFilter(choice.source)],['Категория',labelCategory(choice.category)]]),
+ ...sectionBanner('Общие показатели','Количество без возвратов и стоимость по известным ценам.'),
+ table(['Показатель','Предыдущий','Текущий'],[['Товары без возвратов',integerRu(a.previous.net),integerRu(a.current.net)],['Всего товаров',integerRu(a.previous.sold),integerRu(a.current.sold)],['Возвраты',integerRu(a.previous.returned),integerRu(a.current.returned)],['С известной ценой',integerRu(a.previous.priced),integerRu(a.current.priced)],['Известная стоимость',a.previous.priced?moneyRu(a.previous.revenue):'—',a.current.priced?moneyRu(a.current.revenue):'—'],['Изменение, шт.','—',integerRu(a.delta)],['Изменение, %','—',a.percent===null?'—':fmt(a.percent,1)+'%']],[45,27,28]),
+ heading('Все модели'),
+ table(['Модель','Было, шт.','Стало, шт.','Изменение, шт.','Изменение, %','Стоимость была / стала'],a.models.map(m=>[m.name,integerRu(m.previous.net),integerRu(m.current.net),integerRu(m.delta),m.percent===null?'—':fmt(m.percent,1)+'%',(m.previous.priced?moneyRu(m.previous.revenue):'—')+' / '+(m.current.priced?moneyRu(m.current.revenue):'—')]),[30,12,12,13,13,20]),
+ paragraph(trendNote,{size:16,color:palette.muted,after:90})]
+ return Packer.toBlob(document(lines,'Динамика моделей'))
 }

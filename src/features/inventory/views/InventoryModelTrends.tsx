@@ -1,0 +1,64 @@
+import {useEffect,useMemo,useState} from 'react'
+import {modelTrends,changePercent,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
+import type {TrendResponse,TrendChannel,TrendScope} from '../../../../shared/warehouse-model-trends.ts'
+const fmt=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1})
+const qty=(n:number)=>fmt.format(n)
+const money=(n:number)=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(n)+' ₸'
+const signed=(n:number)=>n>0?'+'+qty(n):qty(n)
+const percent=(n:number|null)=>n===null?'—':signed(n)+'%'
+const date=(s:string)=>s.split('-').reverse().join('.')
+export function InventoryModelTrends({active}:{active:boolean}){
+ const [days,setDays]=useState<30|60|90>(30),[channel,setChannel]=useState<TrendChannel>('all'),[scope,setScope]=useState<TrendScope>('shipped')
+ const [source,setSource]=useState('all'),[category,setCategory]=useState('all'),[data,setData]=useState<TrendResponse|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('')
+ const [sort,setSort]=useState('current'),[query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[limit,setLimit]=useState(30),[picked,setPicked]=useState<string|null>(null),[refresh,setRefresh]=useState(0),[exporting,setExporting]=useState(false)
+ useEffect(()=>{
+  if(!active)return
+  const ctrl=new AbortController()
+  setLoading(true);setData(null);setError('');setPicked(null);setLimit(30)
+  const params=new URLSearchParams({mode:'trends',days:String(days),channel,scope})
+  void fetch('/api/reports/warehouse-demand?'+params,{signal:ctrl.signal,credentials:'same-origin',cache:'no-store'}).then(async r=>{const j=await r.json();if(!r.ok||!j.ok)throw Error(j.message||'Не удалось загрузить динамику.');if(!ctrl.signal.aborted)setData(j)}).catch(e=>{if(!ctrl.signal.aborted)setError(String(e.message||e))}).finally(()=>{if(!ctrl.signal.aborted)setLoading(false)})
+  return ()=>ctrl.abort()
+ },[active,days,channel,scope,refresh])
+ const analysis=useMemo(()=>data?modelTrends(data,{source,category}):null,[data,source,category])
+ const shown=useMemo(()=>{const rows=(analysis?.models||[]).filter(m=>m.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))&&(filter==='all'||(filter==='up'?m.delta>0:filter==='down'?m.delta<0:m.current.net===0)));return [...rows].sort((a,b)=>sort==='growth'?b.delta-a.delta:sort==='decline'?a.delta-b.delta:sort==='revenue'?b.current.revenue-a.current.revenue:b.current.net-a.current.net||b.previous.net-a.previous.net||a.name.localeCompare(b.name,'ru'))},[analysis,query,filter,sort])
+ const max=Math.max(1,...(analysis?.models||[]).map(m=>Math.max(m.current.net,m.previous.net)))
+ function resetList(){setLimit(30);setPicked(null)}
+ async function download(kind:'xlsx'|'docx'){
+  if(!data||loading||exporting)return
+  setExporting(true);setError('')
+  try{
+   const args={data,choice:{source,category}}
+   const blob=kind==='xlsx'?new Blob([new Uint8Array((await import('./warehouseReportExcel')).buildModelTrendsXlsx(args))],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}):await (await import('./warehouseReportDocument')).buildModelTrendsDocx(args)
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Динамика-моделей-'+data.current.end+'.'+kind;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
+  }catch(e){setError(e instanceof Error?e.message:'Не удалось подготовить отчёт.')}finally{setExporting(false)}
+ }
+ return <section className="demand-page model-trend-page" aria-label="Динамика моделей">
+  <header className="demand-top"><div><span className="demand-eyebrow">СТАТИСТИКА ТОВАРОВ</span><h2>Динамика моделей</h2><p>Сравнение двух равных завершённых периодов.</p></div><div className="demand-top-actions"><button type="button" className="demand-download" disabled={!data||loading||exporting} onClick={()=>void download('docx')}>Отчёт Word</button><button type="button" className="demand-refresh" disabled={!data||loading||exporting} onClick={()=>void download('xlsx')}>Отчёт Excel</button><button type="button" className="demand-refresh" disabled={loading} onClick={()=>setRefresh(v=>v+1)}>Обновить</button></div></header>
+  <div className="trend-filters">
+   <div><small>Период</small><div className="coverage-switch">{([30,60,90] as const).map(n=><button key={n} type="button" aria-pressed={n===days} className={n===days?'is-active':''} onClick={()=>setDays(n)}>{n} дней</button>)}</div></div>
+   <div><small>Канал</small><div className="coverage-switch">{(['all','retail','wholesale'] as const).map(c=><button key={c} type="button" aria-pressed={c===channel} className={c===channel?'is-active':''} onClick={()=>setChannel(c)}>{trendChannelLabel(c)}</button>)}</div></div>
+   <label>Показатель<select value={scope} onChange={e=>setScope(e.target.value as TrendScope)}><option value="shipped">Отправленные заказы</option><option value="orders">Оформленные заказы</option></select></label>
+   <label>Источник<select value={source} onChange={e=>{setSource(e.target.value);resetList()}}><option value="all">Все источники</option><option value="warehouse">Склад</option><option value="boutique">Бутик</option><option value="workshop">Цех</option></select></label>
+   <label>Категория<select value={category} onChange={e=>{setCategory(e.target.value);resetList()}}><option value="all">Все категории</option><option value="adult">Взрослые</option><option value="child">Детские</option><option value="unknown">Не указана</option></select></label>
+  </div>
+  {loading&&<p className="demand-notice" role="status">Загружаем данные…</p>}{error&&<p className="demand-notice" role="alert">{error}</p>}
+  {data&&analysis&&!loading&&<>
+   <div className="trend-periods"><span><i className="trend-previous-dot"/>Предыдущий: {date(data.previous.start)} — {date(data.previous.end)}</span><span><i className="trend-current-dot"/>Текущий: {date(data.current.start)} — {date(data.current.end)}</span></div>
+   <div className="demand-kpis">
+    <div><small>Товары без возвратов</small><strong>{qty(analysis.current.net)} шт.</strong><small>Было {qty(analysis.previous.net)} · {signed(analysis.delta)} шт.</small></div>
+    <div><small>Изменение количества</small><strong className={analysis.delta>0?'trend-positive':analysis.delta<0?'trend-negative':''}>{percent(analysis.percent)}</strong><small>{analysis.previous.net===0?'Нет базы для процента':'К предыдущему периоду'}</small></div>
+    <div><small>Стоимость по известным ценам</small><strong>{analysis.current.priced?money(analysis.current.revenue):'—'}</strong><small>Было {analysis.previous.priced?money(analysis.previous.revenue):'—'}</small></div>
+    <div><small>Динамика моделей</small><strong>{analysis.up} ↑ / {analysis.down} ↓</strong><small>Рост / снижение количества</small></div>
+   </div>
+   <div className="trend-controls"><label>Найти модель<input type="search" value={query} placeholder="Название" onChange={e=>{setQuery(e.target.value);resetList()}}/></label><label>Показать<select value={filter} onChange={e=>{setFilter(e.target.value);resetList()}}><option value="all">Все модели</option><option value="up">Рост</option><option value="down">Снижение</option><option value="zero">Нет реализации сейчас</option></select></label><label>Сортировка<select value={sort} onChange={e=>{setSort(e.target.value);resetList()}}><option value="current">По текущему количеству</option><option value="growth">По росту, шт.</option><option value="decline">По снижению, шт.</option><option value="revenue">По известной стоимости</option></select></label></div>
+   <div className="trend-list"><div className="trend-list-head"><strong>Модели</strong><small>{shown.length} из {analysis.models.length} · Word и Excel: вся выборка по источнику и категории</small></div>
+    {shown.slice(0,limit).map(m=><article key={m.name} className="trend-model"><button type="button" className="trend-model-main" aria-expanded={picked===m.name} onClick={()=>setPicked(picked===m.name?null:m.name)}><span className="trend-name"><strong>{m.name}</strong><small>{m.status}</small></span><span className="trend-pair"><span><i className="trend-previous-bar" style={{width:m.previous.net/max*100+'%'}}/><b>{qty(m.previous.net)}</b></span><span><i className="trend-current-bar" style={{width:m.current.net/max*100+'%'}}/><b>{qty(m.current.net)}</b></span></span><span className={'trend-delta '+(m.delta>0?'trend-positive':m.delta<0?'trend-negative':'')}><strong>{signed(m.delta)} шт.</strong><small>{percent(m.percent)}</small></span><span aria-hidden="true">{picked===m.name?'⌃':'⌄'}</span></button>
+      {picked===m.name&&<div className="trend-detail"><span>Показатель</span><b>Предыдущий</b><b>Текущий</b>{[['Всего товаров',qty(m.previous.sold),qty(m.current.sold)],['Возвраты',qty(m.previous.returned),qty(m.current.returned)],['Без возвратов',qty(m.previous.net),qty(m.current.net)],['Известная стоимость',m.previous.priced?money(m.previous.revenue):'—',m.current.priced?money(m.current.revenue):'—'],['С известной ценой',qty(m.previous.priced)+' из '+qty(m.previous.net),qty(m.current.priced)+' из '+qty(m.current.net)],['Средняя цена',m.previous.priced?money(m.previous.revenue/m.previous.priced):'—',m.current.priced?money(m.current.revenue/m.current.priced):'—']].map(r=><div className="trend-detail-row" key={r[0]}>{r.map((v,i)=><span key={i}>{v}</span>)}</div>)}</div>}
+    </article>)}
+    {!shown.length&&<p className="demand-empty">Нет моделей по выбранным условиям.</p>}
+   </div>
+   {shown.length>limit&&<button type="button" className="secondary" onClick={()=>setLimit(v=>v+30)}>Показать ещё {Math.min(30,shown.length-limit)}</button>}
+   <details className="trend-method"><summary>Как считается</summary><p>{trendNote}</p></details>
+  </>}
+ </section>
+}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import './inventory-demand-statistics.css'
 import { InventoryStockCoverage } from './InventoryStockCoverage'
+import {InventoryModelTrends} from './InventoryModelTrends'
 
 type DemandRow = {
   product: string; color: string; size: string; material: string; length: string
@@ -72,7 +73,7 @@ function priceSummary(row: Summary) {
 }
 
 export function InventoryDemandStatistics({active}:{active:boolean}) {
-  const [statisticsView,setStatisticsView]=useState<'demand'|'coverage'>('demand')
+  const [statisticsView,setStatisticsView]=useState<'demand'|'coverage'|'trends'>('demand')
   const [month,setMonth]=useState(thisMonth)
   const [period,setPeriod]=useState(()=>monthDates(thisMonth()))
   const [custom,setCustom]=useState(false)
@@ -222,7 +223,9 @@ export function InventoryDemandStatistics({active}:{active:boolean}) {
   const viewTabs=<div className="coverage-view-tabs" aria-label="Раздел статистики">
     <button type="button" className={statisticsView==='demand'?'primary':'secondary'} aria-pressed={statisticsView==='demand'} onClick={()=>setStatisticsView('demand')}>Спрос и продажи</button>
     <button type="button" className={statisticsView==='coverage'?'primary':'secondary'} aria-pressed={statisticsView==='coverage'} onClick={()=>setStatisticsView('coverage')}>Запасы и дефицит</button>
+    <button type="button" className={statisticsView==='trends'?'primary':'secondary'} aria-pressed={statisticsView==='trends'} onClick={()=>setStatisticsView('trends')}>Динамика моделей</button>
   </div>
+  if(statisticsView==='trends')return <>{viewTabs}<InventoryModelTrends active={active}/></>
   if(statisticsView==='coverage')return <>{viewTabs}<InventoryStockCoverage active={active}/></>
   return <section className="demand-page" aria-label="Статистика спроса">
     {viewTabs}
