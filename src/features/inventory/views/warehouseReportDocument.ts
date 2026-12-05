@@ -524,7 +524,7 @@ export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot,mode
   const lines:Line[]=[...banner('Склад','Прибыльность моделей','Реализованные товары',new Date().toISOString(),[['Период',data.startDate+' — '+data.endDate],['Канал',performanceChannelLabel(data.channel)]]),
    table(['Модель','Шт.','Выручка','Себестоимость','Прибыль','Маржа'],models.map(g=>[g.name,integerRu(g.quantity),v(g.revenue),v(g.cost),v(g.profit),p(g.margin)]),[26,10,17,17,18,12]),
    heading('Варианты'),
-   table(['Модель / исполнение','Цвет / размер','Канал / метод','Шт.','Выручка','Себестоимость','Прибыль / маржа'],detail.map(r=>[r.name+' · '+profitExecutionName(r),(r.color||'Не указано')+' · '+(r.size||'Не указано'),performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[25,15,17,7,12,12,12]),
+   table(['Модель / вариант','Канал / метод','Шт.','Выручка','Себестоимость','Прибыль / маржа'],detail.map(r=>[r.name+' · '+profitExecutionName(r)+' · '+(r.color||'Не указано')+' · '+(r.size||'Не указано'),performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[32,18,8,14,14,14]),
    paragraph('Заказов без полной истории: '+data.unallocatedOrders+'; без себестоимости: '+data.unknownQuantity+'; архивных: '+data.retainedOrders+'.')]
   return Packer.toBlob(document(lines,'Прибыльность моделей'))
  }
