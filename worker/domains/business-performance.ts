@@ -1,4 +1,5 @@
 import {orderProfitOrdersSql,orderProfitItemsSql,orderProfitItemsWithSnapshotsSql,summarizeOrderProfit,type CohortItem,type ArchivedSales} from './order-profit-cohort.ts'
+import {readOrderRevenueBridge} from './order-revenue-bridge.ts'
 import {readRealizedPerformance} from './realized-profit.ts'
 import {automaticProfit} from '../../shared/automatic-profit.ts'
 import {readDeliveryExpensesForPeriod,deliveryExpenseSchemaAvailable} from './delivery-expenses.ts'
@@ -93,6 +94,7 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
   if((items.results||[]).length>12000)return {ok:false,message:'Выберите период до 12 000 позиций.'}
   const summary=summarizeOrderProfit(orders,items.results||[],archives.results||[],invalid,startDate,endDate)
   const snapshot:PerformanceSnapshot={ok:true,startDate,endDate,channel,basis,...summary,orderCohort:operations??{returnsCount:0,exchangeCount:0,cashRefunds:0},expenses:{dds:(dds.results||[]).map(r=>({category:r.category||'Не указана',article:r.article||'Не указана',amount:r.amount})),workshop:workshop??{charged:0,paid:0,unpriced:0},target:target.results||[]}}
+  if(includeAutomatic){snapshot.revenueBridge=await readOrderRevenueBridge(db,orders,startDate,endDate,channel,snapshot.retainedOrders)}
   if(includeAutomatic&&channel==='all'){
    const delivery=deliveryReady?(await readDeliveryExpensesForPeriod(db,startDate,endDate,'all')).reduce((n,r)=>n+r.amount,0):null
    snapshot.automaticProfit=automaticProfit(snapshot,{delivery,partialOrders:0,returnsCount:operations?.returnsCount||0,exchangeCount:operations?.exchangeCount||0})
