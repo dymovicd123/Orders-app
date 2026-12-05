@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
-import { stockCoverageSql, stockCoverageGapsSql, coverageMetrics, unifiedCoverageMetrics, coverageWindow, incompleteCoverageHistory } from '../worker/domains/warehouse-stock-coverage.ts'
+import { stockCoverageSql, stockCoverageGapsSql, coverageMetrics, unifiedCoverageMetrics, coverageWindow, incompleteCoverageHistory, coverageGapScope, variantCoverageIncomplete } from '../worker/domains/warehouse-stock-coverage.ts'
 const db=new DatabaseSync(':memory:')
 db.exec(`
 CREATE TABLE inventory_stock (variant_id INTEGER, inventory_source TEXT, quantity INTEGER, reserved_quantity INTEGER);
@@ -91,3 +91,18 @@ assert.equal(unifiedCoverageMetrics({...recentDemand,regularRetailIssued:0},true
 assert.equal(unifiedCoverageMetrics(rows[0],true,false).daysLeft,null);
 assert.equal(unifiedCoverageMetrics(rows[0],true,false,undefined,true,proof(rows[0],15)).daysLeft,3);
 assert.equal(unifiedCoverageMetrics(rows[0],true,false,undefined,true,{...proof(rows[0],15),movementIssued:999}).daysLeft,null);
+
+const scopeFor=()=>coverageGapScope(db.prepare(stockCoverageGapsSql).get(binds))
+assert.equal(scopeFor().global,true,'An unidentifiable dispatch blocks the entire source')
+db.exec("DELETE FROM order_dispatch_items WHERE variant_id IS NULL")
+const scoped=scopeFor()
+assert.equal(scoped.global,false)
+assert.equal(variantCoverageIncomplete(scoped,1),true)
+assert.equal(variantCoverageIncomplete(scoped,3),false)
+assert.equal(coverageGapScope(db.prepare(stockCoverageGapsSql).get({...binds,'?1':'boutique'})).global,false)
+assert.equal(coverageGapScope(null).global,true)
+assert.equal(coverageGapScope({...gaps,gapVariantIds:'[]'}).global,true)
+assert.equal(coverageGapScope({...gaps,gapVariantIds:'invalid'}).global,true)
+db.exec("INSERT INTO order_items VALUES(999,1,0,'warehouse',1,'written_off',NULL)")
+assert.equal(scopeFor().global,true,'An unidentifiable legacy issue remains global')
+console.log('STOCK_COVERAGE_VARIANT_SCOPED_HISTORY_PASS')
