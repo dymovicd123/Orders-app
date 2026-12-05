@@ -1,0 +1,35 @@
+name: Main advertising expense reconciliation read-only
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/main-target-dds-readonly-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  aggregate:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-target-dds-readonly-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Read aggregated advertising totals only
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          const dbId='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          const api='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const r=await fetch(api+'/workers/scripts/orders-app/settings',{headers})
+          const j=await r.json()
+          assert(r.ok&&j.success&&j.result.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===dbId),'Production binding not verified')
+          const sql={"monthly":"WITH d AS (SELECT substr(e.business_date,1,7) month,SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) dds,COUNT(CASE WHEN e.kind='expense' THEN 1 END) entries,COUNT(CASE WHEN e.kind='reversal_expense' THEN 1 END) reversals FROM dds_entries e LEFT JOIN dds_entries o ON o.id=e.reverses_entry_id WHERE e.kind IN ('expense','reversal_expense') AND TRIM(CASE WHEN e.kind='expense' THEN e.article ELSE o.article END)='Таргет (рекламный бюджет)' GROUP BY 1),t AS (SELECT substr(business_date,1,7) month,SUM(CASE WHEN campaign_type='messages' THEN budget_kzt_minor END)/100.0 messages_kzt,SUM(CASE WHEN campaign_type='traffic' THEN budget_kzt_minor END)/100.0 traffic_kzt,SUM(budget_kzt_minor)/100.0 target_kzt,SUM(budget_usd_minor)/100.0 usd,COUNT(budget_kzt_minor) kzt_rows,COUNT(budget_usd_minor) usd_rows,COUNT(DISTINCT CASE WHEN budget_kzt_minor IS NOT NULL OR budget_usd_minor IS NOT NULL THEN business_date END) target_days FROM target_daily_metrics GROUP BY 1), months AS (SELECT month FROM d UNION SELECT month FROM t) SELECT months.month,d.dds,d.entries,d.reversals,t.messages_kzt,t.traffic_kzt,t.target_kzt,t.usd,t.kzt_rows,t.usd_rows,t.target_days FROM months LEFT JOIN d USING(month) LEFT JOIN t USING(month) ORDER BY month","daily":"WITH d AS (SELECT e.business_date day,SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) dds FROM dds_entries e LEFT JOIN dds_entries o ON o.id=e.reverses_entry_id WHERE e.kind IN ('expense','reversal_expense') AND TRIM(CASE WHEN e.kind='expense' THEN e.article ELSE o.article END)='Таргет (рекламный бюджет)' GROUP BY 1), t AS (SELECT business_date day,SUM(budget_kzt_minor)/100.0 target_kzt,SUM(budget_usd_minor)/100.0 usd FROM target_daily_metrics WHERE budget_kzt_minor IS NOT NULL OR budget_usd_minor IS NOT NULL GROUP BY 1), days AS (SELECT day FROM d UNION SELECT day FROM t) SELECT substr(day,1,7) month,COUNT(CASE WHEN d.dds IS NOT NULL AND t.day IS NOT NULL THEN 1 END) both_days,COUNT(CASE WHEN d.dds IS NOT NULL AND t.day IS NULL THEN 1 END) dds_only_days,COUNT(CASE WHEN d.dds IS NULL AND t.day IS NOT NULL THEN 1 END) target_only_days,COUNT(CASE WHEN d.dds=t.target_kzt THEN 1 END) exact_days,SUM(CASE WHEN d.dds IS NOT NULL AND t.day IS NOT NULL THEN d.dds END) overlap_dds,SUM(CASE WHEN d.dds IS NOT NULL AND t.day IS NOT NULL THEN t.target_kzt END) overlap_target FROM days LEFT JOIN d USING(day) LEFT JOIN t USING(day) GROUP BY 1 ORDER BY 1","other":"SELECT substr(e.business_date,1,7) month,CASE WHEN e.kind='expense' THEN e.category ELSE o.category END category,CASE WHEN e.kind='expense' THEN e.article ELSE o.article END article,SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) amount,COUNT(*) n FROM dds_entries e LEFT JOIN dds_entries o ON o.id=e.reverses_entry_id WHERE e.kind IN ('expense','reversal_expense') AND (CASE WHEN e.kind='expense' THEN e.category ELSE o.category END)='Маркетинг и контент' GROUP BY 1,2,3 ORDER BY 1,3","coverage":"SELECT (SELECT MIN(business_date) FROM dds_entries WHERE kind='expense') dds_start,(SELECT MAX(business_date) FROM dds_entries WHERE kind='expense') dds_end,(SELECT COUNT(*) FROM dds_entries WHERE kind='expense') dds_count,(SELECT MIN(business_date) FROM target_daily_metrics WHERE budget_kzt_minor IS NOT NULL OR budget_usd_minor IS NOT NULL) target_start,(SELECT MAX(business_date) FROM target_daily_metrics WHERE budget_kzt_minor IS NOT NULL OR budget_usd_minor IS NOT NULL) target_end,(SELECT COUNT(*) FROM target_daily_metrics) target_count"}
+          for(const [key,query] of Object.entries(sql)){
+            assert(/^\s*(SELECT|WITH)\b/i.test(query)&&!/;|\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE)\b/i.test(query))
+            const r=await fetch(api+'/d1/database/'+dbId+'/query',{method:'POST',headers,body:JSON.stringify({sql:query,params:[]})})
+            const j=await r.json()
+            assert(r.ok&&j.success&&j.result[0].success,'Read query failed: '+JSON.stringify(j.errors))
+            console.log('AD_AUDIT_'+key.toUpperCase(),JSON.stringify(j.result[0].results))
+          }
+          NODE
