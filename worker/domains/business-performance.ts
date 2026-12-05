@@ -1,3 +1,5 @@
+import {automaticProfit} from '../../shared/automatic-profit.ts'
+import {readDeliveryExpensesForPeriod,deliveryExpenseSchemaAvailable} from './delivery-expenses.ts'
 import {parseReportDateRange} from './activity.ts'
 import {readFinanceChannel} from './finance-channel.ts'
 import {invalidWholesaleMarginOrders} from './wholesale-lifecycle-margin.ts'
@@ -66,7 +68,7 @@ export const performanceTargetSql=String.raw`
 SELECT campaign_type AS type,SUM(budget_kzt_minor) AS kztMinor,SUM(budget_usd_minor) AS usdMinor,COUNT(budget_kzt_minor) AS days
  FROM target_daily_metrics WHERE business_date BETWEEN ?1 AND ?2 GROUP BY campaign_type
 `;
-export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order'|'shipment'='order'):Promise<PerformanceSnapshot|{ok:false;message:string}>{
+export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order'|'shipment'='order',includeAutomatic=false):Promise<PerformanceSnapshot|{ok:false;message:string}>{
  const {startDate,endDate}=parseReportDateRange(url),channel=readFinanceChannel(url)
  if(Date.parse(endDate)-Date.parse(startDate)>366*86400000)return {ok:false,message:'Выберите период не более года.'}
  const orders=(await db.prepare(basis==='shipment'?performanceOrdersByShipmentSql:performanceOrdersSql).bind(startDate,endDate,channel).all<PerformanceOrder>()).results||[]
@@ -82,7 +84,18 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
  ])
  const lines=lineResult.results||[]
  if(lines.length>12000)return {ok:false,message:'Для полной оценки выберите более короткий период (до 12 000 позиций).'}
- return {ok:true,startDate,endDate,channel,...summarizePerformance(orders,lines,invalid),
+ const snapshot:PerformanceSnapshot={ok:true,startDate,endDate,channel,basis,...summarizePerformance(orders,lines,invalid),
  retainedOrders:retained?.n??0,retainedRevenue:retained?.revenue??0,
  expenses:{dds:(dds.results||[]).map(r=>({category:r.category||'Не указана',article:r.article||'Не указана',amount:r.amount})),workshop:workshop??{charged:0,paid:0,unpriced:0},target:target.results||[]}}
+ if(includeAutomatic&&channel==='all'){
+  const [deliveryReady,counts]=await Promise.all([deliveryExpenseSchemaAvailable(db),db.prepare(automaticProfitCountsSql).bind(startDate,endDate).first<{partialOrders:number;returnsCount:number;exchangeCount:number}>()])
+  const delivery=deliveryReady?(await readDeliveryExpensesForPeriod(db,startDate,endDate,'all')).reduce((n,r)=>n+r.amount,0):null
+  snapshot.automaticProfit=automaticProfit(snapshot,{delivery,partialOrders:counts?.partialOrders||0,returnsCount:counts?.returnsCount||0,exchangeCount:counts?.exchangeCount||0})
+ }
+ return snapshot
 }
+
+export const automaticProfitCountsSql=String.raw`SELECT
+ (SELECT COUNT(DISTINCT d.order_id) FROM order_dispatches d JOIN orders o ON o.id=d.order_id WHERE d.dispatch_date BETWEEN ?1 AND ?2 AND d.status<>'cancelled' AND o.order_status<>'deleted' AND o.shipping_status<>'sent') AS partialOrders,
+ (SELECT COUNT(*) FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.return_date BETWEEN ?1 AND ?2 AND COALESCE(r.status,'completed')<>'cancelled' AND o.order_status<>'deleted') AS returnsCount,
+ (SELECT COUNT(*) FROM exchanges e JOIN orders o ON o.id=e.order_id WHERE e.exchange_date BETWEEN ?1 AND ?2 AND COALESCE(e.status,'completed')<>'cancelled' AND o.order_status<>'deleted') AS exchangeCount`
