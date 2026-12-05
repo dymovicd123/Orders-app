@@ -66,7 +66,7 @@ const click=async el=>{check(el,'Missing click target');el.click();await sleep(1
  check(!document.getElementById('mount').textContent.includes('12345')&&!document.getElementById('mount').textContent.includes('SKU'),'No internal IDs in user text')
  await click(document.querySelector('.coverage-assortment-actions .coverage-switch button:nth-child(2)'))
  check([...cards()].every(row=>row.getAttribute('aria-label').includes('Выдано за 30 дн.')),'Metric switch changes size value')
- await click(document.querySelector('.coverage-extra-toggle'))
+ await click(document.querySelector('.coverage-assortment-actions .coverage-extra-toggle'))
  check([...cards()].some(row=>row.classList.contains('is-dimmed')),'Risk highlight dims other sizes')
  await click(cards()[0])
  check(document.querySelector('.coverage-size-detail').textContent.includes('Розница/день')&&document.querySelector('.coverage-size-detail').textContent.includes('Опт'),'Exact variant details and channels available')
