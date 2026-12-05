@@ -1,3 +1,5 @@
+import {readModelTrendHistory} from './warehouse-model-trend-history.ts'
+import {buildModelDemand} from '../../shared/model-stock-demand.ts'
 import {stockExposureSql,verifiedAvailableDays,type StockExposure} from './warehouse-stock-exposure.ts'
 // Read-only stock coverage from exact SKU/source dispatch lineage, not mutable order snapshots.
 export const stockCoverageSql = String.raw`
@@ -193,10 +195,11 @@ export async function readStockCoverage(db:D1Database,url:URL) {
   if(!['warehouse','boutique'].includes(source))return {ok:false,message:'Выберите склад или бутик.'};
   const now=new Date();
   const {start,end}=coverageWindow(now,days);
-  const [result,gaps,meta]=await Promise.all([
+  const [result,gaps,meta,demand]=await Promise.all([
     db.prepare(stockCoverageSql).bind(source,start,end).all<CoverageRaw>(),
     db.prepare(stockCoverageGapsSql).bind(source,start,end).first<CoverageGaps>(),
-    db.prepare("SELECT value FROM inventory_model_meta WHERE key='human_inventory_v2' LIMIT 1").first<{value:string}>()
+    db.prepare("SELECT value FROM inventory_model_meta WHERE key='human_inventory_v2' LIMIT 1").first<{value:string}>(),
+    readModelTrendHistory(db,start,end,'retail')
   ]);
   const raw=result.results||[];
   if(raw.length>6000)return {ok:false,message:'Слишком много вариантов для полной оценки запасов.'};
@@ -208,7 +211,7 @@ export async function readStockCoverage(db:D1Database,url:URL) {
     const x=await db.prepare(stockExposureSql).bind(source,from,end).all<StockExposure>();
     return new Map((x.results||[]).length>6000?[]:(x.results||[]).map(r=>[r.variantId,r] as const));
   };
-  const exposure=reserveModel&&raw.some(r=>!blocked(r)&&r.regularRetailIssued>0&&r.physical!==null&&r.physical>0)?await readExposure(start):new Map<number,StockExposure>();
+  const exposure=reserveModel&&raw.some(r=>r.regularRetailIssued>0&&r.physical!==null&&r.physical>0)?await readExposure(start):new Map<number,StockExposure>();
   const needsLonger=reserveModel&&raw.some(r=>!blocked(r)&&r.regularRetailIssued>0&&unifiedCoverageMetrics(r,true,false,undefined,true,exposure.get(r.variantId)).forecastState==='insufficient');
   let longer=new Map<number,CoverageRaw>(),longerExposure=new Map<number,StockExposure>(),longerScope:ReturnType<typeof coverageGapScope>=coverageGapScope(null);
   if(needsLonger){
@@ -219,6 +222,7 @@ export async function readStockCoverage(db:D1Database,url:URL) {
     ]);
     if((old.results||[]).length<=6000){longer=new Map((old.results||[]).map(r=>[r.variantId,r]));longerScope=coverageGapScope(oldGaps);if(!longerScope.global)longerExposure=await readExposure(wide.start);}
   }
-  return {ok:true,source,days,start,end,reserveModel,gaps,historyIncomplete,
+  const modelDemand=buildModelDemand(demand.rows,demand.quality,raw,source);
+  return {ok:true,source,days,start,end,reserveModel,gaps,historyIncomplete,modelDemand,demandQuality:demand.quality,
     rows:raw.map(r=>unifiedCoverageMetrics(r,reserveModel,blocked(r),longer.get(r.variantId),variantCoverageIncomplete(longerScope,r.variantId),exposure.get(r.variantId),longerExposure.get(r.variantId)))};
 }

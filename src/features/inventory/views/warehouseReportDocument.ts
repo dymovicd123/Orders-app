@@ -280,7 +280,8 @@ export async function buildDemandStatisticsDocx(args:{
   for(const [name,field] of [
     ['Материалы','material'],['Длина','length'],['Пол','gender'],
   ] as const)lines.push(...ranked(name,demandRank(rows,field),all))
-  lines.push(...sectionBanner('Подробности по моделям',
+  if(args.coverage.modelDemand)lines.push(...sectionBanner('Спрос моделей','По розничным заказам всей модели за период, независимо от отправки'),table(['Модель','Заказано','В день','Свободно','Дней запаса','Сигнал / данные'],d.modelForecasts.map(m=>[m.name,stockQty(m.forecast?.ordered??null),fmt(m.forecast?.rate??null,1),stockQty(m.forecast?.free??null),fmt(m.forecast?.daysLeft??null,1),(m.forecast?.hot?'Хит заканчивается · ':'')+(m.forecast?.complete?'История заказов':'Неполные данные')]),[29,13,12,13,14,19]))
+ lines.push(...sectionBanner('Подробности по моделям',
     'Для каждой модели — исполнения и все точные варианты.'))
   const byModel=groupBy(rows,r=>r.product)
   for(const model of demandRank(rows,'product')){

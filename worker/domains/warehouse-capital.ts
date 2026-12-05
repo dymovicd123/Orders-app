@@ -1,3 +1,4 @@
+import {buildModelDemand} from '../../shared/model-stock-demand.ts'
 import {readModelTrendHistory} from './warehouse-model-trend-history.ts'
 import {capitalTurnoverRow,classifyCapitalHistory,readCapitalHistory} from './warehouse-capital-history.ts'
 // Financial snapshot of the CURRENT physical warehouse/boutique stock only.
@@ -50,7 +51,7 @@ export async function readWarehouseCapital(db:D1Database,days?:60|90):Promise<Wa
   const wholesaleAvailable=pricesAvailable&&Number((await db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('catalog_execution_prices') WHERE name='wholesale_sale_price'").first<{n:number}>())?.n)===1
   // Compare exact stock variant.category to execution price category: no guessed price.
   const sql=`SELECT
-    s.id AS stock_id,s.inventory_source,s.variant_id,s.product_id,
+    s.id AS stock_id,s.inventory_source,s.variant_id,COALESCE(v.product_id,s.product_id) AS product_id,
     s.product_name_snapshot,s.gender_snapshot,s.color_snapshot,s.size_snapshot,
     s.material_snapshot,s.length_snapshot,s.quantity,s.reserved_quantity,
     v.id AS matched_variant,v.category AS variant_category,v.gender AS variant_gender,
@@ -108,9 +109,9 @@ export async function readWarehouseCapital(db:D1Database,days?:60|90):Promise<Wa
   }
   const history=days?await readCapitalHistory(db,days,now):null
   const demand=history?await readModelTrendHistory(db,history.start,history.end,'all'):null
-  const orderedByProduct=new Map<string,number>(),orderedByName=new Map<string,number>()
-  if(demand)for(const row of demand.rows){const key=row.productKey||'name:'+row.product;orderedByProduct.set(key,(orderedByProduct.get(key)||0)+row.sold);if(!key.startsWith('product:'))orderedByName.set(row.product,(orderedByName.get(row.product)||0)+row.sold)}
-  if(demand)for(const r of rows){const key=r.productId===null?null:'product:'+r.productId;r.modelOrdered=key===null?null:(orderedByProduct.get(key)||0)+(orderedByName.get(r.product)||0)}
+  if(demand){const modelDemand=buildModelDemand(demand.rows,demand.quality,rows,'all')
+    for(const r of rows){const d=r.productId===null?undefined:modelDemand['product:'+r.productId];r.modelOrdered=d?d.ordered:null}
+  }
   if(history){
     const stockByVariant=new Map<number,{physical:number;free:number}>()
     for(const row of rows)if(row.variantId!==null){const t=stockByVariant.get(row.variantId)||{physical:0,free:0};t.physical+=row.quantity;t.free+=row.free;stockByVariant.set(row.variantId,t)}
