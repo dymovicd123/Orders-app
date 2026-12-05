@@ -66,7 +66,8 @@ SELECT COALESCE(SUM(CASE WHEN event_type IN ('completion','price_adjustment','co
  FROM workshop_settlement_events WHERE business_date BETWEEN ?1 AND ?2
 `;
 export const performanceTargetSql=String.raw`
-SELECT campaign_type AS type,SUM(budget_kzt_minor) AS kztMinor,SUM(budget_usd_minor) AS usdMinor,COUNT(budget_kzt_minor) AS days
+SELECT campaign_type AS type,SUM(budget_kzt_minor) AS kztMinor,SUM(budget_usd_minor) AS usdMinor,COUNT(budget_kzt_minor) AS days,
+ SUM(CASE WHEN COALESCE(budget_usd_minor,0)>0 AND COALESCE(budget_kzt_minor,0)=0 THEN 1 ELSE 0 END) AS usdWithoutKztDays
  FROM target_daily_metrics WHERE business_date BETWEEN ?1 AND ?2 GROUP BY campaign_type
 `;
 export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order'|'shipment'='order',includeAutomatic=false):Promise<PerformanceSnapshot|{ok:false;message:string}>{
@@ -79,7 +80,7 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
    db.prepare("SELECT COUNT(*) n,COALESCE(SUM(total_amount),0) revenue FROM retained_sales_finance_only WHERE order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3)").bind(startDate,endDate,channel).first<{n:number;revenue:number}>(),
    db.prepare(performanceDdsSql).bind(startDate,endDate).all<{category:string;article:string;amount:number}>(),
    db.prepare(performanceWorkshopSql).bind(startDate,endDate).first<{charged:number;paid:number;unpriced:number}>(),
-   db.prepare(performanceTargetSql).bind(startDate,endDate).all<{type:string;kztMinor:number|null;usdMinor:number|null;days:number}>(),
+   db.prepare(performanceTargetSql).bind(startDate,endDate).all<{type:string;kztMinor:number|null;usdMinor:number|null;days:number;usdWithoutKztDays:number}>(),
    channel==='all'?deliveryExpenseSchemaAvailable(db):Promise.resolve(false)
   ])
   const snapshot:PerformanceSnapshot={ok:true,startDate,endDate,channel,basis,...realized.summary,retainedOrders:retained?.n??0,retainedRevenue:retained?.revenue??0,expenses:{dds:(dds.results||[]).map(r=>({category:r.category||'Не указана',article:r.article||'Не указана',amount:r.amount})),workshop:workshop??{charged:0,paid:0,unpriced:0},target:target.results||[]}}
@@ -98,7 +99,7 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
   db.prepare("SELECT COUNT(*) n,COALESCE(SUM(total_amount),0) revenue FROM retained_sales_finance_only WHERE order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3)").bind(startDate,endDate,channel).first<{n:number;revenue:number}>(),
   db.prepare(performanceDdsSql).bind(startDate,endDate).all<{category:string;article:string;amount:number}>(),
   db.prepare(performanceWorkshopSql).bind(startDate,endDate).first<{charged:number;paid:number;unpriced:number}>(),
-  db.prepare(performanceTargetSql).bind(startDate,endDate).all<{type:string;kztMinor:number|null;usdMinor:number|null;days:number}>()
+  db.prepare(performanceTargetSql).bind(startDate,endDate).all<{type:string;kztMinor:number|null;usdMinor:number|null;days:number;usdWithoutKztDays:number}>()
  ])
  const lines=lineResult.results||[]
  if(lines.length>12000)return {ok:false,message:'Для полной оценки выберите более короткий период (до 12 000 позиций).'}
