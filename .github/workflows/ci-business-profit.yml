@@ -1,0 +1,28 @@
+name: Branch2 business profit acceptance
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'migrations/0151_business_profit_period_close.sql'
+      - 'shared/business-*.ts'
+      - 'worker/domains/business-*.ts'
+      - 'src/features/finance/**'
+      - 'scripts/test-business-profit-20261205.mjs'
+      - '.github/workflows/ci-business-profit.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-business-profit-20261205.mjs
+      - run: node scripts/test-business-performance-20261205.mjs
+      - run: node scripts/test-business-performance-browser-20261205.mjs
+      - run: npm run build

@@ -1,3 +1,5 @@
+import {profitFields,profitPeriodNote} from '../../../../shared/business-profit.ts'
+import type {ProfitClosing} from '../../../../shared/business-profit.ts'
 import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
 import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
@@ -521,7 +523,7 @@ export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot):Pro
  ['Не распределено',integerRu(data.unallocatedOrders),v(data.unallocatedRevenue),'—','—','—'],
  ['Архив, все статусы',integerRu(data.retainedOrders),v(data.retainedRevenue),'—','—','—'],
  ['Без себестоимости',integerRu(data.unknownQuantity),v(data.unknownRevenue),'—','—','—'],
- ...([['Опт · подтверждённая часть',data.historical],['Розница · оценка',data.estimated]] as const).map(([label,r])=>[label,integerRu(r.quantity),r.quantity?v(r.revenue):'—',r.quantity?v(r.cost):'—',r.quantity?v(r.profit):'—',p(r.margin)])],[28,12,17,17,16,10]),
+ ...([['Опт · подтверждённая часть',data.historical],...(data.retailHistorical?[['Розница · себестоимость при выдаче',data.retailHistorical] as const]:[]),['Розница · оценка',data.estimated]] as const).map(([label,r])=>[label,integerRu(r.quantity),r.quantity?v(r.revenue):'—',r.quantity?v(r.cost):'—',r.quantity?v(r.profit):'—',p(r.margin)])],[28,12,17,17,16,10]),
  heading('Прибыльность моделей'),
  table(['Модель','Канал / метод','Шт.','Продажи','Себестоимость','Прибыль / маржа'],data.models.map(r=>[r.name,performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[20,24,8,15,15,18]),
  ...sectionBanner('Расходы всей компании','Источники показываются отдельно, без автоматического суммирования.'),
@@ -530,4 +532,12 @@ export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot):Pro
  ...data.expenses.target.map(r=>paragraph('Бюджет рекламы · '+(r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type)+': '+(r.kztMinor===null?'—':v(r.kztMinor/100))+(r.usdMinor===null?'':' · '+fmt(r.usdMinor/100,2)+' USD')+'; дней с заполненным бюджетом в тенге: '+r.days+'.')),
  paragraph(performanceNote,{size:16,color:palette.muted,after:100})]
  return Packer.toBlob(document(lines,'Прибыльность и расходы'))
+}
+
+export async function buildProfitClosingDocx(args:{startDate:string;endDate:string;closing:ProfitClosing}):Promise<Blob>{
+ const {startDate,endDate,closing:c}=args,m=(n:number)=>moneyRu(n/100)
+ const lines:Line[]=[...banner('Финансы','Чистая прибыль компании','Подтверждённая версия '+c.revision,c.createdAt,[['Период',startDate+' — '+endDate],['Версия',String(c.revision)]]),
+ table(['Показатель','Сумма, ₸'],[...profitFields.map(f=>[f.name,m(c.amounts[f.key])]),['Валовая прибыль',m(c.result.gross)],['Операционная прибыль',m(c.result.operating)],['До налогов',m(c.result.beforeTax)],['Чистая прибыль',m(c.result.net)],['Рентабельность',c.result.margin===null?'—':fmt(c.result.margin,2)+'%']],[65,35]),
+ heading('Основание расчёта'),paragraph(c.note),paragraph('Администратор ID '+c.actorId+' · '+c.createdAt),paragraph(profitPeriodNote,{size:16,color:palette.muted,after:100})]
+ return Packer.toBlob(document(lines,'Чистая прибыль компании'))
 }

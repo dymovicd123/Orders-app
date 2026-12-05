@@ -27,6 +27,7 @@ import { executeAdminDeleteChainStep, readActiveAdminDeleteChain } from './domai
 import { listCityReportOrders, listFinanceReports } from './domains/finance-reports.ts'
 import { listWarehouseDemand } from './domains/warehouse-demand.ts'
 import { readSavedArrivalLabels } from './domains/inventory-arrival-label-reprint.ts'
+import {handleProfitPeriod} from './domains/business-profit.ts'
 import {readBusinessPerformance} from './domains/business-performance.ts'
 import { readWarehouseCapital } from './domains/warehouse-capital.ts'
 import { listProductKpis, removeProductKpi, saveProductKpi } from './domains/product-kpi.ts'
@@ -611,6 +612,7 @@ export default {
       }
       // Inventory valuation exposes confidential costs and margins: administrator only.
       // This endpoint never changes stock, prices, orders, or financial records.
+      if (url.pathname === '/api/reports/business-profit')return handleProfitPeriod(env.DB,request,authUser);
       if (url.pathname === '/api/reports/business-performance' && request.method === 'GET') {
         const denied=requireAdminUser(authUser,'Прибыльность доступна только администратору.');
         if(denied)return denied;

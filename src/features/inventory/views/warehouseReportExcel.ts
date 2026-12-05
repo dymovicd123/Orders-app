@@ -1,3 +1,5 @@
+import {profitFields,profitPeriodNote} from '../../../../shared/business-profit.ts'
+import type {ProfitClosing} from '../../../../shared/business-profit.ts'
 import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
 import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
@@ -587,7 +589,7 @@ export function buildBusinessPerformanceXlsx(data:PerformanceSnapshot):Uint8Arra
  [T('Не распределено'),N(data.unallocatedOrders),v(data.unallocatedRevenue),T('—'),T('—'),T('—')],
  [T('Архив без детализации, все статусы'),N(data.retainedOrders),v(data.retainedRevenue),T('—'),T('—'),T('—')],
  [T('Продажи без себестоимости'),N(data.unknownQuantity),v(data.unknownRevenue),T('—'),T('—'),T('—')],
- ...([['Опт · подтверждённая часть',data.historical],['Розница · оценка',data.estimated]] as const).map(([name,p])=>[T(name),N(p.quantity),p.quantity?v(p.revenue):T('—'),p.quantity?v(p.cost):T('—'),p.quantity?v(p.profit):T('—'),p.margin===null?T('—'):N(Math.round(p.margin*100)/100)])]
+ ...([['Опт · подтверждённая часть',data.historical],...(data.retailHistorical?[['Розница · себестоимость при выдаче',data.retailHistorical] as const]:[]),['Розница · оценка',data.estimated]] as const).map(([name,p])=>[T(name),N(p.quantity),p.quantity?v(p.revenue):T('—'),p.quantity?v(p.cost):T('—'),p.quantity?v(p.profit):T('—'),p.margin===null?T('—'):N(Math.round(p.margin*100)/100)])]
  return packageSheets([
  reportSheet('Прибыльность','АНАЛИТИКА ПРИБЫЛЬНОСТИ',sub,['Показатель','Количество','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],rows,[48,18,25,25,25,18]),
  reportSheet('Модели','ПРИБЫЛЬНОСТЬ МОДЕЛЕЙ',sub,['Модель','Канал','Метод','Количество, шт.','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],data.models.map(m=>[T(m.name),T(performanceChannelLabel(m.channel)),T(marginBasisLabel(m.basis)),N(m.quantity),v(m.revenue),v(m.cost),v(m.profit),m.margin===null?T('—'):N(Math.round(m.margin*100)/100)]),[35,18,39,19,23,24,24,17]),
@@ -596,5 +598,14 @@ export function buildBusinessPerformanceXlsx(data:PerformanceSnapshot):Uint8Arra
  [T('Цех'),T('Начислено за работу'),v(data.expenses.workshop.charged),T('—'),T('—')],[T('Цех'),T('Выплачено за вычетом отмен'),v(data.expenses.workshop.paid),T('—'),T('—')],[T('Цех'),T('Записи готовности без цены за период'),T('—'),T('—'),N(data.expenses.workshop.unpriced)],
  ...data.expenses.target.map(r=>[T('Реклама'),T(r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type),r.kztMinor===null?T('—'):N(r.kztMinor/100),r.usdMinor===null?T('—'):N(r.usdMinor/100),N(r.days)])],[22,43,23,23,19]),
  reportSheet('Методика','ОГРАНИЧЕНИЯ',sub,['Описание'],[[T(performanceNote)]],[115])
+ ])
+}
+
+export function buildProfitClosingXlsx(args:{startDate:string;endDate:string;closing:ProfitClosing}):Uint8Array{
+ const {startDate,endDate,closing:c}=args,sub=startDate+' — '+endDate+' · Версия '+c.revision,m=(n:number)=>MONEY(n/100)
+ return packageSheets([
+ reportSheet('Чистая прибыль','ПОДТВЕРЖДЁННЫЙ РАСЧЁТ ПРИБЫЛИ',sub,['Показатель','Сумма, ₸'],[...profitFields.map(f=>[T(f.name),m(c.amounts[f.key])]),[T('Валовая прибыль'),m(c.result.gross)],[T('Операционная прибыль'),m(c.result.operating)],[T('До налогов'),m(c.result.beforeTax)],[T('Чистая прибыль'),m(c.result.net)],[T('Рентабельность, %'),c.result.margin===null?T('—'):N(Math.round(c.result.margin*100)/100)]],[55,30]),
+ reportSheet('Сверка','ОСНОВАНИЕ И ОГРАНИЧЕНИЯ',sub,['Показатель','Значение'],[[T('Основание'),T(c.note)],[T('Дата подтверждения'),T(c.createdAt)],[T('Администратор, ID'),N(c.actorId)],[T('Методика'),T(profitPeriodNote)]],[40,115]),
+ reportSheet('ДДС источника','РАСХОДЫ ДДС НА МОМЕНТ СВЕРКИ',sub,['Категория','Статья','Сумма, ₸'],c.sources.dds.map(r=>[T(r.category),T(r.article),MONEY(r.amount)]),[35,40,25])
  ])
 }
