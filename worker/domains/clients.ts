@@ -46,7 +46,7 @@ export function clientStatsCte(materializeStats = false,retailOnly=false) {
         s.city,
         COALESCE(s.manager_name, '') AS manager_name
       FROM retained_order_summaries s
-      WHERE s.customer_id IS NOT NULL
+      WHERE s.customer_id IS NOT NULL${retailOnly?" AND s.sales_channel='retail'":''}
         AND NOT EXISTS (SELECT 1 FROM orders current_order WHERE current_order.id = s.original_order_id)
     ),
     stats AS${materializeStats ? ' MATERIALIZED' : ''} (
@@ -281,7 +281,7 @@ export async function listClients(db: D1Database, url: URL) {
                   COALESCE(m.color_key, '#475569') AS color_key
            FROM retained_order_summaries s
            LEFT JOIN managers m ON m.id = s.manager_id
-           WHERE s.customer_id IN (${placeholders}) AND m.id IS NOT NULL
+           WHERE s.customer_id IN (${placeholders}) AND m.id IS NOT NULL${retailOnly?" AND s.sales_channel='retail'":''}
              AND NOT EXISTS (SELECT 1 FROM orders current_order WHERE current_order.id = s.original_order_id)
          )
          SELECT DISTINCT customer_id, manager_id, manager_name, color_key
@@ -382,7 +382,7 @@ export async function getClientDetails(db: D1Database, clientId: number, url: UR
          FROM retained_order_summaries s
          LEFT JOIN managers m ON m.id = s.manager_id
          LEFT JOIN customers c ON c.id = s.customer_id
-         WHERE s.customer_id = ?
+         WHERE s.customer_id = ?${retailOnly?" AND s.sales_channel='retail'":''}
            AND NOT EXISTS (SELECT 1 FROM orders current_order WHERE current_order.id = s.original_order_id)
        )
        SELECT * FROM client_history
@@ -399,7 +399,7 @@ export async function getClientDetails(db: D1Database, clientId: number, url: UR
                 COALESCE(m.color_key, '#475569') AS color_key
          FROM retained_order_summaries s
          LEFT JOIN managers m ON m.id = s.manager_id
-         WHERE s.customer_id = ? AND m.id IS NOT NULL
+         WHERE s.customer_id = ? AND m.id IS NOT NULL${retailOnly?" AND s.sales_channel='retail'":''}
            AND NOT EXISTS (SELECT 1 FROM orders current_order WHERE current_order.id = s.original_order_id)
        )
        SELECT DISTINCT id, name, color_key FROM manager_history

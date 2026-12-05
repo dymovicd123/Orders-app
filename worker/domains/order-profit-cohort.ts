@@ -7,11 +7,12 @@ export const executionCostSql=String.raw`
 (SELECT CASE WHEN COUNT(*)=1 AND typeof(MAX(ep.cost_price))='integer' AND MAX(ep.cost_price)>=0 THEN MAX(ep.cost_price) END
  FROM catalog_stock_positions sp JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id
  JOIN catalog_products cp ON cp.id=sp.product_id
- WHERE oi.variant_id IS NULL AND oi.product_id=sp.product_id AND TRIM(COALESCE(oi.product_name_snapshot,''))=TRIM(cp.name)
+ WHERE oi.variant_id IS NULL AND oi.product_id=sp.product_id
+ AND (TRIM(COALESCE(oi.product_name_snapshot,''))=TRIM(cp.name) OR (TRIM(COALESCE(oi.material_snapshot,''))<>'' AND TRIM(TRIM(oi.product_name_snapshot),'«»')=TRIM(oi.material_snapshot)||' — '||TRIM(cp.name)))
  AND sp.material=COALESCE(NULLIF(TRIM(oi.material_snapshot),''),'СТАНДАРТ')
  AND sp.length=COALESCE(NULLIF(TRIM(oi.length_snapshot),''),'СТАНДАРТ')
- AND ep.category=CASE WHEN oi.audience_type IN ('adult','ВЗРОСЛЫЙ','Взрослый') THEN 'adult'
- WHEN oi.audience_type IN ('child','ДЕТСКИЙ','Детский') THEN 'child' END)
+ AND ep.category=CASE WHEN oi.audience_type IN ('adult','ADULT','ВЗРОСЛЫЙ','Взрослый','ВЗРОСЛАЯ') THEN 'adult'
+ WHEN oi.audience_type IN ('child','CHILD','KID','KIDS','ДЕТСКИЙ','Детский','ДЕТСКАЯ','ДЕТИ') THEN 'child' END)
 `
 export const orderProfitItemsSql=realizedItemsSql.replace(' AS catalogCost,',' AS catalogCost, '+executionCostSql+' AS executionCost,').replace('ORDER BY oi.order_id,oi.id LIMIT 12001',"AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete') ORDER BY oi.order_id,oi.id LIMIT 12001")
 export const orderProfitItemsWithSnapshotsSql=orderProfitItemsSql.replace('oi.quantity,oi.unit_price AS price,',`oi.quantity,
