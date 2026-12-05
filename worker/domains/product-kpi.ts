@@ -120,9 +120,9 @@ export async function listProductKpis(db:D1Database,monthParam:unknown,user:Auth
     const where=activeFilters.map(k=>stockColumns[k]+' = ?').join(' AND ')
     const sql=[
       'WITH returns_by_item AS (',
-      'SELECT ri.order_item_id, SUM(ri.quantity) AS returned',
-      'FROM return_items ri JOIN returns r ON r.id=ri.return_id',
-      "WHERE COALESCE(r.status,'completed')<>'cancelled'",
+      "SELECT ri.order_item_id, SUM(CASE WHEN COALESCE(ri.contract_quantity_applied,0)=1 OR EXISTS(SELECT 1 FROM return_v2_legacy_baseline_items bi WHERE bi.return_item_id=ri.id AND bi.order_item_id=ri.order_item_id AND bi.quantity=ri.quantity) THEN 0 ELSE ri.quantity END) AS returned",
+      'FROM return_items ri JOIN returns r ON r.id=ri.return_id JOIN order_items original ON original.id=ri.order_item_id',
+      "WHERE COALESCE(r.status,'completed')='completed' AND r.order_id=original.order_id AND ri.quantity>0",
       "AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')",
       'GROUP BY ri.order_item_id)',
       'SELECT o.manager_id AS manager_id, SUM(MAX(0,oi.quantity-COALESCE(ret.returned,0))) AS quantity',
@@ -130,7 +130,7 @@ export async function listProductKpis(db:D1Database,monthParam:unknown,user:Auth
       'LEFT JOIN returns_by_item ret ON ret.order_item_id=oi.id',
       // Record sales in the order's month even before shipping. Shipping later must
       // not move the same sold units between monthly KPI periods.
-      "WHERE o.order_status<>'deleted' AND o.sales_channel='retail'",
+      "WHERE o.order_status<>'deleted' AND o.order_status<>'cancelled' AND o.sales_channel='retail' AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')",
       "AND DATE(o.order_date) BETWEEN ? AND ? AND oi.product_id=? AND oi.quantity>0",
       where?'AND '+where:'',
       'GROUP BY o.manager_id',
