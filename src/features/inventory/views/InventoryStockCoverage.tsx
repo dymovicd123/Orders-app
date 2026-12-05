@@ -173,7 +173,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
       </div>
       {!data.reserveModel&&<p className="demand-notice" role="alert">Учёт резервов не подтверждён. Дни запаса не рассчитываются.</p>}
       <div className="coverage-method">
-        {hasGaps&&<span>Недостаточно истории для прогноза.</span>}
+        {hasGaps&&<span>По части вариантов история неполная.</span>}
         <details><summary>Как считается</summary><div><p>Дни запаса — свободный остаток, разделённый на средние розничные выдачи за дни наличия. Используется 30 дней, при недостатке наблюдений — до 90.</p><p>Прочерк — мало данных. 0 дней — товар закончился. По модели показан минимальный срок среди вариантов с прогнозом.</p></div></details>
       </div>
       <div className="coverage-list-head">

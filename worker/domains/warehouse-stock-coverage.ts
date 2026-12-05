@@ -79,7 +79,7 @@ WITH candidate AS (
    AND COALESCE(oi.is_workshop,0)=0 AND COALESCE(NULLIF(oi.source_type,''),'warehouse')=?1
    AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
 ), coverage AS (
- SELECT c.id,c.quantity,
+ SELECT c.id,c.variant_id,c.quantity,
    COALESCE((SELECT SUM(di.quantity-di.cancelled_quantity)
      FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
      WHERE di.order_item_id=c.id AND di.source_type=?1 AND di.variant_id IS c.variant_id
@@ -97,12 +97,36 @@ SELECT
   WHERE di.source_type=?1 AND d.dispatch_date BETWEEN ?2 AND ?3 AND d.status<>'cancelled'
     AND di.quantity>di.cancelled_quantity AND (o.sales_channel IS NULL OR o.sales_channel NOT IN ('retail','wholesale'))) AS unknownChannelDispatches,
  (SELECT COUNT(*) FROM inventory_stock WHERE inventory_source=?1 AND variant_id IS NULL
-   AND (quantity<>0 OR reserved_quantity<>0)) AS unidentifiedStock
+   AND (quantity<>0 OR reserved_quantity<>0)) AS unidentifiedStock,
+ (SELECT json_group_array(variant_id) FROM (
+   SELECT CASE WHEN v.id IS NULL THEN NULL ELSE c.variant_id END AS variant_id
+   FROM coverage c LEFT JOIN catalog_variants v ON v.id=c.variant_id
+   WHERE c.journalQty<c.quantity
+   UNION
+   SELECT CASE WHEN v.id IS NULL THEN NULL ELSE di.variant_id END AS variant_id
+   FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+   LEFT JOIN orders o ON o.id=d.order_id LEFT JOIN catalog_variants v ON v.id=di.variant_id
+   WHERE di.source_type=?1 AND d.dispatch_date BETWEEN ?2 AND ?3 AND d.status<>'cancelled'
+     AND di.quantity>di.cancelled_quantity AND (di.variant_id IS NULL OR o.sales_channel IS NULL OR o.sales_channel NOT IN ('retail','wholesale'))
+ )) AS gapVariantIds
 `;
 
-type CoverageGaps = {unjournaledLines:number;partiallyJournaledLines:number;unidentifiedDispatches:number;unknownChannelDispatches:number;unidentifiedStock:number};
+type CoverageGaps = {unjournaledLines:number;partiallyJournaledLines:number;unidentifiedDispatches:number;unknownChannelDispatches:number;unidentifiedStock:number;gapVariantIds?:string};
 export function incompleteCoverageHistory(gaps:CoverageGaps|null|undefined) {
   return !gaps || gaps.unjournaledLines>0 || gaps.partiallyJournaledLines>0 || gaps.unidentifiedDispatches>0 || gaps.unknownChannelDispatches>0;
+}
+export function coverageGapScope(gaps:CoverageGaps|null|undefined) {
+  const variantIds=new Set<number>();
+  if(!incompleteCoverageHistory(gaps))return {global:false,variantIds};
+  try {
+    const ids:unknown=JSON.parse(gaps?.gapVariantIds??'null');
+    if(!Array.isArray(ids)||!ids.length||ids.some(id=>id===null||!Number.isSafeInteger(id)||id<=0))return {global:true,variantIds};
+    for(const id of ids)variantIds.add(id);
+    return {global:false,variantIds};
+  } catch {return {global:true,variantIds};}
+}
+export function variantCoverageIncomplete(scope:ReturnType<typeof coverageGapScope>,variantId:number){
+  return scope.global||scope.variantIds.has(variantId);
 }
 type CoverageRaw = {
   variantId:number; productId:number|null; product:string; category:string|null; gender:string|null; color:string|null;
@@ -174,22 +198,24 @@ export async function readStockCoverage(db:D1Database,url:URL) {
   const raw=result.results||[];
   if(raw.length>6000)return {ok:false,message:'Слишком много вариантов для полной оценки запасов.'};
   const historyIncomplete=incompleteCoverageHistory(gaps);
+  const scope=coverageGapScope(gaps);
+  const blocked=(r:CoverageRaw)=>variantCoverageIncomplete(scope,r.variantId);
   const reserveModel=meta?.value==='active';
   const readExposure=async (from:string)=>{
     const x=await db.prepare(stockExposureSql).bind(source,from,end).all<StockExposure>();
     return new Map((x.results||[]).length>6000?[]:(x.results||[]).map(r=>[r.variantId,r] as const));
   };
-  const exposure=!historyIncomplete&&reserveModel&&raw.some(r=>r.regularRetailIssued>0&&r.physical!==null&&r.physical>0)?await readExposure(start):new Map<number,StockExposure>();
-  const needsLonger=!historyIncomplete&&reserveModel&&raw.some(r=>r.regularRetailIssued>0&&unifiedCoverageMetrics(r,true,false,undefined,true,exposure.get(r.variantId)).forecastState==='insufficient');
-  let longer=new Map<number,CoverageRaw>(),longerExposure=new Map<number,StockExposure>(),longerIncomplete=true;
+  const exposure=reserveModel&&raw.some(r=>!blocked(r)&&r.regularRetailIssued>0&&r.physical!==null&&r.physical>0)?await readExposure(start):new Map<number,StockExposure>();
+  const needsLonger=reserveModel&&raw.some(r=>!blocked(r)&&r.regularRetailIssued>0&&unifiedCoverageMetrics(r,true,false,undefined,true,exposure.get(r.variantId)).forecastState==='insufficient');
+  let longer=new Map<number,CoverageRaw>(),longerExposure=new Map<number,StockExposure>(),longerScope:ReturnType<typeof coverageGapScope>=coverageGapScope(null);
   if(needsLonger){
     const wide=coverageWindow(now,90);
     const [old,oldGaps]=await Promise.all([
       db.prepare(stockCoverageSql).bind(source,wide.start,end).all<CoverageRaw>(),
       db.prepare(stockCoverageGapsSql).bind(source,wide.start,end).first<CoverageGaps>()
     ]);
-    if((old.results||[]).length<=6000){longer=new Map((old.results||[]).map(r=>[r.variantId,r]));longerIncomplete=incompleteCoverageHistory(oldGaps);if(!longerIncomplete)longerExposure=await readExposure(wide.start);}
+    if((old.results||[]).length<=6000){longer=new Map((old.results||[]).map(r=>[r.variantId,r]));longerScope=coverageGapScope(oldGaps);if(!longerScope.global)longerExposure=await readExposure(wide.start);}
   }
   return {ok:true,source,days,start,end,reserveModel,gaps,historyIncomplete,
-    rows:raw.map(r=>unifiedCoverageMetrics(r,reserveModel,historyIncomplete,longer.get(r.variantId),longerIncomplete,exposure.get(r.variantId),longerExposure.get(r.variantId)))};
+    rows:raw.map(r=>unifiedCoverageMetrics(r,reserveModel,blocked(r),longer.get(r.variantId),variantCoverageIncomplete(longerScope,r.variantId),exposure.get(r.variantId),longerExposure.get(r.variantId)))};
 }
