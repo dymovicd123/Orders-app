@@ -122,3 +122,7 @@ assert.ok(!capJoined.includes('<t xml:space="preserve">warehouse</t>'))
 assert.ok(!capJoined.includes('<t xml:space="preserve">boutique</t>'))
 assert.ok(!capJoined.includes('<t xml:space="preserve">all</t>'))
 console.log('WAREHOUSE_REPORT_DOCX_LOCALE_PASS: native Russian Word, XLSX labels, financial coverage and separate scope')
+
+const wholesaleDoc=await buildDemandStatisticsDocx({choice:{...choice,channel:'wholesale'},demand:{...demand,channel:'wholesale'}})
+assert.ok(new TextDecoder().decode(unzipSync(new Uint8Array(await wholesaleDoc.arrayBuffer()))['word/document.xml']).includes('Опт'))
+await assert.rejects(()=>buildDemandStatisticsDocx({choice:{...choice,channel:'wholesale'},demand}),/Канал отчёта/)

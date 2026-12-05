@@ -226,12 +226,14 @@ function capitalVariantTable(rows:WarehouseCapitalRow[]):Table{
   })
   return new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:[header,...items]})
 }
+const demandChannelLabel=(channel?:string)=>channel==='retail'?'Розница':channel==='wholesale'?'Опт':'Все продажи'
 export async function buildDemandStatisticsDocx(args:{
   demand:WarehouseDemandResponse;choice:WarehouseReportChoice;generatedAt?:string
 }):Promise<Blob>{
   const {demand,choice}=args
   if(!demand.ok||demand.truncated||!Array.isArray(demand.rows))
     throw Error('Неполные данные нельзя включать в отчёт')
+  if((demand.channel||'all')!==(choice.channel||'all'))throw Error('Канал отчёта не совпадает с загруженными данными')
   const rows=demand.rows.filter(r=>(choice.source==='all'||r.source===choice.source)&&
     (choice.category==='all'||r.category===choice.category))
   const all=totalDemand(rows)
@@ -241,6 +243,7 @@ export async function buildDemandStatisticsDocx(args:{
       'Модели, цвета и размеры, которые выбирают покупатели.',when,[
         ['Период',choice.start+' — '+choice.end],
         ['Учитываем',labelScope(choice.scope)],
+        ['Канал продаж',demandChannelLabel(choice.channel)],
         ['Источник',labelSource(choice.source)],
         ['Категория',labelCategory(choice.category)],
       ]),

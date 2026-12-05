@@ -19,7 +19,7 @@ WITH returns_by_item AS (
   SELECT
     oi.id AS item_id, o.id AS order_id, o.external_id AS external_id,
     SUBSTR(o.shipping_date, 1, 10) AS shipped_at,
-    o.order_date AS ordered_at,
+    o.order_date AS ordered_at, o.sales_channel AS sales_channel,
     o.total_amount AS order_total,
     COALESCE(NULLIF(TRIM(oi.product_name_snapshot), ''), 'Без названия') AS product,
     COALESCE(NULLIF(TRIM(oi.color_snapshot), ''), 'Не указан') AS color,
@@ -49,6 +49,7 @@ WITH returns_by_item AS (
       OR (? = 'shipped' AND o.shipping_status = 'sent'
         AND SUBSTR(o.shipping_date, 1, 10) BETWEEN ? AND ?)
     )
+    AND (? = 'all' OR o.sales_channel = ?)
     AND oi.quantity > 0
     AND COALESCE(oi.stock_writeoff_status, '') NOT IN
       ('cancelled', 'replaced_edit', 'reversed_delete')
@@ -70,7 +71,7 @@ ORDER BY sold DESC, product ASC, color ASC, size ASC
 LIMIT 6001
 `;
 export const warehouseDemandOrdersSql = demandBaseSql + String.raw`
-SELECT item_id, order_id, external_id, shipped_at, ordered_at, product, color, size, material,
+SELECT item_id, order_id, external_id, shipped_at, ordered_at, sales_channel, product, color, size, material,
        length, gender, category, source, sold, returned, sold - returned AS net,
        recorded_price, price_discrepancy, order_total
 FROM sale_lines
@@ -97,7 +98,9 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     return { ok: false, message: 'Выберите период не более одного года.' };
 
   const scope = url.searchParams.get('scope') === 'shipped' ? 'shipped' : 'orders';
-  const binds: [string, string, string, string, string, string, string] = [end, scope, start, end, scope, start, end];
+  const channel = url.searchParams.get('channel') || 'all';
+  if (!['all','retail','wholesale'].includes(channel)) return {ok:false,message:'Выберите канал продаж.'};
+  const binds = [end, scope, start, end, scope, start, end, channel, channel];
 
   if (url.searchParams.get('mode') === 'orders') {
     const fields = ['product', 'color', 'size', 'material', 'length', 'gender', 'category', 'source'] as const;
@@ -110,10 +113,10 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     const result = await db.prepare(warehouseDemandOrdersSql)
       .bind(...binds, ...values, rawOffset).all<DemandRow>();
     const rows = result.results || [];
-    return { ok: true, mode: 'orders', hasMore: rows.length > 50, nextOffset: rawOffset + 50,
+    return { ok: true, mode: 'orders', channel, hasMore: rows.length > 50, nextOffset: rawOffset + 50,
       orders: rows.slice(0, 50).map(row => ({
         itemId: num(row.item_id), orderId: num(row.order_id),
-        externalId: txt(row.external_id), shippedAt: txt(row.shipped_at),
+        externalId: txt(row.external_id), salesChannel: txt(row.sales_channel), shippedAt: txt(row.shipped_at),
         orderedAt: txt(row.ordered_at),
         product: txt(row.product), color: txt(row.color), size: txt(row.size),
         material: txt(row.material), length: txt(row.length), gender: txt(row.gender),
@@ -129,8 +132,8 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     db.prepare(warehouseDemandSql).bind(...binds).all<DemandRow>(),
     db.prepare(`SELECT COUNT(*) AS all_orders,
       COALESCE(SUM(CASE WHEN shipping_status = 'sent' THEN 1 ELSE 0 END), 0) AS sent_orders
-      FROM orders WHERE order_date BETWEEN ? AND ? AND order_status <> 'deleted'`)
-      .bind(start, end).first<{ all_orders: number; sent_orders: number }>(),
+      FROM orders WHERE order_date BETWEEN ? AND ? AND order_status <> 'deleted' AND (? = 'all' OR sales_channel = ?)`)
+      .bind(start, end, channel, channel).first<{ all_orders: number; sent_orders: number }>(),
   ]);
   const raw = result.results || [];
   const truncated = raw.length > 6000;
@@ -144,7 +147,7 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     minPrice: row.min_price === null ? null : num(row.min_price),
     maxPrice: row.max_price === null ? null : num(row.max_price),
   }));
-  return { ok: true, mode: 'summary', scope, start, end, truncated, rows,
+  return { ok: true, mode: 'summary', scope, channel, start, end, truncated, rows,
     periodOrderCount: num(counters?.all_orders),
     periodShippedOrderCount: num(counters?.sent_orders),
     method: scope === 'orders' ? 'created_order_cohort_current_items' : 'shipped_order_cohort_current_items',

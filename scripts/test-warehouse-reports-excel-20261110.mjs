@@ -101,3 +101,7 @@ assert.ok(stats.includes('demand-download'),'Statistics page must display its do
 assert.ok(finance.includes('buildWarehouseCapitalXlsx('),'Capital page must own finance export')
 assert.ok(!finance.includes("fetch('/api/reports/warehouse-demand?'"),'Capital page must not duplicate demand')
 console.log('WAREHOUSE_SPECIALIZED_XLSX_PASS: full demand breakdown, exact variants, finance-only export, filters, styled sheets and safe text')
+
+const wholesaleFile=unzipSync(buildDemandStatisticsXlsx({choice:{...choice,channel:'wholesale'},demand:{...demand,channel:'wholesale'}}))
+assert.ok(Object.entries(wholesaleFile).some(([k,v])=>k.endsWith('.xml')&&new TextDecoder().decode(v).includes('Опт')))
+assert.throws(()=>buildDemandStatisticsXlsx({choice:{...choice,channel:'wholesale'},demand}),/Канал отчёта/)
