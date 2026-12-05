@@ -63,7 +63,9 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app"
-          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" | jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="17e68a41-1d58-4a36-8a63-47c3e32443c4"))] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)'
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" > /tmp/main-role-settings.json
+          jq '{success,bindings:[.result.bindings[]|select(.name=="DB" or .name=="RETURN_V2_ENABLED" or .name=="WHOLESALE_ENABLED")|{name,type,database_id,id,text:(if .name=="DB" then null else .text end)}]}' /tmp/main-role-settings.json
+          jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="17e68a41-1d58-4a36-8a63-47c3e32443c4"))] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)' /tmp/main-role-settings.json
           curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" | jq -er '.result.deployments[0].versions | if length==1 and .[0].percentage==100 then .[0].version_id else error("Unexpected production deployment") end' >/tmp/main-previous-version
           cat >/tmp/main-wholesale-schema.sql <<'SQL'
           SELECT (SELECT COUNT(*) FROM pragma_table_info('orders') WHERE name IN ('sales_channel','wholesale_created_by_user_id')) AS order_cols,
