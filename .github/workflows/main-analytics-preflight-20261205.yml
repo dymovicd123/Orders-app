@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 000c8dd2f1ea82cddffc62580eaa0425da60eaaa
+          ref: 03a02010fbbf0a70f9ab36b8dcc4b6990f9978b4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -42,11 +42,18 @@ jobs:
           }
           const info=await get('/d1/database/'+dbId)
           assert.equal(info.name,'orders_db_prod')
-          let queries=0,rowsRead=0
+          let queries=0,rowsRead=0,snapshotsExist=true
           const db={prepare(sql){
+            if(!snapshotsExist&&sql.includes('LEFT JOIN retail_dispatch_cost_snapshots s')){
+              sql=sql.replaceAll('LEFT JOIN retail_dispatch_cost_snapshots s','LEFT JOIN (SELECT NULL AS dispatch_id,NULL AS order_item_id,NULL AS order_id,NULL AS variant_id,NULL AS source_type,NULL AS quantity,NULL AS unit_price,NULL AS unit_cost,NULL AS captured_at WHERE 0) s')
+            }
             assert(/^\s*(SELECT|WITH)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read statement rejected')
             function bind(...params){async function run(){queries++;const r=await fetch(api+'/d1/database/'+dbId+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})});const j=await r.json();assert(r.ok&&j.success&&j.result[0].success,'D1 query rejected: '+JSON.stringify(j.errors));rowsRead+=j.result[0].meta?.rows_read??0;return j.result[0]}return {bind,all:run,first:async()=>((await run()).results[0]??null)}}return bind()
           }}
+          snapshotsExist=!!(await db.prepare("SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='retail_dispatch_cost_snapshots'").first())
+          console.log('SNAPSHOT_TABLE_EXISTS',snapshotsExist,'SIMULATED_EMPTY_TABLE_FOR_READONLY_PREFLIGHT',!snapshotsExist)
+          await db.prepare("SELECT di.dispatch_id,di.order_item_id,di.variant_id,di.source_type,di.quantity,di.created_at,d.order_id,o.sales_channel,o.pricing_mode,oi.unit_price,oi.line_total,oi.quantity,oi.product_id,oi.product_name_snapshot,cv.stock_position_id,cv.category,cv.is_active,p.is_active,sp.is_active,ep.cost_price FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id JOIN orders o ON o.id=d.order_id JOIN order_items oi ON oi.id=di.order_item_id LEFT JOIN catalog_variants cv ON cv.id=di.variant_id LEFT JOIN catalog_products p ON p.id=cv.product_id LEFT JOIN catalog_stock_positions sp ON sp.id=cv.stock_position_id LEFT JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id LIMIT 0").all()
+          console.log('MIGRATION_CAPTURE_SCHEMA_COLUMNS_OK')
           const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
           const counts=(a,key)=>Object.fromEntries([...new Set(a.map(key))].map(k=>[k,a.filter(x=>key(x)===k).length]))
           const close=(a,b)=>assert(Math.abs(a-b)<.011,'Arithmetic reconciliation failed')
@@ -76,7 +83,7 @@ jobs:
             assert(d.ok,d.message)
             const positive=d.rows.filter(r=>r.forecastState==='estimated')
             for(const r of positive){assert(r.forecastAvailableDays>=7&&r.forecastAvailableDays<=r.forecastDays&&r.free>0);close(r.daysLeft,r.free*r.forecastAvailableDays/r.forecastIssued)}
-            console.log('COVERAGE_AUDIT',JSON.stringify({source,variants:d.rows.length,positive:positive.length,states:counts(d.rows,r=>r.forecastState),positiveStock:d.rows.filter(r=>r.physical>0).length,regularRetailDemand:d.rows.filter(r=>r.regularRetailIssued>0).length,historyIncomplete:d.historyIncomplete,gaps:d.gaps}))
+            console.log('COVERAGE_AUDIT',JSON.stringify({source,variants:d.rows.length,positive:positive.length,states:counts(d.rows,r=>r.forecastState),positiveStock:d.rows.filter(r=>r.physical>0).length,regularRetailDemand:d.rows.filter(r=>r.regularRetailIssued>0).length,historyIncomplete:d.historyIncomplete,gaps:d.gaps,scopedVariantCount:d.gaps?.gapVariantIds?JSON.parse(d.gaps.gapVariantIds).length:null}))
           })
           const current=coverageWindow(new Date(),30),wide=coverageWindow(new Date(),60),prevEnd=new Date(Date.parse(current.start+'T00:00:00Z')-86400000).toISOString().slice(0,10)
           for(const [start,end] of [[wide.start,prevEnd],[current.start,current.end]])await check('demand '+start,async()=>{
