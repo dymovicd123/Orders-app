@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {automaticProfit,expenseGroup} from '../shared/automatic-profit.ts'
+import {automaticProfit,expenseGroup,profitDisplay} from '../shared/automatic-profit.ts'
 import {buildBusinessPerformanceXlsx} from '../src/features/inventory/views/warehouseReportExcel.ts'
 import {buildBusinessPerformanceDocx} from '../src/features/inventory/views/warehouseReportDocument.ts'
 import {unzipSync} from 'fflate'
@@ -53,4 +53,7 @@ assert(read(zip,'xl/worksheets/sheet1.xml').includes('Таргет · источ
 const word=await buildBusinessPerformanceDocx(snapshot)
 const xml=read(unzipSync(new Uint8Array(await word.arrayBuffer())),'word/document.xml')
 assert(xml.includes('Расчётная чистая прибыль')&&xml.includes('30')&&xml.includes('Статьи расходов')&&xml.includes('Таргет · источник'))
+const missing={...d,orderRevenue:110000,unknownQuantity:1,unknownRevenue:10000};missing.automaticProfit=automaticProfit(missing,e)
+assert.equal(missing.automaticProfit.net,null);assert.equal(profitDisplay(missing).value,30000);assert.equal(profitDisplay(missing).partial,true)
+assert.equal(profitDisplay({...d,automaticProfit:a}).partial,false)
 console.log('AUTOMATIC_PROFIT_RECORDED_EXPENSES_NO_DOUBLE_COUNT_AND_EXPORTS_PASS')

@@ -27,8 +27,9 @@ const check=(v,m)=>{if(!v)throw Error(m)}
 ;(async()=>{try{
 await wait(350);check(window.calls===1,'one automatic request')
 check(!document.querySelector('.business-performance-nav')&&!document.querySelector('.profit-closing-inputs'),'no nested tabs or manual form')
-check(document.querySelector('.profit-main-result').textContent.includes('Расчётная чистая прибыль'),'main profit visible')
-check(document.querySelector('.profit-main-result strong').textContent==='—','missing cost cannot become net')
+check(document.querySelector('.profit-main-result').textContent.includes('Прибыль по учтённым данным'),'partial result visible')
+check(document.querySelector('.profit-main-result strong').textContent.replace(/\\s/g,'')==='1950₸','partial calculation visible')
+check(document.querySelector('.profit-main-result').textContent.includes('Не окончательная чистая прибыль'),'missing cost cannot become net')
 check(document.querySelector('.profit-data-warning').textContent.includes('Не вся себестоимость известна'),'concise data warning')
 check(!document.querySelector('.business-performance-table'),'models moved out of finance')
 check(document.querySelector('.profit-expense-list'),'expenses visible without navigation')
