@@ -156,17 +156,17 @@ export type CapitalHistoryRaw={variantId:number;productId?:number|null;product?:
 export type CapitalHistoryQuality={unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number;unscoped?:number;affectedProductIds?:number[]}
 export const capitalHistoryScopeSql=String.raw`
 WITH unlinked AS (
- SELECT m.product_id AS product_id,m.product_name_snapshot AS snapshot
+ SELECT m.product_id AS product_id,m.product_name_snapshot AS snapshot,NULL AS material
  FROM inventory_movements m WHERE m.inventory_source IN ('warehouse','boutique') AND m.variant_id IS NULL
   AND (date(m.created_at,'+5 hours')>=?1 OR datetime(m.created_at) IS NULL)
  UNION ALL
- SELECT oi.product_id,oi.product_name_snapshot
+ SELECT oi.product_id,oi.product_name_snapshot,oi.material_snapshot
  FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
  LEFT JOIN order_items oi ON oi.id=di.order_item_id AND oi.order_id=d.order_id
  WHERE di.source_type IN ('warehouse','boutique') AND di.variant_id IS NULL AND d.dispatch_date>=?1
   AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity
  UNION ALL
- SELECT oi.product_id,oi.product_name_snapshot
+ SELECT oi.product_id,oi.product_name_snapshot,oi.material_snapshot
  FROM order_items oi JOIN orders o ON o.id=oi.order_id
  WHERE o.order_status<>'deleted' AND o.shipping_status IN ('sent','partially_sent')
   AND (SUBSTR(o.shipping_date,1,10)>=?1 OR COALESCE(o.shipping_date,'')='')
@@ -175,6 +175,8 @@ WITH unlinked AS (
   AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
 ), scoped AS (
  SELECT CASE WHEN p.id>0 AND TRIM(COALESCE(u.snapshot,''))<>'' AND TRIM(u.snapshot)=TRIM(p.name) THEN p.id
+ WHEN p.id>0 AND TRIM(COALESCE(u.material,''))<>'' AND TRIM(COALESCE(p.name,''))<>''
+ AND TRIM(TRIM(u.snapshot),'«»')=TRIM(u.material)||' — '||TRIM(p.name) THEN p.id
  WHEN u.product_id IS NULL AND TRIM(COALESCE(u.snapshot,''))<>'' THEN (SELECT CASE WHEN COUNT(*)=1 THEN MIN(cp.id) END FROM catalog_products cp WHERE TRIM(cp.name)=TRIM(u.snapshot))
  ELSE NULL END AS productId
  FROM unlinked u LEFT JOIN catalog_products p ON p.id=u.product_id

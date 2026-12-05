@@ -55,6 +55,7 @@ assert.equal(get(1,10,8).availableDays,90)
 assert.equal(get(3,2).availableDays,34)
 assert.equal(get(3,2).averageQuantity,68/90)
 assert.equal(get(4,4).averageQuantity,null)
+db.exec("ALTER TABLE order_items ADD COLUMN material_snapshot TEXT")
 db.exec("INSERT INTO inventory_movements VALUES(90,NULL,'warehouse',1,1,'arrival','arrival','unlinked','2026-11-15T10:00:00Z',11,'A')")
 const scoped=scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind))
 assert.equal(scoped.unscoped,0);assert.deepEqual(scoped.affectedProductIds,[11])
@@ -77,7 +78,7 @@ INSERT INTO inventory_movements VALUES(92,9,'warehouse',10,10,'arrival','arrival
 INSERT INTO order_dispatches VALUES(9,'2026-11-01','sent',9);
 INSERT INTO order_dispatch_items VALUES(9,9,'warehouse',10,0,9,93);
 INSERT INTO orders VALUES(9,'active','sent','2026-11-01');
-INSERT INTO order_items VALUES(9,9,9,0,'warehouse',10,'written_off',11,'A');
+INSERT INTO order_items VALUES(9,9,9,0,'warehouse',10,'written_off',11,'A',NULL);
 `)
 const turnoverHistory=db.prepare(capitalHistorySql).all({...bind,'?2':end})
 const clean=scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind))
@@ -95,3 +96,9 @@ db.exec("INSERT INTO catalog_products VALUES(33,'A')")
 const duplicate=scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind))
 assert.equal(duplicate.unscoped,1)
 console.log('CAPITAL_SCOPE_EXACT_UNIQUE_NAME_NO_AMBIGUOUS_MATCH_PASS')
+db.exec("DELETE FROM inventory_movements WHERE id=94; INSERT INTO orders VALUES(94,'active','sent','2026-11-15'); INSERT INTO order_items VALUES(94,94,NULL,0,'warehouse',1,'legacy_unknown_gender',11,'«ВЕЛЮР — A»', 'ВЕЛЮР')")
+const execution=scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind))
+assert.equal(execution.unscoped,0);assert.deepEqual(execution.affectedProductIds,[11])
+db.exec("UPDATE order_items SET material_snapshot='ШЕРСТЬ' WHERE id=94")
+assert.equal(scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind)).unscoped,1)
+console.log('CAPITAL_LEGACY_EXECUTION_NAME_IDENTITY_PASS')
