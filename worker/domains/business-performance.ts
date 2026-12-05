@@ -16,6 +16,7 @@ SELECT o.id,o.sales_channel,o.total_amount,o.pricing_mode,
  ORDER BY o.id LIMIT 3001
 `;
 export const performanceOrdersSql=selectedSql
+export const performanceOrdersByShipmentSql=selectedSql.replace('o.order_date BETWEEN','SUBSTR(o.shipping_date,1,10) BETWEEN')
 export const performanceLinesSql=String.raw`
 SELECT oi.order_id AS orderId,COALESCE(NULLIF(TRIM(oi.product_name_snapshot),''),'Без названия') AS product,
  oi.quantity,oi.line_total AS revenue,oi.unit_price AS unitPrice,
@@ -31,6 +32,22 @@ SELECT oi.order_id AS orderId,COALESCE(NULLIF(TRIM(oi.product_name_snapshot),'')
  WHERE oi.order_id IN(SELECT CAST(value AS INTEGER) FROM json_each(?1)) AND oi.quantity>0
  ORDER BY oi.order_id,oi.id LIMIT 12001
 `;
+
+export const performanceLinesWithSnapshotsSql=performanceLinesSql.replace('oi.quantity,oi.line_total AS revenue,oi.unit_price AS unitPrice,',String.raw`
+ oi.quantity,oi.line_total AS revenue,oi.unit_price AS unitPrice,
+ CASE WHEN o.sales_channel='retail' THEN (
+  SELECT SUM((di.quantity-di.cancelled_quantity)*s.unit_cost)
+  FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+  LEFT JOIN retail_dispatch_cost_snapshots s ON s.dispatch_id=di.dispatch_id AND s.order_item_id=di.order_item_id
+  WHERE di.order_item_id=oi.id AND d.order_id=o.id AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity
+  HAVING SUM(di.quantity-di.cancelled_quantity)=oi.quantity
+   AND SUM(CASE WHEN s.dispatch_id IS NULL OR s.order_id<>o.id OR s.variant_id IS NOT oi.variant_id
+    OR di.variant_id IS NOT oi.variant_id OR s.source_type<>di.source_type OR s.quantity<>di.quantity
+    OR s.unit_price IS NOT oi.unit_price OR s.unit_cost IS NULL OR typeof(s.unit_cost)<>'integer' OR s.unit_cost<0
+    THEN 1 ELSE 0 END)=0
+ ) ELSE NULL END AS snapshotCostTotal,
+`)
+
 export const performanceDdsSql=String.raw`
 SELECT CASE WHEN e.kind='expense' THEN e.category ELSE original.category END AS category,
  CASE WHEN e.kind='expense' THEN e.article ELSE original.article END AS article,
@@ -49,13 +66,14 @@ export const performanceTargetSql=String.raw`
 SELECT campaign_type AS type,SUM(budget_kzt_minor) AS kztMinor,SUM(budget_usd_minor) AS usdMinor,COUNT(budget_kzt_minor) AS days
  FROM target_daily_metrics WHERE business_date BETWEEN ?1 AND ?2 GROUP BY campaign_type
 `;
-export async function readBusinessPerformance(db:D1Database,url:URL):Promise<PerformanceSnapshot|{ok:false;message:string}>{
+export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order'|'shipment'='order'):Promise<PerformanceSnapshot|{ok:false;message:string}>{
  const {startDate,endDate}=parseReportDateRange(url),channel=readFinanceChannel(url)
  if(Date.parse(endDate)-Date.parse(startDate)>366*86400000)return {ok:false,message:'Выберите период не более года.'}
- const orders=(await db.prepare(performanceOrdersSql).bind(startDate,endDate,channel).all<PerformanceOrder>()).results||[]
+ const orders=(await db.prepare(basis==='shipment'?performanceOrdersByShipmentSql:performanceOrdersSql).bind(startDate,endDate,channel).all<PerformanceOrder>()).results||[]
  if(orders.length>3000)return {ok:false,message:'Для полной оценки выберите более короткий период (до 3000 отправленных заказов).'}
+ const captureAvailable=await db.prepare("SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='retail_dispatch_cost_snapshots'").first()
  const [lineResult,invalid,retained,dds,workshop,target]=await Promise.all([
-  db.prepare(performanceLinesSql).bind(JSON.stringify(orders.map(o=>o.id))).all<PerformanceLine>(),
+  db.prepare(captureAvailable?performanceLinesWithSnapshotsSql:performanceLinesSql).bind(JSON.stringify(orders.map(o=>o.id))).all<PerformanceLine>(),
   invalidWholesaleMarginOrders(db,orders.filter(o=>o.sales_channel==='wholesale').map(o=>o.id)),
   db.prepare("SELECT COUNT(*) n,COALESCE(SUM(total_amount),0) revenue FROM retained_sales_finance_only WHERE order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3)").bind(startDate,endDate,channel).first<{n:number;revenue:number}>(),
   db.prepare(performanceDdsSql).bind(startDate,endDate).all<{category:string;article:string;amount:number}>(),

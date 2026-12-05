@@ -587,7 +587,7 @@ export function buildBusinessPerformanceXlsx(data:PerformanceSnapshot):Uint8Arra
  [T('Не распределено'),N(data.unallocatedOrders),v(data.unallocatedRevenue),T('—'),T('—'),T('—')],
  [T('Архив без детализации, все статусы'),N(data.retainedOrders),v(data.retainedRevenue),T('—'),T('—'),T('—')],
  [T('Продажи без себестоимости'),N(data.unknownQuantity),v(data.unknownRevenue),T('—'),T('—'),T('—')],
- ...([['Опт · подтверждённая часть',data.historical],['Розница · оценка',data.estimated]] as const).map(([name,p])=>[T(name),N(p.quantity),p.quantity?v(p.revenue):T('—'),p.quantity?v(p.cost):T('—'),p.quantity?v(p.profit):T('—'),p.margin===null?T('—'):N(Math.round(p.margin*100)/100)])]
+ ...([['Опт · подтверждённая часть',data.historical],...(data.retailHistorical?[['Розница · себестоимость при выдаче',data.retailHistorical] as const]:[]),['Розница · оценка',data.estimated]] as const).map(([name,p])=>[T(name),N(p.quantity),p.quantity?v(p.revenue):T('—'),p.quantity?v(p.cost):T('—'),p.quantity?v(p.profit):T('—'),p.margin===null?T('—'):N(Math.round(p.margin*100)/100)])]
  return packageSheets([
  reportSheet('Прибыльность','АНАЛИТИКА ПРИБЫЛЬНОСТИ',sub,['Показатель','Количество','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],rows,[48,18,25,25,25,18]),
  reportSheet('Модели','ПРИБЫЛЬНОСТЬ МОДЕЛЕЙ',sub,['Модель','Канал','Метод','Количество, шт.','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],data.models.map(m=>[T(m.name),T(performanceChannelLabel(m.channel)),T(marginBasisLabel(m.basis)),N(m.quantity),v(m.revenue),v(m.cost),v(m.profit),m.margin===null?T('—'):N(Math.round(m.margin*100)/100)]),[35,18,39,19,23,24,24,17]),

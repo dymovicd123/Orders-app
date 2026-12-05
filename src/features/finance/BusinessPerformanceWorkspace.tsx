@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react'
 import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../shared/business-performance.ts'
 import type {PerformanceSnapshot,PerformanceChannel,MarginPart} from '../../../shared/business-performance.ts'
+import { ProfitClosingWorkspace } from './ProfitClosingWorkspace'
 import './business-performance.css'
 const money=(n:number|null)=>n===null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₸'
 const pct=(n:number|null)=>n===null?'—':n.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%'
@@ -34,6 +35,7 @@ export function BusinessPerformanceWorkspace({startDate,endDate,channel}:{startD
    <div className="business-performance-grid">
     <div className="business-performance-card"><span>Отправленные заказы периода</span><strong>{money(ready.orderRevenue)}</strong><small>{num(ready.orderCount)} заказов · по дате оформления</small><div><span>Без распределения по моделям</span><b>{money(ready.unallocatedRevenue)}</b></div><small>{ready.unallocatedOrders} заказов требуют проверки расчёта</small></div>
     {channel!=='retail'&&<MarginCard label="Валовая прибыль опта · подтверждённая часть" part={ready.historical}/>}
+    {channel!=='wholesale'&&ready.retailHistorical&&ready.retailHistorical.quantity>0&&<MarginCard label="Валовая прибыль розницы · себестоимость при выдаче" part={ready.retailHistorical}/>}
     {channel!=='wholesale'&&<MarginCard label="Валовая прибыль розницы · оценка" part={ready.estimated}/>}
     <div className="business-performance-card"><span>Продажи без себестоимости</span><strong>{money(ready.unknownRevenue)}</strong><small>{num(ready.unknownQuantity)} шт. с известной стоимостью продаж</small><div><span>Архив без товарной детализации (все статусы)</span><b>{money(ready.retainedRevenue)}</b></div><small>{ready.retainedOrders} заказов, отдельно от отправленных</small></div>
    </div>
@@ -48,7 +50,7 @@ export function BusinessPerformanceWorkspace({startDate,endDate,channel}:{startD
     <div className="business-performance-card"><span>Реклама · внесённый бюджет</span>{ready.expenses.target.length?ready.expenses.target.map(r=><div key={r.type}><span>{r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type} · {r.days} дн.</span><b>{r.kztMinor===null?'—':money(r.kztMinor/100)}{r.usdMinor===null?'':' · '+(r.usdMinor/100).toLocaleString('ru-RU')+' $'}</b></div>):<strong>—</strong>}<small>Не подтверждённые оплаты; валюты не складываются.</small></div>
    </div>
    <details className="business-performance-method"><summary>Статьи ДДС ({ready.expenses.dds.length})</summary>{ready.expenses.dds.map(r=><div className="business-performance-expense" key={JSON.stringify([r.category,r.article])}><span>{r.category} · {r.article}</span><b>{money(r.amount)}</b></div>)}</details>
-   <p className="business-performance-unavailable"><strong>Чистая прибыль не рассчитана.</strong> Историческая себестоимость розницы и распределение расходов требуют подтверждения. Расходы могут уже входить в себестоимость или учитываться в другом журнале.</p>
+   {channel==='all'?<ProfitClosingWorkspace startDate={startDate} endDate={endDate}/>:<p className="business-performance-unavailable">Расчёт чистой прибыли компании доступен при выборе всех продаж. Общие расходы не распределяются по каналам произвольно.</p>}
   </>}
  </>}
  </section>

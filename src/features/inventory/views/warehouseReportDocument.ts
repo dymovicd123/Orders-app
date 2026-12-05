@@ -521,7 +521,7 @@ export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot):Pro
  ['Не распределено',integerRu(data.unallocatedOrders),v(data.unallocatedRevenue),'—','—','—'],
  ['Архив, все статусы',integerRu(data.retainedOrders),v(data.retainedRevenue),'—','—','—'],
  ['Без себестоимости',integerRu(data.unknownQuantity),v(data.unknownRevenue),'—','—','—'],
- ...([['Опт · подтверждённая часть',data.historical],['Розница · оценка',data.estimated]] as const).map(([label,r])=>[label,integerRu(r.quantity),r.quantity?v(r.revenue):'—',r.quantity?v(r.cost):'—',r.quantity?v(r.profit):'—',p(r.margin)])],[28,12,17,17,16,10]),
+ ...([['Опт · подтверждённая часть',data.historical],...(data.retailHistorical?[['Розница · себестоимость при выдаче',data.retailHistorical] as const]:[]),['Розница · оценка',data.estimated]] as const).map(([label,r])=>[label,integerRu(r.quantity),r.quantity?v(r.revenue):'—',r.quantity?v(r.cost):'—',r.quantity?v(r.profit):'—',p(r.margin)])],[28,12,17,17,16,10]),
  heading('Прибыльность моделей'),
  table(['Модель','Канал / метод','Шт.','Продажи','Себестоимость','Прибыль / маржа'],data.models.map(r=>[r.name,performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[20,24,8,15,15,18]),
  ...sectionBanner('Расходы всей компании','Источники показываются отдельно, без автоматического суммирования.'),
