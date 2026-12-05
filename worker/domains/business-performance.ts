@@ -96,6 +96,6 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
 }
 
 export const automaticProfitCountsSql=String.raw`SELECT
- (SELECT COUNT(DISTINCT d.order_id) FROM order_dispatches d JOIN orders o ON o.id=d.order_id WHERE d.dispatch_date BETWEEN ?1 AND ?2 AND d.status<>'cancelled' AND o.order_status<>'deleted' AND o.shipping_status<>'sent') AS partialOrders,
+ (SELECT COUNT(DISTINCT d.order_id) FROM order_dispatches d JOIN orders o ON o.id=d.order_id WHERE d.dispatch_date BETWEEN ?1 AND ?2 AND d.status<>'cancelled' AND o.order_status<>'deleted' AND (o.shipping_status<>'sent' OR SUBSTR(COALESCE(o.shipping_date,''),1,10) NOT BETWEEN ?1 AND ?2)) AS partialOrders,
  (SELECT COUNT(*) FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.return_date BETWEEN ?1 AND ?2 AND COALESCE(r.status,'completed')<>'cancelled' AND o.order_status<>'deleted') AS returnsCount,
  (SELECT COUNT(*) FROM exchanges e JOIN orders o ON o.id=e.order_id WHERE e.exchange_date BETWEEN ?1 AND ?2 AND COALESCE(e.status,'completed')<>'cancelled' AND o.order_status<>'deleted') AS exchangeCount`
