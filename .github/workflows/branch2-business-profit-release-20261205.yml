@@ -1,0 +1,189 @@
+name: Branch2 business profit controlled release
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-business-profit-release-20261205.yml']
+permissions:
+  contents: read
+concurrency:
+  group: branch2-controlled-worker-deployment
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-business-profit-release-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c7e5198b21fda3dbeedc891b7fbe5e103b26bf1b
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Pin reviewed source and isolated test deployment
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c7e5198b21fda3dbeedc891b7fbe5e103b26bf1b"
+          git fetch --no-tags origin refs/heads/branch2
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          python3 - <<'PY'
+          import json, pathlib
+          cfg=json.loads(pathlib.Path('wrangler.jsonc').read_text())
+          assert cfg['name']=='orders-app-branch2'
+          assert cfg['main']=='worker/index.ts' and not cfg.get('env')
+          assert cfg['d1_databases']==[{'binding':'DB','database_name':'orders_db_branch2_mirror_20261027','database_id':'0904a573-21ff-44d8-93b0-c9200f771702'}]
+          assert cfg['vars']['RETURN_V2_ENABLED']=='true'
+          cfg['vars']['WHOLESALE_ENABLED']='true'
+          cfg['keep_vars']=True
+          cfg.pop('build',None)
+          pathlib.Path('.wholesale-release.jsonc').write_text(json.dumps(cfg,indent=2))
+          print('BRANCH2_EXACT_RELEASE_TARGET_PASS')
+          PY
+      - run: npm ci --no-audit --no-fund
+      - name: HTTP and browser acceptance on disposable SQLite and simulated UI
+        run: |
+          set -euo pipefail
+          node scripts/test-stock-coverage-workspace-20261205.mjs
+          node scripts/test-warehouse-stock-coverage-20261128.mjs
+          node scripts/test-stage05-warehouse-demand.mjs
+          node scripts/test-business-profit-20261205.mjs
+          node scripts/test-business-performance-20261205.mjs
+          node scripts/test-business-performance-browser-20261205.mjs
+          node scripts/test-warehouse-model-trends-20261205.mjs
+          node scripts/test-warehouse-capital-readonly-20261110.mjs
+          node scripts/test-warehouse-capital-analytics-browser-20261205.mjs
+          node scripts/test-warehouse-capital-ux-full-word-20261111.mjs
+          node scripts/test-warehouse-reports-navigation-20261111.mjs
+          node --experimental-strip-types scripts/test-warehouse-reports-excel-20261110.mjs
+          node --experimental-strip-types scripts/test-warehouse-report-documents-20261111.mjs
+          node scripts/test-warehouse-stock-coverage-ui-20261128.mjs
+          node --experimental-strip-types scripts/test-warehouse-stock-coverage-reports-20261128.mjs
+          npm run release:check
+          npm run build
+          npx --no-install wrangler deploy --config .wholesale-release.jsonc --name orders-app-branch2 --keep-vars --strict --dry-run --outdir /tmp/coverage-dryrun
+      - name: Confirm live Branch2 binding and audit production dependencies
+        run: |
+          set -euo pipefail
+          npm audit --omit=dev --audit-level=moderate
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" > /tmp/wholesale-settings.json
+          jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="0904a573-21ff-44d8-93b0-c9200f771702"))] | length==1) and ([.result.bindings[] | select(.name=="WHOLESALE_ENABLED" and .text=="true")] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)' /tmp/wholesale-settings.json
+      - name: Verify schema and deploy only Branch2 with wholesale enabled
+        run: |
+          set -euo pipefail
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --config wrangler.jsonc --remote --command "SELECT (SELECT COUNT(*) FROM pragma_table_info('orders') WHERE name IN ('sales_channel','wholesale_created_by_user_id')) AS order_cols,(SELECT COUNT(*) FROM pragma_table_info('order_items') WHERE name='wholesale_unit_cost_snapshot') AS item_cols,(SELECT COUNT(*) FROM pragma_table_info('retained_order_summaries') WHERE name='sales_channel') AS retained_cols,(SELECT COUNT(*) FROM sqlite_master WHERE name IN ('idx_orders_sales_channel_date','trg_orders_sales_channel_immutable','idx_retained_orders_channel_date','idx_critical_operations_target_status','wholesale_cost_corrections','trg_wholesale_cost_correction_apply','trg_wholesale_cost_corrections_immutable','trg_wholesale_cost_corrections_no_delete','retained_sales_finance','retained_sales_finance_only')) AS objects" --json > /tmp/wholesale-schema.json
+          jq -e '.[0].results[0] | .order_cols==2 and .item_cols==1 and .retained_cols==1 and .objects==10' /tmp/wholesale-schema.json
+          git fetch --no-tags origin refs/heads/branch2
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          DB=orders_db_branch2_mirror_20261027
+          SCHEMA="SELECT COUNT(*) AS n FROM pragma_table_info('catalog_execution_prices') WHERE name='wholesale_sale_price' AND type='INTEGER'"
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$SCHEMA" --json >/tmp/wholesale-price-schema.json
+          jq -e '.[0].results[0].n == 1' /tmp/wholesale-price-schema.json
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$SCHEMA" --json | jq -e '.[0].results[0].n == 1'
+          git fetch --no-tags origin refs/heads/branch2
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          node --experimental-strip-types --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          import {performanceOrdersSql,performanceLinesSql,performanceDdsSql,performanceWorkshopSql,performanceTargetSql} from './worker/domains/business-performance.ts'
+          import {coverageWindow} from './worker/domains/warehouse-stock-coverage.ts'
+          const {start,end}=coverageWindow(new Date(),30)
+          const bind=s=>s.replaceAll('?1',"'"+start+"'").replaceAll('?2',"'"+end+"'").replaceAll('?3',"'all'")
+          for(const [name,sql] of Object.entries({orders:performanceOrdersSql,dds:performanceDdsSql,workshop:performanceWorkshopSql,target:performanceTargetSql}))fs.writeFileSync('/tmp/performance-'+name+'.sql',bind(sql))
+          fs.writeFileSync('/tmp/performance-lines-template.sql',performanceLinesSql)
+          NODE
+          for NAME in orders dds workshop target; do
+            npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/performance-$NAME.sql)" --json >/tmp/performance-$NAME.json
+            jq -e '.[0].success' /tmp/performance-$NAME.json
+          done
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          const ids=JSON.parse(fs.readFileSync('/tmp/performance-orders.json','utf8'))[0].results.map(o=>o.id)
+          if(ids.length>3000)throw Error('Unexpected preflight volume')
+          fs.writeFileSync('/tmp/performance-lines.sql',fs.readFileSync('/tmp/performance-lines-template.sql','utf8').replaceAll('?1',"'"+JSON.stringify(ids)+"'"))
+          NODE
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/performance-lines.sql)" --json >/tmp/performance-lines.json
+          node --experimental-strip-types --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          import {summarizePerformance} from './shared/business-performance.ts'
+          const read=name=>{const x=JSON.parse(fs.readFileSync('/tmp/performance-'+name+'.json','utf8'))[0];if(!x.success)throw Error(name);return x.results}
+          const orders=read('orders'),lines=read('lines')
+          if(lines.length>12000)throw Error('Too many lines')
+          const r=summarizePerformance(orders,lines,new Set(orders.filter(o=>o.sales_channel==='wholesale').map(o=>o.id)))
+          if(r.orderRevenue!==r.historical.revenue+r.estimated.revenue+r.unknownRevenue+r.unallocatedRevenue)throw Error('Unbalanced performance')
+          console.log(JSON.stringify({orders:r.orderCount,lines:lines.length,retailEstimatedUnits:r.estimated.quantity,unallocatedOrders:r.unallocatedOrders,ddsGroups:read('dds').length,workshopRows:read('workshop').length,adChannels:read('target').length}))
+          NODE
+          rm -f /tmp/performance-*.json /tmp/performance-*.sql
+          SCHEMA="SELECT (SELECT COUNT(*) FROM pragma_table_info('order_dispatch_items') WHERE name IN ('dispatch_id','order_item_id','variant_id','source_type','quantity','cancelled_quantity','created_at')) AS dispatch_cols,(SELECT COUNT(*) FROM pragma_table_info('catalog_stock_positions') WHERE name IN ('id','product_id','is_active')) AS position_cols,(SELECT COUNT(*) FROM pragma_table_info('catalog_variants') WHERE name IN ('id','product_id','stock_position_id','category','is_active')) AS variant_cols,(SELECT COUNT(*) FROM pragma_table_info('catalog_products') WHERE name IN ('id','name','is_active')) AS product_cols,(SELECT COUNT(*) FROM pragma_table_info('order_items') WHERE name IN ('id','order_id','product_id','variant_id','quantity','unit_price','line_total','product_name_snapshot')) AS item_cols,(SELECT COUNT(*) FROM sqlite_master WHERE name IN ('retail_dispatch_cost_snapshots','idx_retail_dispatch_cost_item','trg_retail_dispatch_cost_capture','business_profit_closings','trg_business_profit_closings_immutable_update','trg_business_profit_closings_immutable_delete')) AS profit_objects"
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$SCHEMA" --json >/tmp/profit-schema.json
+          jq -e '.[0].results[0] | .dispatch_cols==7 and .position_cols==3 and .variant_cols==5 and .product_cols==3 and .item_cols==8 and (.profit_objects==0 or .profit_objects==6)' /tmp/profit-schema.json
+          node --experimental-strip-types --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          import {profitCountsSql} from './worker/domains/business-profit.ts'
+          import {coverageWindow} from './worker/domains/warehouse-stock-coverage.ts'
+          const {start,end}=coverageWindow(new Date(),30)
+          fs.writeFileSync('/tmp/profit-counts.sql',profitCountsSql.replaceAll('?1',"'"+start+"'").replaceAll('?2',"'"+end+"'"))
+          NODE
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/profit-counts.sql)" --json | jq -e '.[0].success and (.[0].results[0].returnsCount|type=="number")'
+          if jq -e '.[0].results[0].profit_objects==0' /tmp/profit-schema.json >/dev/null; then
+            curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/time_travel/bookmark" | jq -e '.success and (.result.bookmark|type=="string") and (.result.bookmark|length>=32)' >/dev/null
+            npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --file migrations/0151_business_profit_period_close.sql
+          fi
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$SCHEMA" --json | jq -e '.[0].results[0].profit_objects==6'
+          node --experimental-strip-types --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          import {performanceLinesWithSnapshotsSql} from './worker/domains/business-performance.ts'
+          fs.writeFileSync('/tmp/profit-snapshots.sql',performanceLinesWithSnapshotsSql.replaceAll('?1',"'[]'"))
+          NODE
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/profit-snapshots.sql)" --json | jq -e '.[0].success'
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "SELECT (SELECT COUNT(*) FROM retail_dispatch_cost_snapshots) AS snapshots,(SELECT COUNT(*) FROM business_profit_closings) AS closings" --json | jq -e '.[0].success'
+          git fetch --no-tags origin refs/heads/branch2
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$(git rev-parse HEAD^{tree})"
+          npx --no-install wrangler deploy --config .wholesale-release.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/wholesale-deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/wholesale-deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify live version, test D1 and enabled capability
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/wholesale-deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/wholesale-deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" > /tmp/wholesale-settings.json
+          jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="0904a573-21ff-44d8-93b0-c9200f771702"))] | length==1) and ([.result.bindings[] | select(.name=="WHOLESALE_ENABLED" and .text=="true")] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)' /tmp/wholesale-settings.json
+          HOST=https://orders-app-branch2.orders-clothes.workers.dev
+          curl -fsS --retry 3 "$HOST/api/health" | jq -e '.ok==true'
+          STATUS=$(curl -sS -o /tmp/anonymous.json -w '%{http_code}' "$HOST/api/wholesale/capabilities")
+          test "$STATUS" = "401" || test "$STATUS" = "403"
+          STATUS=$(curl -sS -o /tmp/anonymous-capital.json -w '%{http_code}' "$HOST/api/reports/warehouse-capital?days=90")
+          test "$STATUS" = "401" || test "$STATUS" = "403"
+          curl -fsS --compressed --retry 3 -H "Cache-Control: no-cache" "$HOST/?release=$EXPECTED_VERSION" -o /tmp/branch2-index.html
+          ASSET=$(grep -oE '/assets/[^"]+\.js' dist/client/index.html | head -1)
+          test -n "$ASSET" && test -f "dist/client$ASSET"
+          grep -Fq "$ASSET" /tmp/branch2-index.html
+          curl -fsS --compressed --retry 3 "$HOST$ASSET" -o /tmp/branch2-ui.js
+          cmp "dist/client$ASSET" /tmp/branch2-ui.js
+          for FILE in $(find dist/client/assets -name "InventoryDemandStatistics-*.js" -o -name "InventoryStockCoverage-*.js"); do
+            curl -fsS --compressed --retry 3 "$HOST/assets/$(basename "$FILE")" -o /tmp/branch2-ui.js
+            cmp "$FILE" /tmp/branch2-ui.js
+          done
+          STATUS=$(curl -sS -o /tmp/anonymous-performance.json -w '%{http_code}' "$HOST/api/reports/business-performance")
+          test "$STATUS" = "401" || test "$STATUS" = "403"
+          STATUS=$(curl -sS -o /tmp/anonymous-profit.json -w '%{http_code}' "$HOST/api/reports/business-profit")
+          test "$STATUS" = "401" || test "$STATUS" = "403"
+          grep -R -l --include="*.js" -E "profit-closing-inputs|capital-turnover-list" dist/client/assets >/tmp/coverage-assets.txt
+          test -s /tmp/coverage-assets.txt
+          while IFS= read -r FILE; do
+            curl -fsS --compressed --retry 3 "$HOST/assets/$(basename "$FILE")" -o /tmp/branch2-ui.js
+            cmp "$FILE" /tmp/branch2-ui.js
+          done </tmp/coverage-assets.txt
+          echo "BRANCH2_BUSINESS_PROFIT_LIVE_VERIFIED revision=c7e5198b21fda3dbeedc891b7fbe5e103b26bf1b version=$EXPECTED_VERSION"
+      - name: Remove temporary private data
+        if: always()
+        run: rm -f /tmp/branch2-wholesale-before.sql /tmp/wholesale-settings.json /tmp/wholesale-deployments.json
