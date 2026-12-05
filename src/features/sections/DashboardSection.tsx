@@ -163,15 +163,15 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
 
       <div className="summary-grid dashboard-summary-grid">
         <div className="summary-card"><span>План месяца</span><strong>{formatMoney(dashboardSummary.monthPlan || 0)}</strong></div>
-        <div className="summary-card"><span>Выполнение</span><strong>{formatPercent(dashboardSummary.monthPlanCompletion || 0)}</strong><div className="mini-progress"><i style={{ width: `${Math.min(100, Math.round((dashboardSummary.monthPlanCompletion || 0) * 100))}%` }} /></div></div>
+        <div className="summary-card"><span>Выполнение плана (розница)</span><strong>{formatPercent(dashboardSummary.monthPlanCompletion || 0)}</strong><div className="mini-progress"><i style={{ width: `${Math.min(100, Math.round((dashboardSummary.monthPlanCompletion || 0) * 100))}%` }} /></div></div>
         <div className="summary-card"><span>Кол-во продаж</span><strong>{dashboardSummary.monthOrderCount || 0}</strong></div>
         <div className="summary-card"><span>Общая сумма продаж</span><strong>{formatMoney(dashboardSummary.monthTotalSales || 0)}</strong></div>
         <div className="summary-card"><span>Поступило</span><strong>{formatMoney(dashboardSummary.monthTotalReceived || 0)}</strong></div>
-        <div className="summary-card danger-card"><span>Актуальные долги</span><strong>{formatMoney(dashboardSummary.monthCurrentDebt || 0)}</strong></div>
+        <div className="summary-card danger-card"><span>Актуальные долги (все даты)</span><strong>{formatMoney(dashboardSummary.monthCurrentDebt || 0)}</strong></div>
         <div className="summary-card danger-card"><span>Сумма возврата</span><strong>{formatMoney(dashboardSummary.monthTotalReturns || 0)}</strong></div>
         <div className="summary-card"><span>Средний чек</span><strong>{formatMoney(dashboardSummary.monthAvgCheck || 0)}</strong></div>
         <div className="summary-card"><span>Новые клиенты</span><strong>{dashboardSummary.monthNewClients || 0}</strong></div>
-        <div className="summary-card"><span>Повторные клиенты</span><strong>{dashboardSummary.monthRepeatClients || 0}</strong></div>
+        <div className="summary-card"><span>Повторные клиенты месяца</span><strong>{dashboardSummary.monthRepeatClients || 0}</strong></div>
         <div className="summary-card warning-card"><span>Цех активные</span><strong>{dashboardSummary.workshopActiveTotal ?? workshopData?.activeCount ?? summary.workshop ?? 0}</strong></div>
       </div>
 

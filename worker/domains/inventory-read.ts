@@ -713,7 +713,7 @@ export async function getDashboardInsights(db: D1Database,retailOnly=false) {
   const lowStockLimit = 5;
   const workshopAgeLimit = 7;
 
-  const [monthRow, monthClientRow, monthPlanRow, monthCashRow, retailPaceCash, previousPaceCash, currentComparableCash] = await Promise.all([
+  const [monthRow, monthClientRow, monthPlanRow, monthCashRow, retailPaceCash, previousPaceCash, currentComparableCash, currentDebtRow] = await Promise.all([
     db.prepare(
       `SELECT
          COUNT(*) AS order_count,
@@ -730,9 +730,9 @@ export async function getDashboardInsights(db: D1Database,retailOnly=false) {
     ).bind(monthStart, today).first<any>(),
     db.prepare(
       `SELECT
-         SUM(CASE WHEN first_order_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS new_clients,
+         SUM(CASE WHEN SUBSTR(first_order_at,1,10) BETWEEN ?1 AND ?2 THEN 1 ELSE 0 END) AS new_clients,
          SUM(CASE WHEN COALESCE(orders_count, 0) > 1 THEN 1 ELSE 0 END) AS repeat_clients
-       FROM customers`
+       FROM customers c WHERE EXISTS(SELECT 1 FROM orders o WHERE o.customer_id=c.id AND o.order_date BETWEEN ?1 AND ?2 AND o.order_status<>'deleted'${joinedScope})`
     ).bind(monthStart, today).first<any>(),
     db.prepare(
       `SELECT COALESCE(planned_amount, 0) AS plan_amount
@@ -762,6 +762,7 @@ export async function getDashboardInsights(db: D1Database,retailOnly=false) {
       db.prepare(dashboardPaceCashSql).bind(
         monthStart, paceDates.currentComparisonEnd, monthStart, paceDates.currentComparisonEnd
       ).first<{ net_cash: number }>(),
+    db.prepare(`SELECT COALESCE(SUM(debt_amount),0) AS total_debt FROM orders WHERE debt_amount>0 AND order_status<>'deleted'${scope}`).first<{total_debt:number}>(),
   ]);
   const monthNetCash = toInt(retailPaceCash?.net_cash, 0);
   const pace = calculateDashboardPace(
@@ -948,7 +949,7 @@ export async function getDashboardInsights(db: D1Database,retailOnly=false) {
       monthTotalSales: toInt(monthRow?.total_sales, 0),
       monthTotalReceived: toInt(monthCashRow?.total_received, 0),
       monthTotalReturns: toInt(monthCashRow?.total_returns, 0),
-      monthCurrentDebt: toInt(monthRow?.total_debt, 0),
+      monthCurrentDebt: toInt(currentDebtRow?.total_debt, 0),
       monthAvgCheck: Math.round(Number(monthRow?.avg_check || 0)),
       monthSentOrders: toInt(monthRow?.sent_orders, 0),
       monthNotSentOrders: toInt(monthRow?.not_sent_orders, 0),
