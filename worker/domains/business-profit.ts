@@ -28,7 +28,7 @@ export const profitCountsSql=String.raw`
 export async function readProfitSources(db:D1Database,start:string,end:string):Promise<ProfitSources>{
  const url=new URL('https://internal.invalid/?'+new URLSearchParams({startDate:start,endDate:end,salesChannel:'all'}))
  const [performance,delivery,counts,dds,workshop,target]=await Promise.all([
-  readBusinessPerformance(db,url,'shipment'),
+  readBusinessPerformance(db,url,'order'),
   readDeliveryExpensesForPeriod(db,start,end,'all'),
   db.prepare(profitCountsSql).bind(start,end).first<{partiallyShippedOrders:number;returnsCount:number;exchangeCount:number}>(),
   db.prepare(performanceDdsSql).bind(start,end).all<{category:string;article:string;amount:number}>(),
@@ -38,7 +38,7 @@ export async function readProfitSources(db:D1Database,start:string,end:string):P
  const p=performance.ok?performance:null
  const ads=target.results||[],knownAds=ads.filter(r=>r.kztMinor!==null)
  const hist=p?p.historical.cost+(p.retailHistorical?.cost||0):null,est=p?p.estimated.cost:null
- return {shipmentRevenue:p?.orderRevenue??null,shipmentOrders:p?.orderCount??null,historicalCost:hist,estimatedCost:est,completeCostEstimate:null,
+ return {basis:'order',shipmentRevenue:p?.orderRevenue??null,shipmentOrders:p?.orderCount??null,historicalCost:hist,estimatedCost:est,completeCostEstimate:null,
  missingRevenue:p?p.unallocatedRevenue+p.unknownRevenue:null,unallocatedOrders:p?.unallocatedOrders??null,retainedOrders:p?.retainedOrders??null,
  partiallyShippedOrders:counts?.partiallyShippedOrders||0,returnsCount:counts?.returnsCount||0,exchangeCount:counts?.exchangeCount||0,
  dds:(dds.results||[]).map(r=>({category:r.category||'Не указана',article:r.article||'Не указана',amount:r.amount})).sort((a,b)=>a.category.localeCompare(b.category,'ru')||a.article.localeCompare(b.article,'ru')),

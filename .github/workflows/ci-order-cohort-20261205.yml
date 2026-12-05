@@ -1,0 +1,28 @@
+name: Order-date analytics reconciliation
+on:
+  pull_request:
+    branches: [main, branch2]
+    paths:
+      - 'worker/domains/order-profit-cohort.ts'
+      - 'worker/domains/business-performance.ts'
+      - 'shared/business-performance.ts'
+      - 'src/features/inventory/views/stockCoverageReportData.ts'
+      - 'scripts/test-order-profit-cohort-20261205.mjs'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-order-profit-cohort-20261205.mjs
+      - run: node scripts/test-business-performance-20261205.mjs
+      - run: node scripts/test-automatic-profit-20261205.mjs
+      - run: node scripts/test-realized-profit-20261205.mjs
+      - run: npm run build

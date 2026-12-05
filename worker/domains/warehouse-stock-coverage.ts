@@ -161,7 +161,8 @@ export function coverageMetrics(row:CoverageRaw, days:number, reserveModel:boole
 function exposureForecast(row:CoverageRaw, days:30|90, reserveModel:boolean, historyIncomplete:boolean, exposure?:StockExposure){
  const base=coverageMetrics(row,days,reserveModel,historyIncomplete)
  const available=verifiedAvailableDays(row,exposure,days)
- const details={forecastDays:days,forecastAvailableDays:available,forecastIssued:row.regularRetailIssued}
+ const indicativeDays=base.free!==null&&base.free>0&&row.active&&available!==null&&available>0&&row.regularRetailIssued>0?base.free*available/row.regularRetailIssued:null
+ const details={forecastDays:days,forecastAvailableDays:available,forecastIssued:row.regularRetailIssued,indicativeDays}
  if(base.free===null||base.free<=0||!row.active)return {...base,...details,rate:null}
  if(!historyIncomplete&&row.regularRetailIssued===0)return {...base,...details,rate:null,daysLeft:null}
  if(historyIncomplete||available===null)return {...base,...details,rate:null,daysLeft:null,risk:'insufficient',forecastState:'history-gap' as const}
