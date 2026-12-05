@@ -10,8 +10,8 @@ function Metric({label,value,muted=false}:{label:string;value:string;muted?:bool
 function CoverageDays({rows}:{rows:Row[]}){
   const active=rows.filter(r=>r.active)
   const known=active.filter(r=>r.daysLeft!==null).length
-  const {coverage}=totalsFor(rows)
-  return <span className="coverage-metric coverage-days-summary" title="Минимум среди активных вариантов с известной оценкой; неизвестные не считаются нулём."><small>Дней запаса (мин.)</small><b>{coverage===null?'—':fmt(coverage,1)+' дн.'}</b><small>{known} из {active.length} с оценкой</small></span>
+  const {observedCoverage}=totalsFor(rows)
+  return <span className="coverage-metric coverage-days-summary" title="Учтённый свободный остаток / зарегистрированные обычные розничные выдачи за 30 дней. Ориентир по модели, не гарантия наличия размеров."><small>Запас по выдачам · оценка</small><b>{observedCoverage===null?'—':fmt(observedCoverage,1)+' дн.'}</b><small>{known} из {active.length} с расчётом по вариантам</small></span>
 }
 function Availability({rows}:{rows:Row[]}){
   const active=rows.filter(r=>r.active)
@@ -83,7 +83,7 @@ function CompactVariants({name,rows,matched,filtered}:{name:string;rows:Row[];ma
                 return <button key={r.variantId} type="button" className={'coverage-variant coverage-size-tile tile-'+state+(selected===r.variantId?' is-selected':'')+(dimmed?' is-dimmed':'')} aria-pressed={selected===r.variantId} aria-label={c.name+' · Размер '+sizeTitle(r)+' · '+g.title+' · '+'Свободно: '+value+' · Выдано: '+r.issued+' · Дней запаса: '+fmt(r.daysLeft,1)+' · '+variantState(r)+(duplicate?' · запись '+(i+1):'')} title={variantState(r)} onClick={()=>setSelected(selected===r.variantId?null:r.variantId)}>
                   <span className="coverage-size-title"><strong>{sizeTitle(r)}</strong><i aria-hidden="true"/></span>
                   <span className="coverage-size-main"><b>{value}<small className="coverage-size-unit"> шт.</small></b>{r.risk==='check'&&<span className="coverage-size-flag" aria-hidden="true">!</span>}</span>
-                  <small className="coverage-size-issued">Выд. {r.issued}</small><small className="coverage-size-days">{r.daysLeft===null?'— дн.':fmt(r.daysLeft,1)+' дн.'}</small>
+                  <small className="coverage-size-issued">Выд. {r.issued}</small><small className="coverage-size-days">{r.daysLeft===null?(r.indicativeDays!=null?'≈ '+fmt(r.indicativeDays,1)+' дн.':'— дн.'):fmt(r.daysLeft,1)+' дн.'}</small>
                   {duplicate&&<small className="coverage-size-duplicate">{r.active?'Актив.':'Архив'} · {i+1}</small>}
                 </button>
               })}</div>
@@ -92,7 +92,7 @@ function CompactVariants({name,rows,matched,filtered}:{name:string;rows:Row[];ma
                 <div className="coverage-size-detail-metrics"><Metric label="Остаток" value={fmt(current.physical)}/><Metric label="Резерв" value={fmt(current.reserved)}/><Metric label="Свободно" value={fmt(current.free===null?null:Math.max(0,current.free))}/><Metric label="Выдано" value={fmt(current.issued)}/><Metric label="Розница/день" value={fmt(current.rate,2)}/><Metric label="Дней запаса" value={fmt(current.daysLeft,1)}/></div>
                 {current.free!==null&&current.free<0&&<small className="coverage-signal-check">Нехватка для резерва: {-current.free} шт.</small>}
                 <div className="coverage-size-detail-metrics"><Metric label="Розница" value={fmt(current.retailIssued??null)}/><Metric label="Опт" value={fmt(current.wholesaleIssued??null)}/><Metric label="Из них замены" value={fmt(current.replacementIssued??null)}/>{!!current.unknownChannelIssued&&<Metric label="Канал неизвестен" value={fmt(current.unknownChannelIssued)}/>}<Metric label="Обычная розница" value={fmt(current.regularRetailIssued??null)}/><Metric label="Последняя выдача" value={current.lastIssueDate?.split('-').reverse().join('.')||'—'}/></div>
-                <small>{forecastHint(current)}</small>
+                <small>{forecastHint(current)}</small>{current.daysLeft===null&&current.indicativeDays!=null&&<small>Ориентир по подтверждённым движениям: {fmt(current.indicativeDays,1)} дн. (неполная история заказов или мало наблюдений)</small>}
                 {current.risk==='check'&&<small>Резерв по журналу: {current.activeReserved} шт. Требуется сверка.</small>}
                 {current.risk==='not-stocked'&&<small>На выбранной точке нет записи остатка. Это не подтверждённый ноль.</small>}
               </div>}

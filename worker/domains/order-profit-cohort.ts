@@ -4,7 +4,18 @@ import type {MarginBasis,PerformanceOrder} from '../../shared/business-performan
 import {realizedItemsSql} from './realized-profit.ts'
 export const orderProfitOrdersSql=`SELECT id,sales_channel,total_amount,pricing_mode,0 AS changed FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3) ORDER BY id LIMIT 3001`
 export const orderProfitItemsSql=realizedItemsSql.replace('ORDER BY oi.order_id,oi.id LIMIT 12001',"AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete') ORDER BY oi.order_id,oi.id LIMIT 12001")
-export type CohortItem={itemId:number;orderId:number;channel:string;productId:number|null;variantId:number|null;name:string;material:string;length:string;gender:string;category:string;color:string;size:string;quantity:number;price:number;lineTotal:number;wholesaleCost:number|null;catalogCost:number|null}
+export const orderProfitItemsWithSnapshotsSql=orderProfitItemsSql.replace('oi.quantity,oi.unit_price AS price,',`oi.quantity,
+ CASE WHEN o.sales_channel='retail' THEN (
+  SELECT SUM((di.quantity-di.cancelled_quantity)*s.unit_cost)
+  FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+  LEFT JOIN retail_dispatch_cost_snapshots s ON s.dispatch_id=di.dispatch_id AND s.order_item_id=di.order_item_id
+  WHERE di.order_item_id=oi.id AND d.order_id=o.id AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity
+  HAVING SUM(di.quantity-di.cancelled_quantity)=oi.quantity
+   AND SUM(CASE WHEN s.dispatch_id IS NULL OR s.order_id<>o.id OR s.variant_id IS NOT oi.variant_id
+    OR di.variant_id IS NOT oi.variant_id OR s.source_type<>di.source_type OR s.quantity<>di.quantity
+    OR s.unit_price IS NOT oi.unit_price OR s.unit_cost IS NULL OR typeof(s.unit_cost)<>'integer' OR s.unit_cost<0 THEN 1 ELSE 0 END)=0
+ ) ELSE NULL END AS snapshotCostTotal,oi.unit_price AS price,`)
+export type CohortItem={itemId:number;orderId:number;channel:string;productId:number|null;variantId:number|null;name:string;material:string;length:string;gender:string;category:string;color:string;size:string;quantity:number;price:number;lineTotal:number;wholesaleCost:number|null;catalogCost:number|null;snapshotCostTotal?:number|null}
 export type ArchivedSales={channel:string;n:number;revenue:number}
 export function summarizeOrderProfit(orders:PerformanceOrder[],items:CohortItem[],archives:ArchivedSales[],invalid:ReadonlySet<number>,start:string,end:string){
  const entries:RealizedEntry[]=[], byOrder=new Map<number,CohortItem[]>(),channels=new Map<string,{channel:string;orders:number;revenue:number;unallocatedRevenue:number}>()
@@ -19,8 +30,9 @@ export function summarizeOrderProfit(orders:PerformanceOrder[],items:CohortItem[
   if(!reconciled){unallocatedOrders++;unallocatedRevenue+=o.total_amount;c.unallocatedRevenue+=o.total_amount;continue}
   for(const i of rows){
    const wholesale=o.sales_channel==='wholesale',raw=wholesale?i.wholesaleCost:i.catalogCost
-   const cost=moneyValid(raw)&&!invalid.has(o.id)&&Number.isSafeInteger(raw*i.quantity)?raw*i.quantity:null
-   const basis:MarginBasis=cost!==null?(wholesale?'snapshot':'estimate'):'unknown'
+   const captured=!wholesale&&moneyValid(i.snapshotCostTotal)
+   const cost=invalid.has(o.id)?null:captured?i.snapshotCostTotal!:moneyValid(raw)&&Number.isSafeInteger(raw*i.quantity)?raw*i.quantity:null
+   const basis:MarginBasis=cost!==null?(wholesale||captured?'snapshot':'estimate'):'unknown'
    const identity:ProfitIdentity={...i,modelKey:i.productId?'id:'+i.productId:'name:'+i.name,variantKey:JSON.stringify([i.variantId,i.material,i.length,i.gender,i.category,i.color,i.size])}
    entries.push({identity,date:start,quantity:i.quantity,revenue:i.lineTotal,cost,basis,kind:'sale'})
   }

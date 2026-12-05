@@ -1,4 +1,4 @@
-import {orderProfitOrdersSql,orderProfitItemsSql,summarizeOrderProfit,type CohortItem,type ArchivedSales} from './order-profit-cohort.ts'
+import {orderProfitOrdersSql,orderProfitItemsSql,orderProfitItemsWithSnapshotsSql,summarizeOrderProfit,type CohortItem,type ArchivedSales} from './order-profit-cohort.ts'
 import {readRealizedPerformance} from './realized-profit.ts'
 import {automaticProfit} from '../../shared/automatic-profit.ts'
 import {readDeliveryExpensesForPeriod,deliveryExpenseSchemaAvailable} from './delivery-expenses.ts'
@@ -77,8 +77,9 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
  if(basis==='order'){
   const orders=(await db.prepare(orderProfitOrdersSql).bind(startDate,endDate,channel).all<PerformanceOrder>()).results||[]
   if(orders.length>3000)return {ok:false,message:'Выберите период до 3000 заказов.'}
+  const captureAvailable=await db.prepare("SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='retail_dispatch_cost_snapshots'").first()
   const [items,invalid,archives,dds,workshop,target,operations,deliveryReady]=await Promise.all([
-   db.prepare(orderProfitItemsSql).bind(JSON.stringify(orders.map(o=>o.id))).all<CohortItem>(),
+   db.prepare(captureAvailable?orderProfitItemsWithSnapshotsSql:orderProfitItemsSql).bind(JSON.stringify(orders.map(o=>o.id))).all<CohortItem>(),
    invalidWholesaleMarginOrders(db,orders.filter(o=>o.sales_channel==='wholesale').map(o=>o.id)),
    db.prepare("SELECT sales_channel AS channel,COUNT(*) n,COALESCE(SUM(total_amount),0) revenue FROM retained_sales_finance_only WHERE order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3) GROUP BY sales_channel").bind(startDate,endDate,channel).all<ArchivedSales>(),
    db.prepare(performanceDdsSql).bind(startDate,endDate).all<{category:string;article:string;amount:number}>(),
