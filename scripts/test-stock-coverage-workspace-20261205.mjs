@@ -6,7 +6,7 @@ import {spawn,spawnSync} from 'node:child_process'
 import {build} from 'esbuild'
 import {totalsFor,coverageReportData} from '../src/features/inventory/views/stockCoverageReportData.ts'
 const row=(id,material,color,size,free,issued,risk)=>({variantId:id,productId:1,product:'БАЯН СҰЛУ ШАПАН',category:'adult',gender:'ЖЕН',color,material,length:'СТАНДАРТ',size:String(size),active:1,stockRows:free===null?0:1,physical:free===null?null:Math.max(0,free),reserved:free===null?null:Math.max(0,-free),activeReserved:Math.max(0,-(free??0)),issued,issueDays:issued?1:0,forecastState:issued&&free===0?'empty':'insufficient',free,rate:issued?issued/30:null,daysLeft:issued&&free===0?0:null,risk})
-const rows=[row(1,'Замша','Красный',44,0,4,'empty'),row(2,'Замша','Красный',46,5,0,'no-evidence'),row(3,'Замша','Красный',48,-2,0,'check'),row(4,'Замша','Синий',44,null,0,'not-stocked'),row(5,'Шерсть','Синий',46,1,1,'low')]
+const rows=[row(1,'Замша','Красный',44,0,4,'empty'),row(2,'Замша','Красный',46,5,0,'no-evidence'),row(3,'Замша','Красный',48,-2,0,'check'),row(4,'Замша','Синий',44,null,0,'not-stocked'),{...row(5,'Шерсть','Синий',46,1,1,'low'),daysLeft:6.5,forecastState:'estimated'}]
 const coverage={ok:true,source:'warehouse',days:30,start:'2026-11-05',end:'2026-12-04',reserveModel:true,gaps:{unjournaledLines:0,unidentifiedDispatches:0,unidentifiedStock:0},rows}
 assert.equal(totalsFor(rows).free,6)
 assert.equal(totalsFor(rows).shortage,2)
@@ -31,7 +31,12 @@ const click=async(el)=>{check(el,'missing control');el.click();await wait(80)}
 const button=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t)
 ;(async()=>{try{
  await wait(350)
+ check(document.querySelector('.coverage-model-head .coverage-days-summary b').textContent==='0 дн.','collapsed model shows minimum days')
+ check(document.querySelector('.coverage-model-head .coverage-days-summary').textContent.includes('2 из 5'),'known forecast count')
  await click(document.querySelector('.coverage-model-head'))
+ check(document.querySelector('.tile-empty .coverage-size-days').textContent==='0 дн.','zero days visible without opening')
+ check(document.querySelector('.tile-not-stocked .coverage-size-days').textContent==='— дн.','unknown remains unknown')
+ check(!document.querySelector('.coverage-size-detail'),'no need to open details')
  check(document.querySelectorAll('.coverage-execution-tab').length===2,'execution tabs')
  check(count()===4,'only one execution')
  const size=document.querySelector('.tile-check')
@@ -42,6 +47,10 @@ const button=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.t
  check(document.querySelector('.tile-empty .coverage-size-main').textContent==='4','metric switch')
  await click(document.querySelectorAll('.coverage-execution-tab')[1])
  check(count()===1,'other execution')
+ check(document.querySelector('.coverage-size-days').textContent==='6,5 дн.','positive forecast visible without opening')
+ await click(button('Дни запаса'))
+ check(document.querySelector('.coverage-size-main').textContent==='6,5 дн.','days focus preserves forecast')
+ check(document.querySelector('.coverage-size-days').textContent==='Св. 1 шт.','free shown in days focus')
  await click(button('Все исполнения'))
  check(count()===5,'all executions')
  await click(document.querySelector('.coverage-overview-risk'))
