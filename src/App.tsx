@@ -1,3 +1,4 @@
+import {canAccessWholesale} from '../shared/wholesaleAccess'
 import { retailOnlyReport, type SalesChannel } from './features/finance/SalesChannelSelector'
 import {TargetSection} from './features/sections/TargetSection'
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from 'react'
@@ -237,7 +238,7 @@ function App() {
 
   const accessRole: AccessRole = authUser?.role || 'manager'
   const isAdmin = authUser?.role === 'admin'
-  const wholesaleAuthorized = isAdmin || (authUser?.role === 'manager' && authUser?.employeeRole === 'Менеджер')
+  const wholesaleAuthorized = canAccessWholesale(authUser)
   const [wholesaleCapability,setWholesaleCapability] = useState<{userId:number;enabled:boolean}|null>(null)
   const wholesaleCreateEnabled = Boolean(wholesaleAuthorized && authUser && !authUser.mustChangePassword && wholesaleCapability?.userId===authUser.id && wholesaleCapability.enabled)
   const wholesalePreview = wholesaleAuthorized && (wholesaleCreateEnabled || import.meta.env.DEV || import.meta.env.VITE_WHOLESALE_PREVIEW === 'true')

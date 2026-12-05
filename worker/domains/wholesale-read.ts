@@ -1,3 +1,4 @@
+import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
 import type {AuthUser} from '../core/types.ts'
 import {json} from '../core/http.ts'
 import {listOrders} from './orders-read.ts'
@@ -5,7 +6,7 @@ import {correctWholesaleCost,readWholesaleCostHistory} from './wholesale-cost-co
 import {readWholesaleReportExtras} from './wholesale-finance-report.ts'
 import {readWholesaleOrderMargin} from './wholesale-margin.ts'
 import {invalidWholesaleMarginOrders,wholesaleHistorySql} from './wholesale-lifecycle-margin.ts'
-const allowed=(user:AuthUser|null)=>user?.role==='admin'||(user?.role==='manager'&&user.employeeRole==='Менеджер')
+const allowed=canAccessWholesale
 function dateValue(value:string){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('Некорректная дата.')
  const day=new Date(value+'T00:00:00Z')

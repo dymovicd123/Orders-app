@@ -488,6 +488,8 @@ try{
  assert.equal((await enabledCall(98992,'GET','/api/wholesale/capabilities',null,false)).body.createEnabled,false)
  assert.equal((await enabledCall(98992,'GET','/api/wholesale/capabilities')).body.createEnabled,true)
  assert.equal((await enabledCall(98993,'GET','/api/wholesale/capabilities')).status,403)
+ for(const id of [98501,98991,98992])assert.equal((await enabledCall(id,'GET','/api/wholesale/capabilities')).body.createEnabled,true)
+ assert.equal((await enabledCall(98991,'GET','/api/wholesale/report')).status,403)
  assert.equal((await enabledCall(0,'POST','/api/orders',payload)).status,401)
  assert.equal((await enabledCall(98993,'POST','/api/orders',payload)).status,400)
  assert.equal((await enabledCall(98992,'POST','/api/orders',payload,false)).status,400)
@@ -528,6 +530,12 @@ try{
  assert.equal(displayed.wholesaleMargin.cost,30000)
  assert.equal(displayed.wholesaleMargin.grossProfit,16000)
  assert.equal((await enabledCall(98993,'GET',operationalPath)).status,403)
+ for(const id of [98501,98991]) {
+  const response=await enabledCall(id,'GET',operationalPath)
+  assert.equal(response.status,200,JSON.stringify(response.body))
+  assert(response.body.orders.some(o=>o.id===made.orderId))
+  assert.equal((await enabledCall(id,'GET','/api/wholesale/orders/'+made.orderId)).status,200)
+ }
  console.log('WHOLESALE_OPERATIONAL_LIST_HTTP_PASS')
  const channelPeriod='startDate=2026-11-07&endDate=2026-11-07'
  const scopedReports={}
@@ -601,6 +609,7 @@ try{
  const correction={requestId:'qa-wholesale-cost-correction-0001',expectedCost:null,expectedQuantity:missingItem.quantity,expectedLineTotal:missingItem.line_total,unitCost:14000,reason:'QA missing historical cost'}
  const frozenBefore=sql.prepare('SELECT * FROM orders WHERE id=?').get(missing.orderId)
  assert.equal((await enabledCall(98992,'PUT',costPath,correction)).status,403)
+ assert.equal((await enabledCall(98991,'PUT',costPath,correction)).status,403)
  assert.equal((await enabledCall(98501,'PUT',costPath,correction,false)).status,409)
  const corrected=await enabledCall(98501,'PUT',costPath,correction)
  assert.equal(corrected.status,200,JSON.stringify(corrected.body))
@@ -624,6 +633,13 @@ try{
  const beforeArchiveReport=await enabledCall(98501,'GET','/api/wholesale/report?from=2026-11-07&to=2026-11-07')
  assert.equal(beforeArchiveReport.body.margin.cost,43000)
  assert.equal(beforeArchiveReport.body.margin.verifiedCount,2)
+ const supervisorCreated=await enabledCall(98991,'POST','/api/orders',{...payload,requestId:'qa-wholesale-supervisor-create-20261205',payments:[],deliveryExpenses:[]})
+ assert.equal(supervisorCreated.status,201,JSON.stringify(supervisorCreated.body))
+ const supervisorOrder=sql.prepare('SELECT sales_channel,manager_id,wholesale_created_by_user_id FROM orders WHERE id=?').get(supervisorCreated.body.orderId)
+ assert.equal(supervisorOrder.sales_channel,'wholesale')
+ assert.equal(supervisorOrder.manager_id,null)
+ assert.equal(supervisorOrder.wholesale_created_by_user_id,98991)
+ console.log('WHOLESALE_SUPERVISOR_ROLE_HTTP_PASS')
  console.log('WHOLESALE_ARCHIVE_SNAPSHOT_PASS')
  console.log('WHOLESALE_COST_CORRECTION_PASS')
  console.log('WHOLESALE_FINANCE_REPORT_PASS')
