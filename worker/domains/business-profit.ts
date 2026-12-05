@@ -37,7 +37,7 @@ export async function readProfitSources(db:D1Database,start:string,end:string):P
  ])
  const p=performance.ok?performance:null
  const ads=target.results||[],knownAds=ads.filter(r=>r.kztMinor!==null)
- const full=p&&p.unallocatedOrders===0&&p.unknownQuantity===0&&p.retainedOrders===0&&counts?.partiallyShippedOrders===0&&counts.returnsCount===0&&counts.exchangeCount===0
+ const full=false
  const hist=p?p.historical.cost+(p.retailHistorical?.cost||0):null,est=p?p.estimated.cost:null
  return {shipmentRevenue:p?.orderRevenue??null,shipmentOrders:p?.orderCount??null,historicalCost:hist,estimatedCost:est,completeCostEstimate:full&&hist!==null&&est!==null?hist+est:null,
  missingRevenue:p?p.unallocatedRevenue+p.unknownRevenue:null,unallocatedOrders:p?.unallocatedOrders??null,retainedOrders:p?.retainedOrders??null,
@@ -60,6 +60,7 @@ export async function handleProfitPeriod(db:D1Database,request:Request,actor:Aut
  if(request.method!=='POST')return json({ok:false,message:'Операция недоступна.'},{status:405})
  if(!completedProfitPeriod(end))return json({ok:false,message:'Подтверждать можно только завершённый период.'},{status:409})
  const body=await request.json() as {amounts?:unknown;requestId?:unknown;expectedRevision?:unknown;note?:unknown;confirmed?:unknown;sources?:unknown}
+ if(!body||typeof body!=='object'||Array.isArray(body))return json({ok:false,message:'Некорректный запрос.'},{status:400})
  const amounts=body.amounts,requestId=typeof body.requestId==='string'?body.requestId:'',note=typeof body.note==='string'?body.note.trim():'',revision=body.expectedRevision
  if(!validProfitAmounts(amounts)||!/^[-a-zA-Z0-9_]{16,100}$/.test(requestId)||typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<0||revision>100000||!note||note.length>500||body.confirmed!==true)
   return json({ok:false,message:'Заполните все суммы, укажите основание и подтвердите сверку.'},{status:400})
