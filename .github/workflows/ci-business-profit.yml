@@ -5,6 +5,8 @@ on:
     paths:
       - 'migrations/0151_business_profit_period_close.sql'
       - 'shared/business-*.ts'
+      - 'shared/automatic-profit.ts'
+      - 'scripts/test-automatic-profit-20261205.mjs'
       - 'worker/domains/business-*.ts'
       - 'src/features/finance/**'
       - 'scripts/test-business-profit-20261205.mjs'
@@ -23,6 +25,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: node scripts/test-business-profit-20261205.mjs
+      - run: node scripts/test-automatic-profit-20261205.mjs
       - run: node scripts/test-business-performance-20261205.mjs
       - run: node scripts/test-business-performance-browser-20261205.mjs
       - run: npm run build

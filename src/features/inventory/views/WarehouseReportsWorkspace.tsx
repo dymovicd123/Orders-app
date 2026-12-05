@@ -309,7 +309,7 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
           <div><span>Распроданные варианты</span><strong>{turnover.depleted}</strong><small>С подтверждёнными выдачами и нулём сейчас</small></div>
           <div><span>Не удалось оценить</span><strong>{turnover.unknown}</strong><small>вариантов</small></div>
         </div>
-        {turnover.unknown>0&&<p className="warehouse-report-info">Есть непроверенные варианты. Показатели относятся только к подтверждённой части, не ко всему ассортименту.</p>}
+        {turnover.unknown>0&&<p className="warehouse-report-info">Оборачиваемость рассчитана по товарам с подтверждённой историей.</p>}
         <label>Найти модель <input type="search" value={query} onChange={e=>{setQuery(e.target.value);setVisible(30)}} placeholder="Название товара"/></label>
         <div className="capital-turnover-list">{turnoverModels.slice(0,visible).map(r=><div key={r.key} className="capital-turnover-row"><div><strong>{r.name}</strong><small>{r.verified} из {r.variants} подтверждено{r.depleted?' · '+r.depleted+' распродано':''}</small></div><div><span>Средний остаток</span><b>{r.verified?decimal(r.average):'—'}</b></div><div><span>Выдано</span><b>{r.verified?num(r.issued):'—'}</b></div><div><span>{r.unknown?'Подтверждённая часть':'Оборотов'}</span><b>{r.ratio===null?'—':decimal(r.ratio)}</b></div></div>)}</div>
         {turnoverModels.length>visible&&<button type="button" className="secondary" onClick={()=>setVisible(n=>n+30)}>Показать ещё модели ({turnoverModels.length-visible})</button>}

@@ -619,7 +619,7 @@ export default {
       if (url.pathname === '/api/reports/business-performance' && request.method === 'GET') {
         const denied=requireAdminUser(authUser,'Прибыльность доступна только администратору.');
         if(denied)return denied;
-        const result=await readBusinessPerformance(env.DB,url);
+        const result=await readBusinessPerformance(env.DB,url,'shipment',true);
         return json(result,result.ok?undefined:{status:400});
       }
       if (url.pathname === '/api/reports/warehouse-capital' && request.method === 'GET') {
