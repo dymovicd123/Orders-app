@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import './inventory-stock-coverage.css'
 
-import { groupModels, totalsFor, fmt, isRisk, isZero, variantGroups, groupColors, sizeTitle, variantState, tone, coverageFilters, selectCoverageRows, forecastHint } from './stockCoverageReportData'
+import { groupModels, totalsFor, fmt, isRisk, isZero, variantGroups, groupColors, sizeTitle, variantState, tone, coverageFilters, selectCoverageRows, forecastHint, demandForModel } from './stockCoverageReportData'
 import type { Row, Coverage, Filter } from './stockCoverageReportData'
 
 function Metric({label,value,muted=false}:{label:string;value:string;muted?:boolean}){
   return <span className={'coverage-metric'+(muted?' is-muted':'')}><small>{label}</small><b>{value}</b></span>
 }
-function CoverageDays({rows}:{rows:Row[]}){
+function CoverageDays({rows,coverage}:{rows:Row[];coverage?:Coverage|null}){
   const active=rows.filter(r=>r.active)
   const known=active.filter(r=>r.daysLeft!==null).length
   const {observedCoverage}=totalsFor(rows)
+  const demand=demandForModel(rows,coverage)
+  if(demand)return <span className="coverage-metric coverage-days-summary" title="Свободный остаток модели / среднее количество розничных заказанных единиц в день"><small>Запас по спросу · оценка</small><b>{demand.daysLeft===null?'—':fmt(demand.daysLeft,1)+' дн.'}</b><small>{demand.complete?'По истории заказов':'Неполные данные'}</small></span>
   return <span className="coverage-metric coverage-days-summary" title="Учтённый свободный остаток / зарегистрированные обычные розничные выдачи за 30 дней. Ориентир по модели, не гарантия наличия размеров."><small>Запас по выдачам · оценка</small><b>{observedCoverage===null?'—':fmt(observedCoverage,1)+' дн.'}</b><small>{known} из {active.length} с расчётом по вариантам</small></span>
 }
 function Availability({rows}:{rows:Row[]}){
@@ -125,7 +127,8 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
   const allModels=useMemo(()=>groupModels(rows),[rows])
   const modelsByKey=useMemo(()=>new Map(allModels.map(g=>[g.key,g])),[allModels])
   const totals=useMemo(()=>({attention:rows.filter(isRisk).length,zero:rows.filter(isZero).length,check:rows.filter(r=>r.risk==='check').length}),[rows])
-  const shown=useMemo(()=>groupModels(selectCoverageRows(rows,filter,query)),[rows,query,filter])
+  const shown=useMemo(()=>groupModels(selectCoverageRows(rows,filter,query,data)),[rows,query,filter,data])
+  const hotModels=allModels.filter(g=>demandForModel(g.rows,data)?.hot).length
   const gaps=data?.gaps
   const hasGaps=data?.historyIncomplete??(!!gaps&&(gaps.unjournaledLines>0||gaps.unidentifiedDispatches>0||!!gaps.partiallyJournaledLines||!!gaps.unknownChannelDispatches))
   const filters=coverageFilters
@@ -159,7 +162,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
     </div></header>
     <div className="coverage-toolbar">
       <div className="coverage-switch" aria-label="Точка">{[['warehouse','Склад'],['boutique','Бутик']].map(([key,label])=><button type="button" key={key} aria-pressed={source===key} className={source===key?'is-active':''} onClick={()=>setSource(key)}>{label}</button>)}</div>
-      <span className="coverage-date">Выдачи за последние {days} дней{data?' · '+data.start.split('-').reverse().join('.')+' — '+data.end.split('-').reverse().join('.'):''}</span>
+      <span className="coverage-date">Заказы и выдачи за последние {days} дней{data?' · '+data.start.split('-').reverse().join('.')+' — '+data.end.split('-').reverse().join('.'):''}</span>
     </div>
     {loading&&<p className="demand-notice" role="status">Загрузка запасов…</p>}
     {error&&<p className="demand-notice" role="alert">{error}</p>}
@@ -169,12 +172,13 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
         <button type="button" className="coverage-overview-total" onClick={()=>chooseFilter('all')}><strong>{allModels.length}</strong><span>моделей · {rows.length} вариантов</span></button>
         <button type="button" className="coverage-overview-risk" onClick={()=>chooseFilter('attention')}><strong>{totals.attention}</strong><span>вариантов с сигналом риска</span></button>
         <button type="button" onClick={()=>chooseFilter('zero')}><strong>{totals.zero}</strong><span>без свободного остатка</span></button>
+        {hotModels>0&&<button type="button" onClick={()=>chooseFilter('attention')}><strong>{hotModels}</strong><span>ходовых моделей заканчиваются</span></button>}
         {totals.check>0&&<button type="button" onClick={()=>chooseFilter('check')}><strong>{totals.check}</strong><span>нужно сверить</span></button>}
       </div>
       {!data.reserveModel&&<p className="demand-notice" role="alert">Учёт резервов не подтверждён. Дни запаса не рассчитываются.</p>}
       <div className="coverage-method">
         {hasGaps&&<span>По части вариантов история неполная.</span>}
-        <details><summary>Как считается</summary><div><p>Дни запаса — свободный остаток, разделённый на средние розничные выдачи за дни наличия. Используется 30 дней, при недостатке наблюдений — до 90.</p><p>Прочерк — мало данных. 0 дней — товар закончился. По модели показан суммарный ориентир. Ходовые варианты с 3 и более выдачами за 30 дней предупреждают при остатке меньше 3 штук или запасе не более 7 дней.</p></div></details>
+        <details><summary>Как считается</summary><div><p>По модели дни запаса — свободный остаток, разделённый на среднее число заказанных розничных единиц за 30 дней. По размеру — средние розничные выдачи за дни наличия. Используется 30 дней, при недостатке наблюдений — до 90.</p><p>Прочерк — мало данных. 0 дней — товар закончился. По модели показан суммарный ориентир. Ходовые варианты с 3 и более выдачами за 30 дней предупреждают при остатке меньше 3 штук или запасе не более 7 дней.</p></div></details>
       </div>
       <div className="coverage-list-head">
         <label className="coverage-search"><span>Поиск товара</span><input value={query} onChange={e=>{setQuery(e.target.value);setLimit(20);setExpanded(null)}} placeholder="Название, цвет или размер"/></label>
@@ -187,13 +191,13 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
           const open=expanded===g.key
           const full=modelsByKey.get(g.key)||g
           const matched=new Set(g.rows.map(r=>r.variantId))
-          const m=totalsFor(full.rows)
+          const m=totalsFor(full.rows),demand=demandForModel(full.rows,data)
           return <article className={'coverage-model'+(open?' is-open':'')} key={g.key}>
             <button type="button" className="coverage-model-head" aria-expanded={open} onClick={()=>setExpanded(open?null:g.key)}>
-              <span className="coverage-model-name"><strong>{g.name}</strong><small>{g.rows.length===full.rows.length?full.rows.length+' вариантов':g.rows.length+' из '+full.rows.length+' найдено'}{m.risk?' · '+m.risk+' с риском':''}{m.checks?' · '+m.checks+' на сверку':''}</small>{m.risk>0&&<span className="coverage-model-alert">{m.hitWarnings>0?'Хит заканчивается · '+m.hitWarnings:full.rows.filter(r=>r.risk==='empty').length>0?'Есть закончившиеся варианты':'Риск дефицита'}</span>}</span>
+              <span className="coverage-model-name"><strong>{g.name}</strong><small>{g.rows.length===full.rows.length?full.rows.length+' вариантов':g.rows.length+' из '+full.rows.length+' найдено'}{m.risk?' · '+m.risk+' с риском':''}{m.checks?' · '+m.checks+' на сверку':''}</small>{(m.risk>0||demand?.hot)&&<span className="coverage-model-alert">{demand?.hot?'Хит заканчивается':m.hitWarnings>0?'Хит заканчивается · '+m.hitWarnings:full.rows.filter(r=>r.risk==='empty').length>0?'Есть закончившиеся варианты':'Риск дефицита'}</span>}</span>
               <Metric label={m.partial?'Свободно учтено':'Свободно'} value={m.free===null?'—':fmt(m.free)+' шт.'}/>
-              <span className="coverage-metric"><small>Выдано за {days} дн.</small><b>{m.issued} шт.</b><small>{fmt(m.observedRate,1)} розн./день</small></span>
-              <CoverageDays rows={full.rows}/>
+              <span className="coverage-metric"><small>{demand?'Заказано за '+days+' дн.':'Выдано за '+days+' дн.'}</small><b>{demand?demand.ordered:m.issued} шт.</b><small>{fmt(demand?.rate??m.observedRate,1)} розн./день</small>{demand&&<small>Выдано: {m.issued} шт.</small>}</span>
+              <CoverageDays rows={full.rows} coverage={data}/>
               <Availability rows={full.rows}/>
               <span className="coverage-open-label">{open?'Свернуть ↑':'Варианты ↓'}</span>
             </button>

@@ -50,7 +50,7 @@ export async function readWarehouseCapital(db:D1Database,days?:60|90):Promise<Wa
   const wholesaleAvailable=pricesAvailable&&Number((await db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('catalog_execution_prices') WHERE name='wholesale_sale_price'").first<{n:number}>())?.n)===1
   // Compare exact stock variant.category to execution price category: no guessed price.
   const sql=`SELECT
-    s.id AS stock_id,s.inventory_source,s.variant_id,s.product_id,
+    s.id AS stock_id,s.inventory_source,s.variant_id,COALESCE(v.product_id,s.product_id) AS product_id,
     s.product_name_snapshot,s.gender_snapshot,s.color_snapshot,s.size_snapshot,
     s.material_snapshot,s.length_snapshot,s.quantity,s.reserved_quantity,
     v.id AS matched_variant,v.category AS variant_category,v.gender AS variant_gender,

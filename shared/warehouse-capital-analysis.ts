@@ -18,7 +18,7 @@ export function capitalAnalysis(rows:WarehouseCapitalRow[]){
 
 export function modelsWithoutSales(rows:WarehouseCapitalRow[]){
  const map=new Map<string,{key:string;name:string;ordered:number|null;quantity:number;priced:number;cost:number;agedQuantity:number;agedCost:number}>()
- for(const r of rows){if(r.free<=0||r.productId===null)continue;const key='product:'+r.productId,g=map.get(key)||{key,name:r.product,ordered:r.modelOrdered??null,quantity:0,priced:0,cost:0,agedQuantity:0,agedCost:0};g.quantity+=r.free;if(r.costPrice!==null){g.priced+=r.free;g.cost+=r.free*r.costPrice}if(r.history?.state==='idle'||r.history?.state==='replenished'){g.agedQuantity+=r.free;if(r.costPrice!==null)g.agedCost+=r.free*r.costPrice}map.set(key,g)}
+ for(const r of rows){if(r.free<=0||r.productId===null)continue;const key='product:'+r.productId,g=map.get(key)||{key,name:r.product,ordered:r.modelOrdered??null,quantity:0,priced:0,cost:0,agedQuantity:0,agedCost:0};g.quantity+=r.free;if(r.costPrice!==null){g.priced+=r.free;g.cost+=r.free*r.costPrice}if((r.history?.state==='idle'||r.history?.state==='replenished')&&r.history.minimum!=null&&r.history.minimum>0){g.agedQuantity+=r.free;if(r.costPrice!==null)g.agedCost+=r.free*r.costPrice}map.set(key,g)}
  return [...map.values()].filter(r=>r.ordered===0).sort((a,b)=>b.agedCost-a.agedCost||b.cost-a.cost||a.name.localeCompare(b.name,'ru'))
 }
 
