@@ -417,7 +417,7 @@ const stockQty=(n:number|null)=>n===null?'—':fmt(n)+' шт.'
 const stockDays=(n:number|null)=>n===null?'—':fmt(n,1)+' дн.'
 const stockTotalsText=(rows:Row[])=>{
  const t=totalsFor(rows)
- return (t.partial?'Свободно учтено: ':'Свободно: ')+stockQty(t.free)+' · Выдано: '+stockQty(t.issued)+' · Нехватка резерва: '+t.shortage+' шт.'+' · С риском: '+t.risk+' · Без свободных: '+t.zero+(t.checks?' · На сверку: '+t.checks:'')
+ return (t.partial?'Свободно учтено: ':'Свободно: ')+stockQty(t.free)+' · Выдано: '+stockQty(t.issued)+' · Розница: '+t.retail+' · Опт: '+t.wholesale+' · Из них замены: '+t.replacements+' · Канал неизвестен: '+t.unknownChannel+' · Нехватка резерва: '+t.shortage+' шт.'+' · С риском: '+t.risk+' · Без свободных: '+t.zero+(t.checks?' · На сверку: '+t.checks:'')
 }
 function coverageTile(r:Row):TableCell{
  const state=tone(r)
@@ -428,7 +428,8 @@ function coverageTile(r:Row):TableCell{
   paragraph('Свободно: '+stockQty(r.free),{bold:true,size:22,color,after:55}),
   paragraph('Выдано: '+stockQty(r.issued)+' · Дни: '+stockDays(r.daysLeft),{size:16,after:45}),
   paragraph('Остаток: '+fmt(r.physical)+' · Резерв: '+fmt(r.reserved),{size:16,after:40}),
-  paragraph('Скорость: '+fmt(r.rate,2)+' шт./день',{size:16,after:40}),
+  paragraph('Розница: '+fmt(r.retailIssued??null)+' · Опт: '+fmt(r.wholesaleIssued??null)+' · Замены: '+fmt(r.replacementIssued??null),{size:16,after:40}),
+  paragraph('Скорость: '+fmt(r.rate,2)+' шт./день (обычная розница)',{size:16,after:40}),
   paragraph(variantState(r)+(r.active?'':' · Архивный'),{size:15,color,after:0}),
  ],fill,{width:25})
 }
@@ -446,7 +447,7 @@ export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Bl
  const lines:Line[]=[
   ...banner('Склад · Статистика','Запасы и дефицит','Текущие остатки и ориентировочный прогноз по зарегистрированным выдачам.',d.when,[
     ['Точка',args.coverage.source==='warehouse'?'Склад':'Бутик'],
-    ['История для прогноза',args.coverage.days+' дней · '+args.coverage.start+' — '+args.coverage.end],
+    ['Период выдач',args.coverage.days+' дней · '+args.coverage.start+' — '+args.coverage.end],
     ['Выборка',d.selection],['Охват',rows.length+' из '+d.allCount+' вариантов'],
   ]),
   ...sectionBanner('Главное о запасах','Показатели относятся к выбранным моделям и вариантам.'),
@@ -454,7 +455,7 @@ export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Bl
     {label:'Модели и варианты',value:models.length+' / '+rows.length,details:'В выбранной группе',fill:palette.paleBlue},
     {label:'Варианты с риском',value:String(totals.risk),details:'Без свободных: '+totals.zero,fill:'FFF0EC'},
     {label:'Свободно учтено',value:stockQty(totals.free),details:'Нехватка резерва: '+totals.shortage+' шт.',fill:palette.paleGreen},
-    {label:'Выдано за период',value:stockQty(totals.issued),details:'На сверку: '+totals.checks+' вариантов',fill:palette.paleBlue},
+    {label:'Выдано за период',value:stockQty(totals.issued),details:'Розница '+totals.retail+' · Опт '+totals.wholesale+' · Замены '+totals.replacements+' · Неизвестно '+totals.unknownChannel,fill:palette.paleBlue},
   ]),
   heading('Как читать прогноз'),
   ...d.notes.map(note=>paragraph(note,{color:palette.muted,size:17,after:90})),

@@ -480,10 +480,10 @@ const coverageNumber=(n:number|null,decimal=false):Cell=>n===null?T('—'):N(n,d
 const coverageStateCell=(r:Row)=>T(variantState(r),['empty','negative'].includes(tone(r))?19:r.risk==='low'?20:r.risk==='check'?21:r.risk==='ok'?22:0)
 function coverageSummaryCells(rows:Row[]):Cell[]{
  const t=totalsFor(rows)
- return [N(rows.length),coverageNumber(t.free),N(rows.filter(r=>r.free!==null).length),N(t.issued),N(t.shortage),N(t.risk),N(t.zero),N(t.checks)]
+ return [N(rows.length),coverageNumber(t.free),N(rows.filter(r=>r.free!==null).length),N(t.issued),N(t.retail),N(t.wholesale),N(t.unknownChannel),N(t.replacements),N(t.shortage),N(t.risk),N(t.zero),N(t.checks)]
 }
-const coverageHeaders=['Вариантов','Свободно учтено, шт.','С известным остатком','Выдано, шт.','Нехватка резерва, шт.','С риском','Без свободных','На сверку']
-const coverageWidths=[13,18,19,15,17,13,15,13]
+const coverageHeaders=['Вариантов','Свободно учтено, шт.','С известным остатком','Выдано, шт.','Розница, шт.','Опт, шт.','Канал неизвестен, шт.','Из них замены, шт.','Нехватка резерва, шт.','С риском','Без свободных','На сверку']
+const coverageWidths=[13,18,19,15,13,13,18,18,17,13,15,13]
 export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  const d=coverageReportData(args),sub=d.subtitle+' · '+d.selection
  const {rows,models,totals}=d
@@ -510,6 +510,7 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
  ['Нет записи остатка',rows.filter(r=>r.risk==='not-stocked').length],
  ['Нужно сверить',totals.checks],
  ['Нехватка для резерва, шт.',totals.shortage],
+ ['Выдано: розница',totals.retail],['Выдано: опт',totals.wholesale],['Выдано: канал неизвестен',totals.unknownChannel],['Из выданного — замены',totals.replacements],
  ['Архивные варианты',rows.filter(r=>r.risk==='archived').length],
  ] as [string,number][]) {
    const i=add([T(label,13),T(''),T(''),T(''),N(n,4)])
@@ -527,15 +528,15 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
      for(const c of groupColors(g.rows)){
        colorRecords.push([T(model.name),T(g.title),T(c.name),...coverageSummaryCells(c.rows)])
        for(const r of c.rows){
-         const record=[T(model.name),T(categoryLabel(r.category)),T(r.gender||'Не указан'),T(r.material||'Не указан'),T(r.length||'Не указана'),T(colorTitle(r)),T(sizeTitle(r)),coverageNumber(r.physical),coverageNumber(r.reserved),coverageNumber(r.free),N(r.issued),coverageNumber(r.rate,true),coverageNumber(r.daysLeft,true),coverageStateCell(r),T(r.active?'Активный':'Архивный')]
+         const record=[T(model.name),T(categoryLabel(r.category)),T(r.gender||'Не указан'),T(r.material||'Не указан'),T(r.length||'Не указана'),T(colorTitle(r)),T(sizeTitle(r)),coverageNumber(r.physical),coverageNumber(r.reserved),coverageNumber(r.free),N(r.issued),coverageNumber(r.retailIssued??null),coverageNumber(r.wholesaleIssued??null),coverageNumber(r.unknownChannelIssued??null),coverageNumber(r.replacementIssued??null),coverageNumber(r.regularRetailIssued??null),T(r.lastIssueDate??'—'),coverageNumber(r.rate,true),coverageNumber(r.daysLeft,true),coverageStateCell(r),T(r.active?'Активный':'Архивный')]
          variantRecords.push(record)
          if(r.risk==='empty'||r.risk==='low'||r.risk==='check'||(r.free!==null&&r.free<0))riskRecords.push(record)
        }
      }
    }
  }
- const detailHeaders=['Модель','Категория','Пол','Материал','Длина','Цвет','Размер','Остаток','Резерв','Свободно','Выдано','Шт./день','Дней запаса','Состояние','Каталог']
- const detailWidths=[35,17,12,24,20,23,15,13,13,14,13,14,16,34,15]
+ const detailHeaders=['Модель','Категория','Пол','Материал','Длина','Цвет','Размер','Остаток','Резерв','Свободно','Выдано','Розница','Опт','Канал неизвестен','Из них замены','Обычная розница','Последняя выдача','Розница/день','Дней запаса','Состояние','Каталог']
+ const detailWidths=[35,17,12,24,20,23,15,13,13,14,13,13,13,18,18,18,18,14,16,34,15]
  return packageSheets([overview,
  reportSheet('Модели','ЗАПАСЫ ПО МОДЕЛЯМ',sub,['Модель',...coverageHeaders],modelRecords,[38,...coverageWidths]),
  reportSheet('Исполнения','МОДЕЛЬ · МАТЕРИАЛ · ДЛИНА',sub,['Модель','Исполнение',...coverageHeaders],groupRecords,[35,52,...coverageWidths]),

@@ -3,7 +3,7 @@ import {unzipSync} from 'fflate'
 import {buildStockCoverageXlsx} from '../src/features/inventory/views/warehouseReportExcel.ts'
 import {buildStockCoverageDocx} from '../src/features/inventory/views/warehouseReportDocument.ts'
 import {coverageReportData,selectCoverageRows} from '../src/features/inventory/views/stockCoverageReportData.ts'
-const base={variantId:1,productId:1,product:'БАЯН СҰЛУ',category:'adult',gender:'ЖЕН',color:'Мокрый асфальт',material:'Замша',length:'Длинный',size:'48',active:1,stockRows:1,physical:13,reserved:1,activeReserved:1,free:12,issued:6,issueDays:3,forecastState:'estimated',rate:6/30,daysLeft:60,risk:'ok'}
+const base={retailIssued:4,wholesaleIssued:2,unknownChannelIssued:0,replacementIssued:1,regularRetailIssued:3,regularRetailDays:3,regularRetailOrders:3,variantId:1,productId:1,product:'БАЯН СҰЛУ',category:'adult',gender:'ЖЕН',color:'Мокрый асфальт',material:'Замша',length:'Длинный',size:'48',active:1,stockRows:1,physical:13,reserved:1,activeReserved:1,free:12,issued:6,issueDays:3,forecastState:'estimated',rate:6/30,daysLeft:60,risk:'ok'}
 const rows=[base,{...base,variantId:2,size:'50',physical:0,reserved:0,activeReserved:0,free:0,issued:4,issueDays:1,forecastState:'empty',rate:4/30,daysLeft:0,risk:'empty'},
 {...base,variantId:3,size:'52',physical:null,reserved:null,free:null,issued:0,issueDays:0,forecastState:'unavailable',rate:null,daysLeft:null,risk:'not-stocked',stockRows:0},
 {...base,variantId:4,size:'54',physical:0,reserved:0,free:0,issued:0,issueDays:0,forecastState:'no-evidence',rate:null,daysLeft:null,risk:'no-stock'},
@@ -28,7 +28,7 @@ assert.equal((workbook.match(/<sheet name=/g)||[]).length,6)
 const detail=read(zip,'xl/worksheets/sheet6.xml')
 assert.equal((detail.match(/<row r="/g)||[]).length,rows.length+4)
 assert(detail.includes('МОДЕЛЬ_44')&&detail.includes('ЦВЕТ_16')&&detail.includes('ОСОБЫЙ_ЦВЕТ'))
-assert(detail.includes('мало данных для прогноза'));assert(detail.includes('<v>60</v>')&&detail.includes('<v>-1</v>')&&detail.includes('Не числится на точке'))
+assert(detail.includes('мало данных для прогноза'));assert(detail.includes('Из них замены')&&detail.includes('Обычная розница'));assert(detail.includes('<v>60</v>')&&detail.includes('<v>-1</v>')&&detail.includes('Не числится на точке'))
 assert(detail.includes('t="inlineStr"')&&!detail.includes('<f>'))
 assert(detail.includes('<autoFilter')&&detail.includes('state="frozen"'))
 assert(read(zip,'xl/styles.xml').includes('cellXfs count="25"'))
