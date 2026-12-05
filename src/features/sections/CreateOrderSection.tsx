@@ -237,7 +237,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 </div>
                 <div className="main-sale-workspace">
                   <div className="main-sale-picker-pane">
-                    <MainClothingSourcePicker key={pickerRevision} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
+                    <MainClothingSourcePicker key={pickerRevision} wholesaleMode={wholesaleMode} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
                       onVariantsLoaded={setCatalogChoices}
                       onPendingChange={setPickerPending}
                       editing={editingIndex===null||!createDraft.items[editingIndex]?null:{index:editingIndex,item:createDraft.items[editingIndex]}}

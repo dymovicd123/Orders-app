@@ -1486,6 +1486,7 @@ export type CatalogExecutionPriceRecord = {
   category: 'adult' | 'child'
   costPrice: number | null
   salePrice: number | null
+  wholesaleSalePrice?: number | null
   createdAt: string
   updatedAt: string
 }
