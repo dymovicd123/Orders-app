@@ -23,7 +23,7 @@ function Availability({rows}:{rows:Row[]}){
     {known<active.length&&<small>{active.length-known} без данных об остатке</small>}
   </span>
 }
-function CompactVariants({name,rows,matched,days,filtered}:{name:string;rows:Row[];matched:ReadonlySet<number>;days:number;filtered:boolean}){
+function CompactVariants({name,rows,matched,filtered}:{name:string;rows:Row[];matched:ReadonlySet<number>;filtered:boolean}){
   const groups=useMemo(()=>variantGroups(rows),[rows])
   const first=groups.find(g=>g.rows.some(r=>matched.has(r.variantId)))?.key||groups[0]?.key||''
   const [execution,setExecution]=useState(first)
@@ -197,7 +197,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
               <Availability rows={full.rows}/>
               <span className="coverage-open-label">{open?'Свернуть ↑':'Варианты ↓'}</span>
             </button>
-            {open&&<CompactVariants name={g.name} rows={full.rows} matched={matched} days={days} filtered={filter!=='all'||!!query.trim()}/>}
+            {open&&<CompactVariants name={g.name} rows={full.rows} matched={matched} filtered={filter!=='all'||!!query.trim()}/>}
           </article>
         })}
         {!shown.length&&<div className="coverage-empty-message"><strong>{query?'Ничего не найдено':'Нет подходящих товаров'}</strong><p>{query?'Попробуйте изменить запрос.':'Можно посмотреть другие группы или все товары.'}</p>{filter!=='all'&&<button type="button" className="secondary" onClick={()=>chooseFilter('all')}>Все товары</button>}</div>}
