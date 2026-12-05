@@ -1,0 +1,30 @@
+name: Branch2 warehouse capital analytics acceptance
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'worker/domains/warehouse-capital*.ts'
+      - 'shared/warehouse-capital*.ts'
+      - 'src/features/inventory/views/**'
+      - 'scripts/test-warehouse-capital*.mjs'
+      - '.github/workflows/ci-warehouse-capital-analytics.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-warehouse-capital-readonly-20261110.mjs
+      - run: node scripts/test-warehouse-capital-analytics-browser-20261205.mjs
+      - run: node scripts/test-warehouse-capital-ux-full-word-20261111.mjs
+      - run: node scripts/test-warehouse-reports-navigation-20261111.mjs
+      - run: node scripts/test-warehouse-reports-excel-20261110.mjs
+      - run: node scripts/test-warehouse-report-documents-20261111.mjs
+      - run: npm run build

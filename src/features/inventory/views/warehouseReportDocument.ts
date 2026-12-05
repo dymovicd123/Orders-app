@@ -1,3 +1,4 @@
+import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {
@@ -214,14 +215,14 @@ function capitalVariantTable(rows:WarehouseCapitalRow[]):Table{
   const items=rows.map((r,i)=>{
     const fill=i%2?palette.white:palette.pale
     return new TableRow({cantSplit:true,children:[
-      twoLineCell(labelCharacteristic(r.color)+' · '+labelCharacteristic(r.size),'',fill,25),
+      twoLineCell(labelCharacteristic(r.color)+' · '+labelCharacteristic(r.size),r.history?capitalRiskLabels[r.history.state]+' · свободный капитал '+(r.costPrice===null?'не оценён':moneyRu(r.free*r.costPrice)):'',fill,25),
       cell(labelSource(r.source),fill,false,palette.ink,12),
       twoLineCell(integerRu(r.quantity)+' шт.',
         'Свободно '+integerRu(r.free)+' · резерв '+integerRu(r.reserved),fill,21),
       twoLineCell(r.costPrice===null?'Неизвестна':moneyRu(r.costPrice)+'/шт.',
         r.costPrice===null?'Цена не заполнена':'Всего '+moneyRu(r.costValue||0),fill,21),
       twoLineCell(r.salePrice===null?'Неизвестна':moneyRu(r.salePrice)+'/шт.',
-        r.salePrice===null?'Цена не заполнена':'Всего '+moneyRu(r.retailValue||0),fill,21),
+        (r.salePrice===null?'Цена не заполнена':'Всего '+moneyRu(r.retailValue||0))+(r.wholesalePrice!=null?' · опт '+moneyRu(r.wholesalePrice)+'/шт.':' · опт не указан'),fill,21),
     ]})
   })
   return new Table({width:{size:100,type:WidthType.PERCENTAGE},rows:[header,...items]})
@@ -332,6 +333,7 @@ export async function buildWarehouseCapitalDocx(args:{
   const rows=capital.rows.filter(r=>(choice.source==='all'||r.source===choice.source)&&
     (choice.category==='all'||r.category===choice.category))
   const totals=capitalTotal(rows)
+  const analysis=capitalAnalysis(rows)
   const models=capitalRank(rows)
   const when=args.generatedAt||new Date().toISOString()
   const lines:Line[]=[
@@ -370,6 +372,13 @@ export async function buildWarehouseCapitalDocx(args:{
       const n=rows.filter(r=>r.source===source).reduce((x,r)=>x+r.quantity,0)
       return [name,integerRu(n)+' шт.',percentRu(n,totals.quantity)]
     }),[48,26,26]))
+  }
+  if(capital.historyPeriod){
+    lines.push(...sectionBanner('Замороженные средства и капитал',capital.historyPeriod.days+' дней · склад и бутик'),paragraph('Потенциальная оптовая выручка: '+(analysis.wholesaleQty?moneyRu(analysis.wholesaleValue):'не оценена')+' — альтернативный сценарий, не прибавляется к розничной.'),table(['Состояние','Свободно, шт.','С ценой, шт.','Стоимость, ₸'],capitalRiskOrder.map(state=>{const g=analysis.groups[state];return [capitalRiskLabels[state],integerRu(g.quantity),integerRu(g.priced),g.priced?moneyRu(g.cost):'Не оценена']}),[43,17,17,23]),paragraph(capitalHistoryNote,{size:16,color:palette.muted,after:100}))
+    lines.push(heading('Модели с капиталом в залежавшихся вариантах'))
+    const idleModels=models.map(m=>({name:m.name,analysis:capitalAnalysis(m.items)})).filter(m=>m.analysis.idle.quantity>0).sort((a,b)=>b.analysis.idle.cost-a.analysis.idle.cost)
+    if(idleModels.length)lines.push(table(['Модель','Свободно, шт.','Стоимость'],idleModels.map(m=>[m.name,integerRu(m.analysis.idle.quantity),m.analysis.idle.priced?moneyRu(m.analysis.idle.cost):'Не оценена']),[52,20,28]))
+    else lines.push(paragraph('Подтверждённых залежавшихся вариантов нет.'))
   }
   lines.push(heading('Стоимость по моделям'))
   if(models.length){

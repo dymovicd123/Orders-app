@@ -22,7 +22,7 @@ for(const group of [admin,manager]){
 }
 assert.ok(!manager.includes('catalog')&&!manager.includes('settings'),'Manager scope unchanged')
 assert.ok(types.includes("export type InventoryPanel = 'reports'"))
-assert.ok(section.includes("label: 'Стоимость запасов'"))
+assert.ok(section.includes("label: 'Финансы склада'"))
 assert.ok(section.includes("...(isFinanceAdmin ? [{ value: 'reports'"))
 assert.ok(section.includes("<InventoryDemandStatistics active={inventoryModuleVisible && inventoryPanel === 'statistics'} />"),
   'Unchanged original Statistics view must remain in place')
