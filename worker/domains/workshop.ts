@@ -411,7 +411,7 @@ hidden_return_workshop_tasks AS (
 )`;
 
 
-export async function readWorkshopCounts(db: D1Database) {
+export async function readWorkshopCounts(db: D1Database,retailOnly=false) {
   // R7.4: the old shape counted active / urgent / done / ready with four separate
   // workshop_tasks scans, then scanned hidden rows again. Build the hidden id set once
   // and aggregate the visible task population in a single pass. Return/exchange/reversal
@@ -422,7 +422,7 @@ export async function readWorkshopCounts(db: D1Database) {
        SELECT wt.id AS workshop_task_id
        FROM workshop_tasks wt
        JOIN orders o ON o.id = wt.order_id
-       WHERE o.order_status IN ('deleted', 'archived')
+       WHERE (o.order_status IN ('deleted', 'archived')${retailOnly?" OR o.sales_channel<>'retail'":''})
        UNION
        SELECT workshop_task_id FROM hidden_return_workshop_tasks
      )
@@ -599,7 +599,7 @@ export async function listWorkshopTasks(db: D1Database, url: URL) {
     });
   }
 
-  const counts = includeCounts ? await readWorkshopCounts(db) : null;
+  const counts = includeCounts ? await readWorkshopCounts(db,salesChannel==='retail'&&channelEnabled) : null;
 
   return {
     ok: true,

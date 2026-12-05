@@ -695,7 +695,9 @@ export function daysBetweenDates(fromDate: string, toDate: string) {
 }
 
 
-export async function getDashboardInsights(db: D1Database) {
+export async function getDashboardInsights(db: D1Database,retailOnly=false) {
+  const scope=retailOnly?" AND sales_channel='retail'":'';
+  const joinedScope=scope.replace('sales_channel','o.sales_channel');
   const todayParts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Almaty',
     year: 'numeric',
@@ -724,7 +726,7 @@ export async function getDashboardInsights(db: D1Database) {
          SUM(CASE WHEN COALESCE(shipping_status, 'not_sent') <> 'sent' THEN 1 ELSE 0 END) AS not_sent_orders
        FROM orders
        WHERE order_date BETWEEN ? AND ?
-         AND order_status <> 'deleted'`
+         AND order_status <> 'deleted'${scope}`
     ).bind(monthStart, today).first<any>(),
     db.prepare(
       `SELECT
@@ -749,8 +751,8 @@ export async function getDashboardInsights(db: D1Database) {
     ).bind(today, today, monthStart, today, today, today).first<any>(),
     db.prepare(
       `SELECT
-         COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.payment_date BETWEEN ? AND ? AND o.order_status <> 'deleted'), 0) AS total_received,
-         COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id = r.order_id WHERE r.return_date BETWEEN ? AND ? AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted'), 0) AS total_returns`
+         COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.payment_date BETWEEN ? AND ? AND o.order_status <> 'deleted'${joinedScope}), 0) AS total_received,
+         COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id = r.order_id WHERE r.return_date BETWEEN ? AND ? AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted'${joinedScope}), 0) AS total_returns`
     ).bind(monthStart, today, monthStart, today).first<any>(),
     db.prepare(dashboardPaceCashSql).bind(monthStart,today,monthStart,today).first<{net_cash:number}>(),
     db.prepare(dashboardPaceCashSql).bind(
@@ -770,10 +772,10 @@ export async function getDashboardInsights(db: D1Database) {
 
   const dailyResult = await db.prepare(
     `SELECT d.business_date AS date,
-            COALESCE((SELECT COUNT(*) FROM orders o WHERE o.order_date = d.business_date AND o.order_status <> 'deleted'), 0) AS order_count,
-            COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE o.order_date = d.business_date AND o.order_status <> 'deleted'), 0) AS total_sales,
-            COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.payment_date = d.business_date AND o.order_status <> 'deleted'), 0) AS total_received,
-            COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id = r.order_id WHERE r.return_date = d.business_date AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted'), 0) AS total_returns
+            COALESCE((SELECT COUNT(*) FROM orders o WHERE o.order_date = d.business_date AND o.order_status <> 'deleted'${joinedScope}), 0) AS order_count,
+            COALESCE((SELECT SUM(o.total_amount) FROM orders o WHERE o.order_date = d.business_date AND o.order_status <> 'deleted'${joinedScope}), 0) AS total_sales,
+            COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.payment_date = d.business_date AND o.order_status <> 'deleted'${joinedScope}), 0) AS total_received,
+            COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id = r.order_id WHERE r.return_date = d.business_date AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted'${joinedScope}), 0) AS total_returns
      FROM (SELECT ? AS business_date UNION ALL SELECT ?) d`
   ).bind(today, yesterday).all<any>();
   const dailyRows = new Map((dailyResult.results || []).map((row: any) => [cleanText(row.date), row]));
@@ -829,7 +831,7 @@ export async function getDashboardInsights(db: D1Database) {
      LEFT JOIN customers c ON c.id = o.customer_id
      LEFT JOIN hidden_return_workshop_tasks returned ON returned.workshop_task_id = wt.id
      WHERE wt.status = 'active'
-       AND o.order_status NOT IN ('deleted', 'archived')
+       AND o.order_status NOT IN ('deleted', 'archived')${joinedScope}
        AND returned.workshop_task_id IS NULL
      ORDER BY wt.urgent DESC, o.order_date ASC, wt.id ASC
      LIMIT 1000`

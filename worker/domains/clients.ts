@@ -18,7 +18,7 @@ export function normalizeClientMode(value: unknown): ClientMode {
 }
 
 
-export function clientStatsCte(materializeStats = false) {
+export function clientStatsCte(materializeStats = false,retailOnly=false) {
   return `
     WITH order_history AS (
       SELECT
@@ -33,7 +33,7 @@ export function clientStatsCte(materializeStats = false) {
         COALESCE(NULLIF(m.name, ''), NULLIF(o.manager_snapshot_name, ''), '') AS manager_name
       FROM orders o
       LEFT JOIN managers m ON m.id = o.manager_id
-      WHERE o.order_status <> 'deleted'
+      WHERE o.order_status <> 'deleted'${retailOnly?" AND o.sales_channel='retail'":''}
       UNION ALL
       SELECT
         s.customer_id,
@@ -165,7 +165,8 @@ export async function listClients(db: D1Database, url: URL) {
   // Materialize that expensive history once, then derive the global summary and filtered page
   // from the same per-client rows. This preserves exact historical/retained semantics without
   // introducing a mutable client-money cache.
-  const cte = clientStatsCte(true);
+  const retailOnly=url.searchParams.get('salesChannel')==='retail';
+  const cte = clientStatsCte(true,retailOnly);
 
   const rows = await db.prepare(`
     ${cte},
@@ -273,7 +274,7 @@ export async function listClients(db: D1Database, url: URL) {
            SELECT o.customer_id, m.id AS manager_id, m.name AS manager_name, COALESCE(m.color_key, '#475569') AS color_key
            FROM orders o
            JOIN managers m ON m.id = o.manager_id
-           WHERE o.customer_id IN (${placeholders}) AND o.order_status <> 'deleted'
+           WHERE o.customer_id IN (${placeholders}) AND o.order_status <> 'deleted'${retailOnly?" AND o.sales_channel='retail'":''}
            UNION
            SELECT s.customer_id, m.id AS manager_id,
                   COALESCE(NULLIF(m.name, ''), NULLIF(s.manager_name, '')) AS manager_name,
@@ -333,7 +334,8 @@ export async function listClients(db: D1Database, url: URL) {
 export async function getClientDetails(db: D1Database, clientId: number, url: URL) {
   const limit = Math.min(80, Math.max(20, toInt(url.searchParams.get('limit'), 40)));
   const offset = Math.max(0, toInt(url.searchParams.get('offset'), 0));
-  const cte = clientStatsCte();
+  const retailOnly=url.searchParams.get('salesChannel')==='retail';
+  const cte = clientStatsCte(false,retailOnly);
 
   const stats = await db.prepare(`
     ${cte}
@@ -361,7 +363,7 @@ export async function getClientDetails(db: D1Database, clientId: number, url: UR
          FROM orders o
          LEFT JOIN managers m ON m.id = o.manager_id
          LEFT JOIN customers c ON c.id = o.customer_id
-         WHERE o.customer_id = ? AND o.order_status <> 'deleted'
+         WHERE o.customer_id = ? AND o.order_status <> 'deleted'${retailOnly?" AND o.sales_channel='retail'":''}
          UNION ALL
          SELECT
            -ABS(s.original_order_id) AS id, s.original_order_id, 1 AS retained_only, s.item_summary AS retained_summary_text,
@@ -391,7 +393,7 @@ export async function getClientDetails(db: D1Database, clientId: number, url: UR
       `WITH manager_history AS (
          SELECT o.customer_id, m.id, m.name, COALESCE(m.color_key, '#475569') AS color_key
          FROM orders o JOIN managers m ON m.id = o.manager_id
-         WHERE o.customer_id = ? AND o.order_status <> 'deleted'
+         WHERE o.customer_id = ? AND o.order_status <> 'deleted'${retailOnly?" AND o.sales_channel='retail'":''}
          UNION
          SELECT s.customer_id, m.id, COALESCE(NULLIF(m.name, ''), NULLIF(s.manager_name, '')) AS name,
                 COALESCE(m.color_key, '#475569') AS color_key

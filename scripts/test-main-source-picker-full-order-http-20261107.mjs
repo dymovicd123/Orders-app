@@ -400,7 +400,7 @@ try{
  console.log('SUPERVISOR_EMPLOYEE_CREATE_ONLY_HTTP_PASS')
  }
  {
- const actor={id:98992,role:'manager',employeeRole:'Менеджер',managerId:98992,managerName:'QA staff 98992',login:'qa-staff-98992',email:'qa-staff-98992@invalid',displayName:'QA staff',mustChangePassword:false}
+ const actor={id:98991,role:'manager',employeeRole:'Завсклад',managerId:98991,managerName:'QA staff 98991',login:'qa-staff-98991',email:'qa-staff-98991@invalid',displayName:'QA staff',mustChangePassword:false}
  const at='2026-12-04T00:00:00Z'
  sql.prepare("INSERT INTO catalog_execution_prices(stock_position_id,category,cost_price,sale_price,created_at,updated_at) VALUES(?,'adult',15000,99000,?,?) ON CONFLICT(stock_position_id,category) DO UPDATE SET cost_price=15000,sale_price=99000").run(executionId,at,at)
  const payload={...make(98511,'СТАНДАРТ','qa-wholesale-create-stage2'),salesChannel:'wholesale',managerId:undefined,managerName:undefined,
@@ -415,16 +415,16 @@ try{
   const response=await worker.fetch(new Request('https://test-only.invalid'+path,{method,headers:{...(id?{Cookie:'orders_session='+(id===98501?token:'qa-staff-token-'+id)}:{}),'Content-Type':'application/json','X-Access-Role':'admin'},...(body?{body:JSON.stringify(body)}:{})}),{DB:db,WHOLESALE_ENABLED:enabled?'true':'false'})
   return {status:response.status,body:await response.json()}
  }
- assert.equal((await enabledCall(98992,'GET','/api/wholesale/capabilities',null,false)).body.createEnabled,false)
- assert.equal((await enabledCall(98992,'GET','/api/wholesale/capabilities')).body.createEnabled,true)
+ assert.equal((await enabledCall(98991,'GET','/api/wholesale/capabilities',null,false)).body.createEnabled,false)
+ assert.equal((await enabledCall(98992,'GET','/api/wholesale/capabilities')).status,403)
  assert.equal((await enabledCall(98993,'GET','/api/wholesale/capabilities')).status,403)
- for(const id of [98501,98991,98992])assert.equal((await enabledCall(id,'GET','/api/wholesale/capabilities')).body.createEnabled,true)
+ for(const id of [98501,98991])assert.equal((await enabledCall(id,'GET','/api/wholesale/capabilities')).body.createEnabled,true)
  assert.equal((await enabledCall(98991,'GET','/api/wholesale/report')).status,403)
  assert.equal((await enabledCall(0,'POST','/api/orders',payload)).status,401)
  assert.equal((await enabledCall(98993,'POST','/api/orders',payload)).status,400)
- assert.equal((await enabledCall(98992,'POST','/api/orders',payload,false)).status,400)
+ assert.equal((await enabledCall(98991,'POST','/api/orders',payload,false)).status,400)
  assert.equal(sql.prepare("SELECT COUNT(*) n FROM orders WHERE sales_channel='wholesale'").get().n,before)
- const createdHttp=await enabledCall(98992,'POST','/api/orders',payload)
+ const createdHttp=await enabledCall(98991,'POST','/api/orders',payload)
  assert.equal(createdHttp.status,201,JSON.stringify(createdHttp.body))
  const made=createdHttp.body
  assert.equal(made.salesChannel,'wholesale')
@@ -445,7 +445,7 @@ try{
  assert.equal(detail.totals.marginPercent.toFixed(2),'34.78')
  assert.equal(detail.reconciled,true)
  const operationalPath='/api/wholesale/orders?view=operational&from=2026-11-07&to=2026-11-07'
- const operational=await enabledCall(98992,'GET',operationalPath)
+ const operational=await enabledCall(98991,'GET',operationalPath)
  assert.equal(operational.status,200,JSON.stringify(operational.body))
  assert.equal(operational.body.totalCount,1)
  assert.equal(operational.body.orders.length,1)
@@ -466,6 +466,19 @@ try{
   assert(response.body.orders.some(o=>o.id===made.orderId))
   assert.equal((await enabledCall(id,'GET','/api/wholesale/orders/'+made.orderId)).status,200)
  }
+ assert.equal((await enabledCall(98992,'GET',operationalPath)).status,403)
+ assert.equal((await enabledCall(98992,'GET','/api/orders/'+made.orderId)).status,403)
+ assert.equal((await enabledCall(98992,'PATCH','/api/orders/'+made.orderId,{})).status,403)
+ assert.equal((await enabledCall(98992,'POST','/api/payments',{orderId:made.orderId,amount:1})).status,403)
+ assert.equal((await enabledCall(98992,'POST','/api/orders',payload)).status,400)
+ assert.equal((await enabledCall(98992,'GET','/api/orders?salesChannel=wholesale')).status,403)
+ assert.equal((await enabledCall(98992,'GET','/api/orders/source-picker?salesChannel=wholesale')).status,403)
+ const retailList=await enabledCall(98992,'GET','/api/orders?includePeriodStats=0')
+ assert.equal(retailList.status,200,JSON.stringify(retailList.body))
+ assert(!retailList.body.orders.some(o=>o.id===made.orderId))
+ const retailDebts=await enabledCall(98992,'GET','/api/orders/open-debts')
+ assert.equal(retailDebts.status,200,JSON.stringify(retailDebts.body))
+ assert(!JSON.stringify(retailDebts.body).includes(made.externalId||'__none__'))
  console.log('WHOLESALE_OPERATIONAL_LIST_HTTP_PASS')
  const channelPeriod='startDate=2026-11-07&endDate=2026-11-07'
  const scopedReports={}
@@ -500,14 +513,14 @@ try{
  console.log('FINANCE_CHANNEL_HTTP_RECONCILIATION_PASS')
 
  sql.prepare("UPDATE catalog_execution_prices SET cost_price=17000 WHERE stock_position_id=? AND category='adult'").run(executionId)
- const replayHttp=await enabledCall(98992,'POST','/api/orders',payload)
+ const replayHttp=await enabledCall(98991,'POST','/api/orders',payload)
  assert.equal(replayHttp.status,201,JSON.stringify(replayHttp.body))
  const replay=replayHttp.body
  assert.equal(replay.orderId,made.orderId)
  assert.equal((await readWholesaleOrderMargin(db,made.orderId)).totals.cost,30000)
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM order_items WHERE order_id=?').get(made.orderId).n,1)
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM payments WHERE order_id=?').get(made.orderId).n,1)
- await assert.rejects(createOrder(db,payload,{...actor,id:98991},{allowWholesale:true}))
+ await assert.rejects(createOrder(db,payload,{...actor,id:98992,employeeRole:'Менеджер'},{allowWholesale:true}))
  sql.prepare("UPDATE catalog_execution_prices SET cost_price=NULL WHERE stock_position_id=? AND category='adult'").run(executionId)
  const missing=await createOrder(db,{...payload,requestId:'qa-wholesale-missing-cost-stage2',payments:[],deliveryExpenses:[]},actor,{allowWholesale:true})
  assert.equal((await readWholesaleOrderMargin(db,missing.orderId)).totals.grossProfit,null)
@@ -539,18 +552,19 @@ try{
  const correction={requestId:'qa-wholesale-cost-correction-0001',expectedCost:null,expectedQuantity:missingItem.quantity,expectedLineTotal:missingItem.line_total,unitCost:14000,reason:'QA missing historical cost'}
  const frozenBefore=sql.prepare('SELECT * FROM orders WHERE id=?').get(missing.orderId)
  assert.equal((await enabledCall(98992,'PUT',costPath,correction)).status,403)
- assert.equal((await enabledCall(98991,'PUT',costPath,correction)).status,403)
+ assert.equal((await enabledCall(98991,'PUT',costPath,correction,false)).status,409)
  assert.equal((await enabledCall(98501,'PUT',costPath,correction,false)).status,409)
- const corrected=await enabledCall(98501,'PUT',costPath,correction)
+ const corrected=await enabledCall(98991,'PUT',costPath,correction)
  assert.equal(corrected.status,200,JSON.stringify(corrected.body))
  assert.equal((await readWholesaleOrderMargin(db,missing.orderId)).totals.cost,28000)
  assert.deepEqual(sql.prepare('SELECT * FROM orders WHERE id=?').get(missing.orderId),frozenBefore)
- assert.equal((await enabledCall(98501,'PUT',costPath,correction)).body.alreadySaved,true)
- assert.equal((await enabledCall(98501,'PUT',costPath,{...correction,unitCost:15000})).status,409)
- assert.equal((await enabledCall(98501,'PUT',costPath,{...correction,requestId:'qa-wholesale-cost-correction-stale'})).status,409)
+ assert.equal((await enabledCall(98991,'PUT',costPath,correction)).body.alreadySaved,true)
+ assert.equal((await enabledCall(98991,'PUT',costPath,{...correction,unitCost:15000})).status,409)
+ assert.equal((await enabledCall(98991,'PUT',costPath,{...correction,requestId:'qa-wholesale-cost-correction-stale'})).status,409)
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM wholesale_cost_corrections WHERE order_id=?').get(missing.orderId).n,1)
  assert.equal((await enabledCall(98501,'GET','/api/wholesale/orders/'+missing.orderId)).body.costHistory[0].previous_cost,null)
- assert.equal((await enabledCall(98992,'GET','/api/wholesale/orders/'+missing.orderId)).body.costHistory,undefined)
+ assert.equal((await enabledCall(98992,'GET','/api/wholesale/orders/'+missing.orderId)).status,403)
+ assert.equal((await enabledCall(98991,'GET','/api/wholesale/orders/'+missing.orderId)).body.costHistory[0].actor_user_id,98991)
  const retailItem=sql.prepare('SELECT id,quantity,line_total FROM order_items WHERE order_id=? LIMIT 1').get(editOrderId)
  assert.equal((await enabledCall(98501,'PUT','/api/wholesale/orders/'+editOrderId+'/items/'+retailItem.id+'/cost',{...correction,requestId:'qa-wholesale-cost-retail-denied',expectedQuantity:retailItem.quantity,expectedLineTotal:retailItem.line_total})).status,404)
  assert.equal(sql.prepare('SELECT wholesale_unit_cost_snapshot FROM order_items WHERE id=?').get(retailItem.id).wholesale_unit_cost_snapshot,null)
@@ -578,7 +592,7 @@ try{
  const priceRow=sql.prepare("SELECT cost_price,sale_price,wholesale_sale_price FROM catalog_execution_prices WHERE stock_position_id=? AND category='adult'").get(executionId)
  assert.equal(priceRow.sale_price,99000);assert.equal(priceRow.wholesale_sale_price,24000)
  const retailPicker=await enabledCall(98992,'GET','/api/orders/source-picker')
- const wholesalePicker=await enabledCall(98992,'GET','/api/orders/source-picker?salesChannel=wholesale')
+ const wholesalePicker=await enabledCall(98991,'GET','/api/orders/source-picker?salesChannel=wholesale')
  assert.equal(retailPicker.status,200);assert.equal(wholesalePicker.status,200)
  assert.equal(retailPicker.body.variants.find(v=>v.variantId===98511).salePrice,99000)
  assert.equal(wholesalePicker.body.variants.find(v=>v.variantId===98511).salePrice,24000)
@@ -588,7 +602,7 @@ try{
  assert.equal((await enabledCall(98501,'PUT',pricePath,{stockPositionId:executionId,category:'adult',costPrice:15000,salePrice:99000})).status,200)
  assert.equal(sql.prepare("SELECT wholesale_sale_price FROM catalog_execution_prices WHERE stock_position_id=? AND category='adult'").get(executionId).wholesale_sale_price,24000)
  assert.equal((await enabledCall(98501,'PUT',pricePath,{...priceBody,wholesaleSalePrice:null})).status,200)
- assert.equal((await enabledCall(98992,'GET','/api/orders/source-picker?salesChannel=wholesale')).body.variants.find(v=>v.variantId===98511).salePrice,null)
+ assert.equal((await enabledCall(98991,'GET','/api/orders/source-picker?salesChannel=wholesale')).body.variants.find(v=>v.variantId===98511).salePrice,null)
  console.log('WHOLESALE_CATALOG_PRICE_HTTP_PASS')
  console.log('WHOLESALE_SUPERVISOR_ROLE_HTTP_PASS')
  console.log('WHOLESALE_ARCHIVE_SNAPSHOT_PASS')
