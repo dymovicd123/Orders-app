@@ -65,7 +65,7 @@ jobs:
               THEN (SELECT SUM(json_extract(j.value,'$.quantity')*json_extract(j.value,'$.unitPrice')) FROM json_each(c.context_json,'$.plan.normalizedItems') j) END) original
              FROM orders o JOIN critical_operations c ON c.target_type='order' AND c.target_id=o.id AND c.operation_type='order_create' AND c.status='completed'
              WHERE o.id IN(SELECT value FROM json_each(?)) GROUP BY o.id`,ids)
-            const returns=await all(`SELECT r.id,r.order_id orderId,r.return_date date,r.amount refund,r.status,r.return_type type,
+            const returns=await all(`SELECT r.id,r.order_id orderId,r.return_date date,r.amount refund,r.status,CASE WHEN EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled') THEN 'exchange_refund' ELSE 'return' END type,
              u.initial_total initial,u.final_total final,u.id postingId
              FROM returns r LEFT JOIN return_v2_unified_postings u ON u.return_id=r.id AND u.order_id=r.order_id
              WHERE r.order_id IN (SELECT value FROM json_each(?)) AND COALESCE(r.status,'completed')<>'cancelled'`,ids)
