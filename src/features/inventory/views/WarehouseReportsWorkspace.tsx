@@ -1,4 +1,4 @@
-import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import type {CapitalRiskState} from '../../../../shared/warehouse-capital-types.ts'
 import {useEffect,useMemo,useState} from 'react'
 import type {WarehouseCapitalSnapshot,WarehouseCapitalRow} from '../../../../shared/warehouse-capital-types.ts'
@@ -150,8 +150,8 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
   const [category,setCategory]=useState('all')
   const [query,setQuery]=useState('')
   const [order,setOrder]=useState<OrderBy>('cost')
-  const [view,setView]=useState<'overview'|'frozen'>('overview')
-  const [days,setDays]=useState<60|90>(90)
+  const [view,setView]=useState<'overview'|'frozen'|'turnover'>('overview')
+  const [days,setDays]=useState<60|90>(60)
   const [risk,setRisk]=useState<CapitalRiskState>('idle')
   const [visible,setVisible]=useState(30)
   const [exporting,setExporting]=useState(false)
@@ -177,6 +177,9 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
   [capital,source,category])
   const totals=useMemo(()=>summarize(rows),[rows])
   const analysis=useMemo(()=>capitalAnalysis(rows),[rows])
+  const turnover=useMemo(()=>capitalTurnover(capital?.turnover||[],category),[capital,category])
+  const turnoverModels=turnover.models.filter(r=>r.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')))
+  const decimal=(n:number)=>n.toLocaleString('ru-RU',{maximumFractionDigits:2})
   const selectedRows=useMemo(()=>view==='overview'?rows:rows.filter(r=>r.free>0&&(r.history?.state??'unknown')===risk),[rows,view,risk])
   const models=useMemo(()=>{const grouped=groupBy(selectedRows,r=>r.product,r=>r.product);return view==='frozen'?grouped.sort((a,b)=>b.summary.freeCost-a.summary.freeCost||b.summary.free-a.summary.free||a.name.localeCompare(b.name,'ru')):sortGroups(grouped,order)},[selectedRows,view,order])
   const found=useMemo(()=>models.filter(r=>r.name.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru').trim())),
@@ -239,7 +242,7 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
         timeZone:'Asia/Almaty',dateStyle:'medium',timeStyle:'short',
       }).format(new Date(capital.capturedAt))}. Суммы рассчитываются по текущим ценам каталога.</p>
       <div className="warehouse-report-filters">
-        <label>Источник <select value={source} onChange={e=>{setSource(e.target.value as typeof source);setVisible(30)}}>
+        <label>Источник <select disabled={view==='turnover'} value={source} onChange={e=>{setSource(e.target.value as typeof source);setVisible(30)}}>
           <option value="all">Склад и бутик</option><option value="warehouse">Только склад</option>
           <option value="boutique">Только бутик</option>
         </select></label>
@@ -248,7 +251,7 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
           <option value="child">Детские</option><option value="unknown">Не указано</option>
         </select></label>
       </div>
-      <div className="capital-analysis-nav"><div className="warehouse-report-tabs" role="group" aria-label="Финансы склада"><button type="button" className={view==='overview'?'chosen':''} aria-pressed={view==='overview'} onClick={()=>{setView('overview');setVisible(30)}}>Обзор капитала</button><button type="button" className={view==='frozen'?'chosen':''} aria-pressed={view==='frozen'} onClick={()=>{setView('frozen');setVisible(30)}}>Замороженные средства</button></div><div className="warehouse-report-scope" aria-label="Период анализа запасов">{([60,90] as const).map(n=><button type="button" key={n} className={days===n?'chosen':''} aria-pressed={days===n} onClick={()=>{if(n!==days){setDays(n);setCapital(null);setLoading(true);setVisible(30)}}}>{n} дней</button>)}</div></div>
+      <div className="capital-analysis-nav"><div className="warehouse-report-tabs" role="group" aria-label="Финансы склада"><button type="button" className={view==='overview'?'chosen':''} aria-pressed={view==='overview'} onClick={()=>{setView('overview');setVisible(30)}}>Обзор капитала</button><button type="button" className={view==='frozen'?'chosen':''} aria-pressed={view==='frozen'} onClick={()=>{setView('frozen');setVisible(30)}}>Замороженные средства</button><button type="button" className={view==='turnover'?'chosen':''} aria-pressed={view==='turnover'} onClick={()=>{setView('turnover');setSource('all');setVisible(30);setQuery('')}}>Оборачиваемость</button></div><div className="warehouse-report-scope" aria-label="Период анализа запасов">{([60,90] as const).map(n=><button type="button" key={n} className={days===n?'chosen':''} aria-pressed={days===n} onClick={()=>{if(n!==days){setDays(n);setCapital(null);setLoading(true);setVisible(30)}}}>{n} дней</button>)}</div></div>
       {view==='overview'&&<>
       <section className="warehouse-capital-overview">
         <div className="warehouse-capital-simple-kpis">
@@ -297,7 +300,23 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
       </section>}
       </>}
       {view==='frozen'&&<section className="capital-risk-section"><header><h3>Свободный капитал в запасах · {days} дней</h3><small>Розница и опт · общая история склада и бутика</small></header><div className="capital-risk-grid">{capitalRiskOrder.map(state=>{const g=analysis.groups[state];return <button type="button" key={state} aria-pressed={risk===state} className={risk===state?'chosen':''} onClick={()=>{setRisk(state);setVisible(30)}}><span>{capitalRiskLabels[state]}</span><strong>{g.priced?money(g.cost):g.quantity?'Не оценено':state==='idle'&&analysis.groups.unknown.quantity?'Не подтверждено':'0 ₸'}</strong><small>{num(g.quantity)} шт. · {g.models.size} моделей{g.quantity>g.priced?' · '+num(g.quantity-g.priced)+' без цены':''}</small></button>})}</div><details><summary>Как рассчитывается</summary><p>{capitalHistoryNote}</p>{capital.historyPeriod?.quality&&<p>Операций без привязки: движения {capital.historyPeriod.quality.unlinkedMovements}, выдачи {capital.historyPeriod.quality.unlinkedDispatch}, строки заказов {capital.historyPeriod.quality.unlinkedOrders}. Без подтверждённой модели: {capital.historyPeriod.quality.unscoped??'—'}; затронуто моделей: {capital.historyPeriod.quality.affectedProductIds?.length??'—'}.</p>}</details></section>}
-      <div className="warehouse-capital-models">
+      {view==='turnover'&&<section className="capital-risk-section"><header><h3>Оборачиваемость в штуках · {days} дней</h3><small>Склад и бутик · розница и опт · завершённые дни</small></header>
+        <div className="capital-risk-grid capital-turnover-summary">
+          <div><span>{turnover.unknown?'Коэффициент подтверждённой части':'Коэффициент оборачиваемости'}</span><strong>{turnover.ratio===null?'—':decimal(turnover.ratio)+' раза'}</strong><small>{turnover.unknown?'Неполная оценка':'Выдачи / средний остаток'}</small></div>
+          <div><span>Средний остаток подтверждённой части</span><strong>{turnover.verified?decimal(turnover.average)+' шт.':'—'}</strong></div>
+          <div><span>Выдано подтверждённой части</span><strong>{turnover.verified?num(turnover.issued)+' шт.':'—'}</strong></div>
+          <div><span>История подтверждена</span><strong>{turnover.verified} / {turnover.variants}</strong><small>вариантов</small></div>
+          <div><span>Распроданные варианты</span><strong>{turnover.depleted}</strong><small>С подтверждёнными выдачами и нулём сейчас</small></div>
+          <div><span>Не удалось оценить</span><strong>{turnover.unknown}</strong><small>вариантов</small></div>
+        </div>
+        {turnover.unknown>0&&<p className="warehouse-report-info">Есть непроверенные варианты. Показатели относятся только к подтверждённой части, не ко всему ассортименту.</p>}
+        <label>Найти модель <input type="search" value={query} onChange={e=>{setQuery(e.target.value);setVisible(30)}} placeholder="Название товара"/></label>
+        <div className="capital-turnover-list">{turnoverModels.slice(0,visible).map(r=><div key={r.key} className="capital-turnover-row"><div><strong>{r.name}</strong><small>{r.verified} из {r.variants} подтверждено{r.depleted?' · '+r.depleted+' распродано':''}</small></div><div><span>Средний остаток</span><b>{r.verified?decimal(r.average):'—'}</b></div><div><span>Выдано</span><b>{r.verified?num(r.issued):'—'}</b></div><div><span>{r.unknown?'Подтверждённая часть':'Оборотов'}</span><b>{r.ratio===null?'—':decimal(r.ratio)}</b></div></div>)}</div>
+        {turnoverModels.length>visible&&<button type="button" className="secondary" onClick={()=>setVisible(n=>n+30)}>Показать ещё модели ({turnoverModels.length-visible})</button>}
+        {!turnoverModels.length&&<p>Нет данных по выбранной категории.</p>}
+        <details><summary>Как рассчитывается</summary><p>{turnoverNote}</p></details>
+      </section>}
+      {view!=='turnover'&&<div className="warehouse-capital-models">
         <div className="warehouse-capital-models-head">
           <div><h3>{view==='frozen'?capitalRiskLabels[risk]:'Стоимость по моделям'}</h3>
             <p></p></div>
@@ -349,7 +368,7 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
         </div>
         {visible<found.length&&<button type="button" className="secondary warehouse-capital-more"
           onClick={()=>setVisible(v=>v+30)}>Показать ещё модели ({num(found.length-visible)})</button>}
-      </div>
+      </div>}
       {(capital.totals.negativeRows>0||capital.totals.overReservedRows>0)&&
         <div className="warehouse-capital-data-issues">
           Расхождения учёта: {num(capital.totals.negativeRows)} отрицательных остатков,

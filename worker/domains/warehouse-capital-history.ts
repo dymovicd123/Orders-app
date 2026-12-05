@@ -1,9 +1,14 @@
 import {coverageWindow} from './warehouse-stock-coverage.ts'
-import type {CapitalHistory,CapitalRiskState} from '../../shared/warehouse-capital-types.ts'
+import type {CapitalHistory,CapitalRiskState,CapitalTurnoverRow} from '../../shared/warehouse-capital-types.ts'
 
 export const capitalHistorySql=String.raw`
 WITH keys AS (
- SELECT DISTINCT variant_id FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique') AND variant_id IS NOT NULL AND quantity>0
+ SELECT variant_id FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique') AND variant_id IS NOT NULL AND (quantity<>0 OR reserved_quantity<>0)
+ UNION SELECT variant_id FROM inventory_movements WHERE inventory_source IN ('warehouse','boutique') AND variant_id IS NOT NULL AND (date(created_at,'+5 hours')>=?1 OR datetime(created_at) IS NULL)
+ UNION SELECT di.variant_id FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id WHERE di.source_type IN ('warehouse','boutique') AND di.variant_id IS NOT NULL AND d.dispatch_date>=?1 AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity
+ UNION SELECT oi.variant_id FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.variant_id IS NOT NULL AND COALESCE(oi.is_workshop,0)=0 AND COALESCE(NULLIF(oi.source_type,''),'warehouse') IN ('warehouse','boutique')
+ AND o.order_status<>'deleted' AND o.shipping_status IN ('sent','partially_sent') AND (SUBSTR(o.shipping_date,1,10)>=?1 OR COALESCE(o.shipping_date,'')='') AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
+ AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
 ), points AS (
  SELECT 'warehouse' AS source UNION ALL SELECT 'boutique'
 ), current_stock AS (
@@ -90,19 +95,48 @@ WITH keys AS (
   AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
   AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
  GROUP BY oi.variant_id
+), period_dispatch AS (
+ SELECT di.variant_id,di.movement_id,di.source_type,di.quantity-di.cancelled_quantity AS units,d.dispatch_date AS day
+ FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+ WHERE di.source_type IN ('warehouse','boutique') AND di.variant_id IS NOT NULL
+ AND d.dispatch_date BETWEEN ?1 AND ?2 AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity
+), dispatch_checks AS (
+ SELECT d.variant_id,SUM(d.units) AS units,
+ SUM(CASE WHEN m.id IS NULL OR m.variant_id IS NOT d.variant_id OR m.inventory_source<>d.source_type OR m.movement_type<>'sale'
+ OR m.quantity_delta IS NULL OR m.quantity_delta<>-d.units OR date(m.created_at,'+5 hours') IS NOT d.day
+ OR (SELECT COUNT(*) FROM order_dispatch_items other JOIN order_dispatches od ON od.id=other.dispatch_id
+     WHERE other.movement_id=d.movement_id AND od.status<>'cancelled' AND other.quantity>other.cancelled_quantity)<>1
+ THEN 1 ELSE 0 END) AS errors
+ FROM period_dispatch d LEFT JOIN inventory_movements m ON m.id=d.movement_id GROUP BY d.variant_id
+), completed_sales AS (
+ SELECT variant_id,SUM(CASE WHEN movement_type='sale' AND delta<0 THEN -delta ELSE 0 END) AS units
+ FROM recent WHERE day<=?2 GROUP BY variant_id
+), legacy_checks AS (
+ SELECT oi.variant_id,COUNT(*) AS n
+ FROM order_items oi JOIN orders o ON o.id=oi.order_id
+ WHERE o.order_status<>'deleted' AND o.shipping_status IN ('sent','partially_sent')
+ AND (SUBSTR(o.shipping_date,1,10) BETWEEN ?1 AND ?2 OR COALESCE(o.shipping_date,'')='')
+ AND COALESCE(oi.is_workshop,0)=0 AND COALESCE(NULLIF(oi.source_type,''),'warehouse') IN ('warehouse','boutique')
+ AND oi.variant_id IS NOT NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
+ AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
+ AND COALESCE((SELECT SUM(di.quantity-di.cancelled_quantity) FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+ WHERE d.order_id=o.id AND di.order_item_id=oi.id AND di.variant_id=oi.variant_id AND di.source_type=COALESCE(NULLIF(oi.source_type,''),'warehouse')
+ AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity),0)<>oi.quantity
+ GROUP BY oi.variant_id
 )
-SELECT b.variant_id AS variantId,v.product_id AS productId,b.opening,b.current_qty AS currentQuantity,
+SELECT b.variant_id AS variantId,v.product_id AS productId,COALESCE(p.name,'Без привязки к модели') AS product,v.category AS category,b.opening,b.current_qty AS currentQuantity,
  (b.opening*(julianday(COALESCE(x.first_day,date(?2,'+1 day')))-julianday(?1))+COALESCE(x.unit_days,0))/(julianday(?2)-julianday(?1)+1) AS averageQuantity,
  (CASE WHEN b.opening>0 THEN julianday(COALESCE(x.first_day,date(?2,'+1 day')))-julianday(?1) ELSE 0 END)+COALESCE(x.positive_days,0) AS availableDays,
  MIN(b.opening,COALESCE(d.minimum,b.opening)) AS minimum,
  b.errors+COALESCE(m.errors,0)+COALESCE(t.n,0)+COALESCE(i.n,0) AS errors,
  COALESCE(m.external_additions,0) AS additions,COALESCE(m.sale_movement_units,0) AS movementSales,
  COALESCE(j.units,0) AS journalIssued,COALESCE(l.units,0) AS legacyUnits,
- m.last_movement AS lastMovement,j.last_dispatch AS lastDispatch
-FROM balance_summary b LEFT JOIN catalog_variants v ON v.id=b.variant_id LEFT JOIN exposure x ON x.variant_id=b.variant_id LEFT JOIN movement_summary m ON m.variant_id=b.variant_id
+ m.last_movement AS lastMovement,j.last_dispatch AS lastDispatch,
+ COALESCE(dc.units,0) AS periodIssued,COALESCE(dc.errors,0)+COALESCE(lc.n,0)+CASE WHEN COALESCE(dc.units,0)<>COALESCE(cs.units,0) THEN 1 ELSE 0 END AS turnoverErrors
+FROM balance_summary b LEFT JOIN catalog_variants v ON v.id=b.variant_id LEFT JOIN catalog_products p ON p.id=v.product_id LEFT JOIN exposure x ON x.variant_id=b.variant_id LEFT JOIN movement_summary m ON m.variant_id=b.variant_id
  LEFT JOIN transfer_errors t ON t.variant_id=b.variant_id LEFT JOIN daily_min d ON d.variant_id=b.variant_id
  LEFT JOIN invalid_dates i ON i.variant_id=b.variant_id LEFT JOIN dispatch j ON j.variant_id=b.variant_id
- LEFT JOIN legacy l ON l.variant_id=b.variant_id
+ LEFT JOIN legacy l ON l.variant_id=b.variant_id LEFT JOIN dispatch_checks dc ON dc.variant_id=b.variant_id LEFT JOIN completed_sales cs ON cs.variant_id=b.variant_id LEFT JOIN legacy_checks lc ON lc.variant_id=b.variant_id
 LIMIT 20001
 `
 export const capitalHistoryQualitySql=String.raw`
@@ -118,7 +152,7 @@ SELECT
     AND oi.variant_id IS NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
     AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))) AS unlinkedOrders
 `
-export type CapitalHistoryRaw={variantId:number;productId?:number|null;averageQuantity?:number|null;availableDays?:number|null;opening:number|null;currentQuantity:number;minimum:number|null;errors:number;additions:number;movementSales:number;journalIssued:number;legacyUnits:number;lastMovement:string|null;lastDispatch:string|null}
+export type CapitalHistoryRaw={variantId:number;productId?:number|null;product?:string;category?:string|null;periodIssued?:number;turnoverErrors?:number;averageQuantity?:number|null;availableDays?:number|null;opening:number|null;currentQuantity:number;minimum:number|null;errors:number;additions:number;movementSales:number;journalIssued:number;legacyUnits:number;lastMovement:string|null;lastDispatch:string|null}
 export type CapitalHistoryQuality={unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number;unscoped?:number;affectedProductIds?:number[]}
 export const capitalHistoryScopeSql=String.raw`
 WITH unlinked AS (
@@ -171,6 +205,10 @@ export function classifyCapitalHistory(raw:CapitalHistoryRaw|undefined,physical:
  }
  const verified=state!=='unknown';
  return {...base,state,averageQuantity:verified?raw?.averageQuantity??null:null,availableDays:verified?raw?.availableDays??null:null}
+}
+export function capitalTurnoverRow(raw:CapitalHistoryRaw,quality:CapitalHistoryQuality|null):CapitalTurnoverRow{
+ const reliable=!!raw.productId&&raw.errors===0&&!capitalHistoryBlocked(raw,quality)&&raw.averageQuantity!=null&&Number.isFinite(raw.averageQuantity)&&raw.averageQuantity>=0&&raw.minimum!==null&&raw.minimum>=0&&raw.opening!==null&&raw.turnoverErrors===0&&raw.periodIssued!=null&&Number.isSafeInteger(raw.periodIssued)&&raw.periodIssued>=0
+ return {variantId:raw.variantId,productId:raw.productId??null,product:raw.product||'Без привязки к модели',category:raw.category||'unknown',currentQuantity:raw.currentQuantity,averageQuantity:reliable?raw.averageQuantity!:null,issued:reliable?raw.periodIssued!:null}
 }
 export async function readCapitalHistory(db:D1Database,days:60|90,now:Date){
  const {start,end}=coverageWindow(now,days)
