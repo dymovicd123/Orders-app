@@ -25,6 +25,8 @@ import { correctPhysicalBeforeAdminDelete } from './domains/admin-delete-physica
 import { executeAdminDeleteChainStep, readActiveAdminDeleteChain } from './domains/admin-delete-execute.ts'
 import { listCityReportOrders, listFinanceReports } from './domains/finance-reports.ts'
 import { listWarehouseDemand } from './domains/warehouse-demand.ts'
+import {handleProfitPeriod} from './domains/business-profit.ts'
+import {readBusinessPerformance} from './domains/business-performance.ts'
 import { readWarehouseCapital } from './domains/warehouse-capital.ts'
 import { listProductKpis, removeProductKpi, saveProductKpi } from './domains/product-kpi.ts'
 import { applyInventoryMovement, applyInventoryTransfer, applyPendingInventoryWriteoffs, ArrivalRecoveryRequiredError, getInventoryControlSettings, reverseInventoryMovementOperation, updateInventoryControlSettings } from './domains/inventory-movement.ts'
@@ -605,10 +607,19 @@ export default {
         return json(result, result.ok ? undefined : { status: 400 });
       }
       // Read-only stock valuation. Catalog costs are administrator-confidential.
+      if (url.pathname === '/api/reports/business-profit')return handleProfitPeriod(env.DB,request,authUser);
+      if (url.pathname === '/api/reports/business-performance' && request.method === 'GET') {
+        const denied=requireAdminUser(authUser,'Прибыльность доступна только администратору.');
+        if(denied)return denied;
+        const result=await readBusinessPerformance(env.DB,url,'shipment',true);
+        return json(result,result.ok?undefined:{status:400});
+      }
       if (url.pathname === '/api/reports/warehouse-capital' && request.method === 'GET') {
         const denied = requireAdminUser(authUser, 'Себестоимость и оценка запасов доступны только администратору.');
         if (denied) return denied;
-        return json(await readWarehouseCapital(env.DB));
+        const days=url.searchParams.get('days')||'90';
+        if(days!=='60'&&days!=='90')return json({ok:false,message:'Выберите 60 или 90 дней.'},{status:400});
+        return json(await readWarehouseCapital(env.DB,days==='60'?60:90));
       }
 
       if (url.pathname === '/api/reports/city-orders' && request.method === 'GET') {
