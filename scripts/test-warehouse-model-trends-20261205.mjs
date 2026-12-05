@@ -23,7 +23,7 @@ const entry=`
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {InventoryDemandStatistics} from './src/features/inventory/views/InventoryDemandStatistics'
-window.fetch=async url=>{const p=new URL(String(url),location.origin).searchParams;window.lastMode=p.get('mode');window.lastChannel=p.get('channel');window.lastDays=p.get('days');return Response.json(window.lastMode==='trends'?{...${JSON.stringify(fixture)},channel:window.lastChannel,days:Number(window.lastDays)}:{ok:true,rows:[]})}
+window.fetch=async url=>{const p=new URL(String(url),location.origin).searchParams;window.lastMode=p.get('mode');window.lastChannel=p.get('channel');window.lastDays=p.get('days');window.lastMonth=p.get('month');return Response.json(window.lastMode==='trends'?{...${JSON.stringify(fixture)},channel:window.lastChannel,days:Number(window.lastDays)}:{ok:true,rows:[]})}
 createRoot(document.getElementById('mount')).render(<InventoryDemandStatistics active={true}/>)
 `
 const bundle=await build({stdin:{contents:entry,loader:'jsx',resolveDir:process.cwd(),sourcefile:'trend-test.jsx'},bundle:true,write:false,outdir:dir,format:'iife',platform:'browser',jsx:'automatic',logLevel:'error'})
@@ -41,7 +41,7 @@ const button=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.t
  check(model.textContent.includes('+50%'),'relative change')
  await click(model);check(document.querySelector('.trend-detail').textContent.includes('Средняя цена'),'detail')
  await click(button('Опт'));check(window.lastChannel==='wholesale','channel filter')
- await click(button('60 дней'));check(window.lastDays==='60','equal-period request')
+ check(/^\\d{4}-\\d{2}$/.test(window.lastMonth),'default calendar month');await click(button('По дням'));await click(button('60 дней'));check(window.lastDays==='60'&&window.lastMonth===null,'equal-period request');await click(button('По месяцам'));check(window.lastMonth!==null&&!!document.querySelector('.trend-filters input[type=month]'),'calendar restored')
  check(!document.querySelector('.trend-filters select option[value=shipped]'),'no shipment selector'); const source=[...document.querySelectorAll('.trend-filters select')][0];source.value='warehouse';source.dispatchEvent(new Event('change',{bubbles:true}));await wait(100)
  check(document.querySelectorAll('.trend-model').length===3,'source filter')
  check(document.documentElement.scrollWidth<=window.innerWidth+2,'no page overflow')
