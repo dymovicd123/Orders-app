@@ -311,7 +311,7 @@ export function buildDemandStatisticsXlsx(args:{
     ],
     'Выборка: '+labelScope(choice.scope)+' · '+labelSource(choice.source)+
     ' · '+labelCategory(choice.category)+' · '+demandChannelLabel(choice.channel)+'\nЗаказов по каналу за весь период: оформлено '+
-    integerRu(demand.periodOrderCount||0)+', отправлено '+
+    integerRu(demand.periodOrderCount||0)+', полностью отправлено за период '+
     integerRu(demand.periodShippedOrderCount||0)+'. Сформировано: '+
     (args.generatedAt||new Date().toISOString()),
   )

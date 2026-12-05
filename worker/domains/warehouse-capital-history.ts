@@ -174,7 +174,9 @@ WITH unlinked AS (
   AND oi.variant_id IS NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
   AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
 ), scoped AS (
- SELECT CASE WHEN p.id>0 AND TRIM(COALESCE(u.snapshot,''))<>'' AND TRIM(u.snapshot)=TRIM(p.name) THEN p.id ELSE NULL END AS productId
+ SELECT CASE WHEN p.id>0 AND TRIM(COALESCE(u.snapshot,''))<>'' AND TRIM(u.snapshot)=TRIM(p.name) THEN p.id
+ WHEN u.product_id IS NULL AND TRIM(COALESCE(u.snapshot,''))<>'' THEN (SELECT CASE WHEN COUNT(*)=1 THEN MIN(cp.id) END FROM catalog_products cp WHERE TRIM(cp.name)=TRIM(u.snapshot))
+ ELSE NULL END AS productId
  FROM unlinked u LEFT JOIN catalog_products p ON p.id=u.product_id
 )
 SELECT productId,COUNT(*) AS n FROM scoped GROUP BY productId LIMIT 20001
