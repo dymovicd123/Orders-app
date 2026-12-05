@@ -26,6 +26,6 @@ export function modelTrends(data:TrendResponse,choice:TrendChoice){
    }
  }
  const missing=(data.currentQuality?.missingOrders??0)+(data.previousQuality?.missingOrders??0)>0
- const models=[...map.values()].map(m=>({...m,delta:m.current.sold-m.previous.sold,percent:missing?null:changePercent(m.current.sold,m.previous.sold),status:trendStatus(m.current.sold,m.previous.sold)})).sort((a,b)=>b.current.sold-a.current.sold||b.previous.sold-a.previous.sold||a.name.localeCompare(b.name,'ru'))
+ const models=[...map.values()].map(m=>({...m,delta:m.current.sold-m.previous.sold,percent:missing?null:changePercent(m.current.sold,m.previous.sold),status:m.current.sold===0&&m.previous.sold===0&&(m.current.returned>0||m.previous.returned>0)?'Только возвраты':trendStatus(m.current.sold,m.previous.sold)})).sort((a,b)=>b.current.sold-a.current.sold||b.previous.sold-a.previous.sold||a.name.localeCompare(b.name,'ru'))
  return {current,previous,models,delta:current.sold-previous.sold,percent:missing?null:changePercent(current.sold,previous.sold),missing,up:models.filter(m=>m.delta>0).length,down:models.filter(m=>m.delta<0).length}
 }

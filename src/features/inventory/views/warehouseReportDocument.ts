@@ -452,6 +452,7 @@ function coverageTile(r:Row):TableCell{
   paragraph('Остаток: '+fmt(r.physical)+' · Резерв: '+fmt(r.reserved),{size:16,after:40}),
   paragraph('Розница: '+fmt(r.retailIssued??null)+' · Опт: '+fmt(r.wholesaleIssued??null)+' · Замены: '+fmt(r.replacementIssued??null),{size:16,after:40}),
   paragraph('Скорость: '+fmt(r.rate,2)+' шт./день (обычная розница)',{size:16,after:40}),
+  ...(r.forecastAvailableDays!=null?[paragraph('Окно: '+r.forecastDays+' дн. · в наличии: '+r.forecastAvailableDays+' дн. · выдачи: '+(r.forecastIssued??'—'),{size:15,after:40})]:[]),
   paragraph(variantState(r)+(r.active?'':' · Архивный'),{size:15,color,after:0}),
  ],fill,{width:25})
 }

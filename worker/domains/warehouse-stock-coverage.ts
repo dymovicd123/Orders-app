@@ -139,6 +139,7 @@ function exposureForecast(row:CoverageRaw, days:30|90, reserveModel:boolean, his
  const available=verifiedAvailableDays(row,exposure,days)
  const details={forecastDays:days,forecastAvailableDays:available,forecastIssued:row.regularRetailIssued}
  if(base.free===null||base.free<=0||!row.active)return {...base,...details,rate:null}
+ if(!historyIncomplete&&row.regularRetailIssued===0)return {...base,...details,rate:null,daysLeft:null}
  if(historyIncomplete||available===null)return {...base,...details,rate:null,daysLeft:null,risk:'insufficient',forecastState:'history-gap' as const}
  const enough=available>=7&&row.regularRetailIssued>=5&&row.regularRetailDays>=3&&row.regularRetailOrders>=3
  const rate=available>0&&row.regularRetailIssued>0?row.regularRetailIssued/available:null
@@ -148,7 +149,7 @@ function exposureForecast(row:CoverageRaw, days:30|90, reserveModel:boolean, his
 }
 export function unifiedCoverageMetrics(row:CoverageRaw, reserveModel:boolean, historyIncomplete:boolean, longer?:CoverageRaw, longerIncomplete=true, exposure?:StockExposure, longerExposure?:StockExposure){
  const recent=exposureForecast(row,30,reserveModel,historyIncomplete,exposure)
- if(recent.forecastState==='insufficient'&&row.regularRetailIssued>0&&!historyIncomplete&&!longerIncomplete&&longer){
+ if(recent.forecastState==='insufficient'&&row.regularRetailIssued>0&&!historyIncomplete&&!longerIncomplete&&longer&&longer.variantId===row.variantId&&longer.physical===row.physical&&longer.reserved===row.reserved&&longer.activeReserved===row.activeReserved){
    const estimate=exposureForecast(longer,90,reserveModel,false,longerExposure)
    if(estimate.forecastState==='estimated')return {...recent,rate:estimate.rate,daysLeft:estimate.daysLeft,risk:estimate.risk,forecastState:estimate.forecastState,forecastDays:estimate.forecastDays,forecastAvailableDays:estimate.forecastAvailableDays,forecastIssued:estimate.forecastIssued}
  }

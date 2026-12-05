@@ -552,15 +552,15 @@ export function buildStockCoverageXlsx(args:CoverageReportArgs):Uint8Array{
      for(const c of groupColors(g.rows)){
        colorRecords.push([T(model.name),T(g.title),T(c.name),...coverageSummaryCells(c.rows)])
        for(const r of c.rows){
-         const record=[T(model.name),T(categoryLabel(r.category)),T(r.gender||'Не указан'),T(r.material||'Не указан'),T(r.length||'Не указана'),T(colorTitle(r)),T(sizeTitle(r)),coverageNumber(r.physical),coverageNumber(r.reserved),coverageNumber(r.free),N(r.issued),coverageNumber(r.retailIssued??null),coverageNumber(r.wholesaleIssued??null),coverageNumber(r.unknownChannelIssued??null),coverageNumber(r.replacementIssued??null),coverageNumber(r.regularRetailIssued??null),T(r.lastIssueDate??'—'),coverageNumber(r.rate,true),coverageNumber(r.daysLeft,true),coverageStateCell(r),T(r.active?'Активный':'Архивный')]
+         const record=[T(model.name),T(categoryLabel(r.category)),T(r.gender||'Не указан'),T(r.material||'Не указан'),T(r.length||'Не указана'),T(colorTitle(r)),T(sizeTitle(r)),coverageNumber(r.physical),coverageNumber(r.reserved),coverageNumber(r.free),N(r.issued),coverageNumber(r.retailIssued??null),coverageNumber(r.wholesaleIssued??null),coverageNumber(r.unknownChannelIssued??null),coverageNumber(r.replacementIssued??null),coverageNumber(r.regularRetailIssued??null),T(r.lastIssueDate??'—'),coverageNumber(r.rate,true),coverageNumber(r.daysLeft,true),coverageNumber(r.forecastDays??null),coverageNumber(r.forecastAvailableDays??null),coverageNumber(r.forecastIssued??null),coverageStateCell(r),T(r.active?'Активный':'Архивный')]
          variantRecords.push(record)
          if(r.risk==='empty'||r.risk==='low'||r.risk==='check'||(r.free!==null&&r.free<0))riskRecords.push(record)
        }
      }
    }
  }
- const detailHeaders=['Модель','Категория','Пол','Материал','Длина','Цвет','Размер','Остаток','Резерв','Свободно','Выдано','Розница','Опт','Канал неизвестен','Из них замены','Обычная розница','Последняя выдача','Розница/день','Дней запаса','Состояние','Каталог']
- const detailWidths=[35,17,12,24,20,23,15,13,13,14,13,13,13,18,18,18,18,14,16,34,15]
+ const detailHeaders=['Модель','Категория','Пол','Материал','Длина','Цвет','Размер','Остаток','Резерв','Свободно','Выдано','Розница','Опт','Канал неизвестен','Из них замены','Обычная розница','Последняя выдача','Розница/день','Дней запаса','Окно прогноза, дн.','Дней физ. наличия','Выдано для прогноза','Состояние','Каталог']
+ const detailWidths=[35,17,12,24,20,23,15,13,13,14,13,13,13,18,18,18,18,14,16,18,18,20,34,15]
  return packageSheets([overview,
  reportSheet('Модели','ЗАПАСЫ ПО МОДЕЛЯМ',sub,['Модель',...coverageHeaders],modelRecords,[38,...coverageWidths]),
  reportSheet('Исполнения','МОДЕЛЬ · МАТЕРИАЛ · ДЛИНА',sub,['Модель','Исполнение',...coverageHeaders],groupRecords,[35,52,...coverageWidths]),
