@@ -31,6 +31,11 @@ INSERT INTO order_items(id,order_id,quantity,product_id) VALUES
 INSERT INTO returns VALUES(101,'completed'),(102,'cancelled'),(103,'completed');
 INSERT INTO return_items VALUES(11,101,1),(12,102,1),(15,103,1);
 INSERT INTO exchanges VALUES(103,'completed');
+ALTER TABLE returns ADD COLUMN order_id INTEGER; UPDATE returns SET order_id=CASE id WHEN 101 THEN 1 WHEN 102 THEN 2 ELSE 5 END;
+ALTER TABLE return_items ADD COLUMN id INTEGER; UPDATE return_items SET id=rowid;
+ALTER TABLE return_items ADD COLUMN contract_quantity_applied INTEGER DEFAULT 0;
+ALTER TABLE order_items ADD COLUMN stock_writeoff_status TEXT;
+CREATE TABLE return_v2_legacy_baseline_items(return_item_id INTEGER,order_item_id INTEGER,quantity INTEGER);
 `)
 const db={
   prepare(source){
@@ -60,4 +65,13 @@ sql.exec("UPDATE returns SET status='completed' WHERE id=102")
 assert.equal(await check(4),4)
 sql.exec("UPDATE returns SET status='cancelled' WHERE id=101")
 assert.equal(await check(5),5)
+// Contract V2 already reduced quantity. Legacy baseline provides equivalent evidence.
+sql.exec("UPDATE order_items SET quantity=1 WHERE id=12; UPDATE return_items SET contract_quantity_applied=1 WHERE return_id=102")
+assert.equal(await check(5),5)
+sql.exec("UPDATE return_items SET contract_quantity_applied=0 WHERE return_id=102; INSERT INTO return_v2_legacy_baseline_items SELECT id,order_item_id,quantity FROM return_items WHERE return_id=102")
+assert.equal(await check(5),5)
+sql.exec("UPDATE order_items SET stock_writeoff_status='replaced_edit' WHERE id=15")
+assert.equal(await check(4),4)
+sql.exec("UPDATE orders SET sales_channel='wholesale' WHERE id=2")
+assert.equal(await check(3),3)
 console.log('MAIN_KPI_UNSHIPPED_NET_SQLITE_PASSED')
