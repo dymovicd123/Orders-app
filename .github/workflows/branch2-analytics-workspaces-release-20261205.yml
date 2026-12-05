@@ -1,4 +1,4 @@
-name: Branch2 automatic profitability read-only verification
+name: Branch2 realized profitability read-only verification
 on:
   pull_request:
     branches: [branch2]
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 23d2e56a7e27a2078cef453cb614d354e3aac5fe
+          ref: 6ce0a75c606fffb1deca2460f2cdc149ba49e0d3
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -46,6 +46,9 @@ jobs:
             assert.equal(a.result,a.gross-a.expenseTotal)
             assert.equal(a.gross,a.coveredRevenue-a.knownCost)
             assert.equal(a.expenseTotal,a.expenseLines.filter(x=>x.included).reduce((n,x)=>n+x.amount,0))
+            assert.equal(data.variants.reduce((n,r)=>n+r.revenue,0),data.orderRevenue)
+            assert.equal(data.variants.filter(r=>r.cost!==null).reduce((n,r)=>n+r.cost,0),a.knownCost)
+            console.log('REALIZATION',JSON.stringify({startDate,endDate,quality:data.realization,variants:data.variants.length}))
             console.log('PROFIT_PREFLIGHT',JSON.stringify({startDate,endDate,orders:data.orderCount,revenue:data.orderRevenue,covered:a.coveredRevenue,cost:a.knownCost,expenseTotal:a.expenseTotal,result:a.result,net:a.net,issues:a.issues,groups:a.expenseGroups}))
           }
           console.log('READ_ONLY_OK',JSON.stringify({queries,rowsRead}))
