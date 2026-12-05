@@ -38,7 +38,8 @@ export function automaticProfit(data:PerformanceSnapshot,e:AutoProfitEvidence):A
  const expenseTotal=expenseGroups.reduce((n,r)=>n+r.amount,0),tax=groups.get('tax')||0
  const result=gross-expenseTotal
  const issues:string[]=[]
- if(data.unknownQuantity||data.unallocatedOrders||missingRevenue||coveredRevenue!==data.orderRevenue)issues.push('Не вся себестоимость известна')
+ if(data.unknownQuantity||missingRevenue||coveredRevenue!==data.orderRevenue)issues.push('Не вся себестоимость известна')
+ if(data.unallocatedOrders&&!data.realization)issues.push('Есть заказы без полной истории')
  if(data.retainedOrders)issues.push('Есть заказы без детализации')
  if(e.partialOrders)issues.push('Отправки без полной истории: '+e.partialOrders)
  if(e.returnsCount)issues.push('Возвраты без подтверждённой истории: '+e.returnsCount)

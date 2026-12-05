@@ -42,7 +42,7 @@ export function InventoryModelProfitability(){
    .catch(e=>{if(!ctrl.signal.aborted)setError(String(e.message||e))}).finally(()=>{if(!ctrl.signal.aborted)setLoading(false)})
   return ()=>ctrl.abort()
  },[startDate,endDate,channel,refresh])
- const rows:ProfitVariant[]=data?.variants||[]
+ const rows=useMemo<ProfitVariant[]>(()=>data?.variants||[],[data])
  const filtered=useMemo(()=>rows.filter(r=>r.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))),[rows,query])
  const groups=useMemo(()=>profitGroups(filtered,r=>r.modelKey,r=>r.name).sort((a,b)=>sort==='profit'?(b.profit??-Infinity)-(a.profit??-Infinity):sort==='margin'?(b.margin??-Infinity)-(a.margin??-Infinity):sort==='quantity'?b.quantity-a.quantity:b.revenue-a.revenue),[filtered,sort])
  const total=useMemo(()=>profitGroups(rows,()=> 'all',()=> 'Всего')[0],[rows])
