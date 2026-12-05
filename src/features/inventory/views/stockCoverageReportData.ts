@@ -8,7 +8,7 @@ export type Row = {
 }
 export type Coverage = {
   ok:boolean; message?:string; source:string; days:number; start:string; end:string; reserveModel:boolean;
-  gaps:{unjournaledLines:number;partiallyJournaledLines?:number;unidentifiedDispatches:number;unknownChannelDispatches?:number;unidentifiedStock:number}|null; historyIncomplete?:boolean; agingQuality?:{unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number}|null; rows:Row[]
+  gaps:{unjournaledLines:number;partiallyJournaledLines?:number;unidentifiedDispatches:number;unknownChannelDispatches?:number;unidentifiedStock:number}|null; historyIncomplete?:boolean; agingCostsVisible?:boolean; agingQuality?:{unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number}|null; rows:Row[]
 }
 export type Filter='all'|'attention'|'zero'|'check'|'ok'|'unknown'|'archived'|'idle'|'aging-unknown'
 export const labels:Record<string,string>={empty:'Нет свободных',low:'Риск дефицита',ok:'Есть запас',check:'Нужно сверить',archived:'Архивный вариант',insufficient:'Мало данных для прогноза','no-evidence':'Нет выдач в журнале','no-stock':'Нет свободных, спрос неизвестен','not-stocked':'Не числится на точке'}
@@ -95,7 +95,7 @@ export function coverageReportData(args:CoverageReportArgs){
  const selection=(coverageFilters.find(f=>f.key===filter)?.title||filter)+(query.trim()?' · поиск: '+query.trim():'')
  const gaps=coverage.gaps
  const notes=[
- ...(coverage.days>=60?['Без движения: активный свободный остаток, последнее зарегистрированное движение до начала периода, его итог совпадает с текущим остатком, нет более поздних выдач или отправленных позиций, включая сегодня. Это консервативный сигнал, не возраст конкретной единицы и не доказательство отсутствия спроса. Стоимость по текущей себестоимости каталога; неизвестные цены не подменяются нулём. При непривязанных операциях и неполной истории статус не подтверждён.']:[]),
+ ...(coverage.days>=60?['Без движения: активный свободный остаток, последнее зарегистрированное движение до начала периода, его итог совпадает с текущим остатком, нет более поздних выдач или отправленных позиций, включая сегодня. Это консервативный сигнал, не возраст конкретной единицы и не доказательство отсутствия спроса. Стоимость (для администратора) по текущей себестоимости каталога; неизвестные цены не подменяются нулём. При непривязанных операциях и неполной истории статус не подтверждён.']:[]),
  'Общий отток включает розницу, опт и неизвестный канал; замены — часть этого оттока, не прибавляются повторно. Прогноз ориентируется только на обычные розничные выдачи, без опта и связанных замен.',
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
  'Свободно по группе — сумма неотрицательных доступных остатков; нехватка резерва учитывается отдельно. Темп — обычные розничные выдачи / дни периода. Дни запаса рассчитываются при отсутствии выявленных пробелов и не менее 5 единиц, 3 дат и 3 заказов. При нулевом свободном остатке и зарегистрированном оттоке — 0 дней.',

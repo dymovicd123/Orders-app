@@ -17,7 +17,7 @@ function Availability({rows}:{rows:Row[]}){
     {known<active.length&&<small>{active.length-known} без данных об остатке</small>}
   </span>
 }
-function CompactVariants({name,rows,matched,days,filtered}:{name:string;rows:Row[];matched:ReadonlySet<number>;days:number;filtered:boolean}){
+function CompactVariants({name,rows,matched,days,filtered,allowCost}:{name:string;rows:Row[];matched:ReadonlySet<number>;days:number;filtered:boolean;allowCost:boolean}){
   const groups=useMemo(()=>variantGroups(rows),[rows])
   const first=groups.find(g=>g.rows.some(r=>matched.has(r.variantId)))?.key||groups[0]?.key||''
   const [execution,setExecution]=useState(first)
@@ -86,7 +86,7 @@ function CompactVariants({name,rows,matched,days,filtered}:{name:string;rows:Row
               {current&&<div className="coverage-size-detail" aria-live="polite">
                 <div className="coverage-size-detail-head"><div><strong>{c.name} · Размер {sizeTitle(current)}</strong><small>{variantState(current)}</small></div><button type="button" className="secondary" onClick={()=>setSelected(null)}>Закрыть</button></div>
                 <div className="coverage-size-detail-metrics"><Metric label="Остаток" value={fmt(current.physical)}/><Metric label="Резерв" value={fmt(current.reserved)}/><Metric label="Свободно" value={fmt(current.free===null?null:Math.max(0,current.free))}/><Metric label="Выдано" value={fmt(current.issued)}/><Metric label="Розница/день" value={fmt(current.rate,2)}/><Metric label="Дней запаса" value={fmt(current.daysLeft,1)}/></div>
-                {current.agingState&&current.agingState!=='not-applicable'&&<div className="coverage-size-detail-metrics"><Metric label="Движение остатка" value={current.agingState==='idle'?'Без движения':current.agingState==='recent'?'Было движение':'История не подтверждена'}/><Metric label="Последнее движение" value={current.lastMovement||'—'}/><Metric label="Последнее увеличение" value={current.lastAddition||'—'}/><Metric label="Текущая себестоимость" value={current.currentUnitCost==null?'—':fmt(current.currentUnitCost)+' ₸'}/>{current.agingState==='idle'&&<Metric label="Стоимость свободного остатка" value={current.idleCost==null?'—':fmt(current.idleCost)+' ₸'}/>}</div>}
+                {current.agingState&&current.agingState!=='not-applicable'&&<div className="coverage-size-detail-metrics"><Metric label="Движение остатка" value={current.agingState==='idle'?'Без движения':current.agingState==='recent'?'Было движение':'История не подтверждена'}/><Metric label="Последнее движение" value={current.lastMovement||'—'}/><Metric label="Последнее увеличение" value={current.lastAddition||'—'}/>{allowCost&&<Metric label="Текущая себестоимость" value={current.currentUnitCost==null?'—':fmt(current.currentUnitCost)+' ₸'}/>}{allowCost&&current.agingState==='idle'&&<Metric label="Стоимость свободного остатка" value={current.idleCost==null?'—':fmt(current.idleCost)+' ₸'}/>}</div>}
                 {current.free!==null&&current.free<0&&<small className="coverage-signal-check">Нехватка для резерва: {-current.free} шт.</small>}
                 <div className="coverage-size-detail-metrics"><Metric label="Розница" value={fmt(current.retailIssued??null)}/><Metric label="Опт" value={fmt(current.wholesaleIssued??null)}/><Metric label="Из них замены" value={fmt(current.replacementIssued??null)}/>{!!current.unknownChannelIssued&&<Metric label="Канал неизвестен" value={fmt(current.unknownChannelIssued)}/>}<Metric label="Обычная розница" value={fmt(current.regularRetailIssued??null)}/><Metric label="Последняя выдача" value={current.lastIssueDate?.split('-').reverse().join('.')||'—'}/></div>
                 {(current.forecastState==='insufficient'||current.forecastState==='history-gap')&&<small>{forecastHint(current)}</small>}
@@ -176,8 +176,8 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
       {days>=60&&<div className="coverage-aging-summary">
         <div className="coverage-aging-title"><strong>Запасы без движения · {days} дней</strong><small>По подтверждённой истории остатка</small></div>
         <button type="button" className="coverage-aging-choice" aria-pressed={filter==='idle'} onClick={()=>chooseFilter('idle')}><Metric label="Без движения" value={channels.idleCount+' вар. · '+channels.idleQuantity+' шт.'}/></button>
-        <Metric label="По текущей себестоимости" value={channels.idleQuantity>channels.idleUnknownCost?fmt(channels.idleCost)+' ₸':'—'}/>
-        {channels.idleUnknownCost>0&&<Metric label="Без себестоимости" value={channels.idleUnknownCost+' шт.'}/>}
+        {data.agingCostsVisible&&<Metric label="По текущей себестоимости" value={channels.idleQuantity>channels.idleUnknownCost?fmt(channels.idleCost)+' ₸':'—'}/>}
+        {data.agingCostsVisible&&channels.idleUnknownCost>0&&<Metric label="Без себестоимости" value={channels.idleUnknownCost+' шт.'}/>}
         <button type="button" className="coverage-aging-choice" aria-pressed={filter==='aging-unknown'} onClick={()=>chooseFilter('aging-unknown')}><Metric label="История не подтверждена" value={channels.agingUnknown+' вар.'}/></button>
         <small className="coverage-aging-note">Нет зарегистрированного движения с начала периода; это не точный возраст каждой единицы. {data.agingQuality&&(data.agingQuality.unlinkedMovements+data.agingQuality.unlinkedDispatch+data.agingQuality.unlinkedOrders>0)?'Есть операции без привязки к товару.':''}</small>
       </div>}
@@ -207,7 +207,7 @@ export function InventoryStockCoverage({active}:{active:boolean}) {
               {filter==='idle'?<Metric label="Без движения в выборке" value={totalsFor(g.rows).idleQuantity+' шт.'}/>:<Availability rows={full.rows}/>}
               <span className="coverage-open-label">{open?'Свернуть ↑':'Варианты ↓'}</span>
             </button>
-            {open&&<CompactVariants name={g.name} rows={full.rows} matched={matched} days={days} filtered={filter!=='all'||!!query.trim()}/>}
+            {open&&<CompactVariants allowCost={!!data.agingCostsVisible} name={g.name} rows={full.rows} matched={matched} days={days} filtered={filter!=='all'||!!query.trim()}/>}
           </article>
         })}
         {!shown.length&&<div className="coverage-empty-message"><strong>{query?'Ничего не найдено':'Нет подходящих товаров'}</strong><p>{query?'Попробуйте изменить запрос.':'Можно посмотреть другие группы или все товары.'}</p>{filter!=='all'&&<button type="button" className="secondary" onClick={()=>chooseFilter('all')}>Все товары</button>}</div>}

@@ -33,7 +33,7 @@ WITH stocked AS (
 )
 SELECT s.variant_id AS variantId,m.quantity_after AS lastQuantity,m.local_stamp AS lastMovement,
  m.last_addition AS lastAddition,COALESCE(m.invalid_history,0) AS invalidHistory,
- COALESCE(d.units,0) AS recentDispatch,COALESCE(o.n,0) AS recentOrderLines,p.unit_cost AS currentUnitCost
+ COALESCE(d.units,0) AS recentDispatch,COALESCE(o.n,0) AS recentOrderLines,CASE WHEN ?3=1 THEN p.unit_cost ELSE NULL END AS currentUnitCost
 FROM stocked s
 LEFT JOIN movement_history m ON m.variant_id=s.variant_id AND m.rn=1
 LEFT JOIN recent_dispatch d ON d.variant_id=s.variant_id
@@ -72,9 +72,9 @@ export function agingMetrics(row:{free:number|null;physical:number|null;active:n
  return {agingState:state,lastMovement,lastAddition,currentUnitCost:cost,
    idleQuantity:state==='idle'?free:0,idleCost:state==='idle'&&cost!==null?free*cost:null};
 }
-export async function readStockAging(db:D1Database,source:string,start:string){
+export async function readStockAging(db:D1Database,source:string,start:string,allowCost=false){
  const [result,quality]=await Promise.all([
-   db.prepare(stockAgingSql).bind(source,start).all<AgingRaw>(),
+   db.prepare(stockAgingSql).bind(source,start,allowCost?1:0).all<AgingRaw>(),
    db.prepare(stockAgingQualitySql).bind(source,start).first<AgingQuality>()
  ]);
  const rows=result.results||[];

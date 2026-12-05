@@ -21,7 +21,7 @@ INSERT INTO orders VALUES(1,'active','sent','2026-11-15');
 INSERT INTO order_items VALUES(1,1,6,0,'warehouse',1,'written_off');
 `)
 const start='2026-10-06',binds={'?1':'warehouse','?2':start}
-const h=db.prepare(stockAgingSql).all(binds),q=db.prepare(stockAgingQualitySql).get(binds)
+const h=db.prepare(stockAgingSql).all({...binds,'?3':1}),q=db.prepare(stockAgingQualitySql).get(binds)
 const get=(id,physical,free=physical,quality=q)=>agingMetrics({physical,free,active:1},h.find(r=>r.variantId===id),start,quality)
 assert.equal(get(1,5,3).agingState,'idle');assert.equal(get(1,5,3).idleQuantity,3);assert.equal(get(1,5,3).idleCost,3000)
 assert.equal(get(2,2).agingState,'recent')
@@ -33,6 +33,7 @@ assert.equal(get(7,5).agingState,'recent')
 assert.equal(get(8,4).agingState,'idle')
 assert.equal(get(1,5,0).agingState,'not-applicable')
 assert.equal(get(1,5,3,{...q,unlinkedDispatch:1}).agingState,'unknown')
-assert.equal(db.prepare(stockAgingSql).all({...binds,'?1':'boutique'})[0].lastMovement.slice(0,10),'2026-11-01')
+assert.equal(db.prepare(stockAgingSql).all({...binds,'?1':'boutique','?3':1})[0].lastMovement.slice(0,10),'2026-11-01')
+assert.equal(db.prepare(stockAgingSql).all({...binds,'?3':0}).find(r=>r.variantId===1).currentUnitCost,null)
 assert(!/\b(?:INSERT|UPDATE|DELETE)\s+/i.test(stockAgingSql+stockAgingQualitySql))
 console.log('STOCK_AGING_ANCHOR_COST_RECENT_DISPATCH_LEGACY_LOCAL_DATE_SOURCE_PASS')
