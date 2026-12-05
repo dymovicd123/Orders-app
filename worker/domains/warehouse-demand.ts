@@ -1,3 +1,5 @@
+import {readModelTrendHistory} from './warehouse-model-trend-history.ts'
+import { readStockCoverage,coverageWindow } from './warehouse-stock-coverage.ts'
 // Stage05 v2: read-only demand by shipped order cohort; never reads inventory_stock.
 // The current order-item snapshot may include later exchanges, so this is not an immutable
 // sale-event ledger. We explicitly disclose that limitation in the response and UI.
@@ -16,9 +18,9 @@ WITH returns_by_item AS (
   GROUP BY ri.order_item_id
 ), sale_lines AS (
   SELECT
-    oi.id AS item_id, o.id AS order_id, o.external_id AS external_id,
+    oi.id AS item_id, o.id AS order_id, o.external_id AS external_id, oi.product_id AS product_id,
     SUBSTR(o.shipping_date, 1, 10) AS shipped_at,
-    o.order_date AS ordered_at,
+    o.order_date AS ordered_at, o.sales_channel AS sales_channel,
     o.total_amount AS order_total,
     COALESCE(NULLIF(TRIM(oi.product_name_snapshot), ''), 'Без названия') AS product,
     COALESCE(NULLIF(TRIM(oi.color_snapshot), ''), 'Не указан') AS color,
@@ -42,12 +44,13 @@ WITH returns_by_item AS (
   FROM order_items oi
   JOIN orders o ON o.id = oi.order_id
   LEFT JOIN returns_by_item rb ON rb.order_item_id = oi.id
-  WHERE o.order_status <> 'deleted'
+  WHERE o.order_status NOT IN ('deleted','cancelled')
     AND (
       (? = 'orders' AND o.order_date BETWEEN ? AND ?)
       OR (? = 'shipped' AND o.shipping_status = 'sent'
         AND SUBSTR(o.shipping_date, 1, 10) BETWEEN ? AND ?)
     )
+    AND (? = 'all' OR o.sales_channel = ?)
     AND oi.quantity > 0
     AND COALESCE(oi.stock_writeoff_status, '') NOT IN
       ('cancelled', 'replaced_edit', 'reversed_delete')
@@ -69,7 +72,7 @@ ORDER BY sold DESC, product ASC, color ASC, size ASC
 LIMIT 6001
 `;
 export const warehouseDemandOrdersSql = demandBaseSql + String.raw`
-SELECT item_id, order_id, external_id, shipped_at, ordered_at, product, color, size, material,
+SELECT item_id, order_id, external_id, shipped_at, ordered_at, sales_channel, product, color, size, material,
        length, gender, category, source, sold, returned, sold - returned AS net,
        recorded_price, price_discrepancy, order_total
 FROM sale_lines
@@ -77,6 +80,17 @@ WHERE product = ? AND color = ? AND size = ? AND material = ?
   AND length = ? AND gender = ? AND category = ? AND source = ?
 ORDER BY shipped_at DESC, item_id DESC
 LIMIT 51 OFFSET ?
+`;
+
+export const warehouseModelTrendSql = demandBaseSql + String.raw`
+SELECT COALESCE('product:'||sl.product_id,'name:'||sl.product) AS product_key,
+ COALESCE(NULLIF(TRIM(p.name),''),sl.product) AS product,source,
+ CASE WHEN sl.category IN ('adult','ВЗРОСЛЫЙ','Взрослый') THEN 'adult' WHEN sl.category IN ('child','ДЕТСКИЙ','Детский') THEN 'child' ELSE 'unknown' END AS category,
+ SUM(sold) AS sold,SUM(returned) AS returned,SUM(sold-returned) AS net,
+ SUM(CASE WHEN recorded_price IS NOT NULL THEN sold ELSE 0 END) AS priced_quantity,
+ SUM(CASE WHEN recorded_price IS NOT NULL THEN sold*recorded_price ELSE 0 END) AS known_revenue
+FROM sale_lines sl LEFT JOIN catalog_products p ON p.id=sl.product_id
+GROUP BY product_key,COALESCE(NULLIF(TRIM(p.name),''),sl.product),source,CASE WHEN sl.category IN ('adult','ВЗРОСЛЫЙ','Взрослый') THEN 'adult' WHEN sl.category IN ('child','ДЕТСКИЙ','Детский') THEN 'child' ELSE 'unknown' END ORDER BY product,source,category LIMIT 6001
 `;
 
 type DemandRow = Record<string, string | number | null>;
@@ -87,6 +101,18 @@ const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day)
   && new Date(day + 'T00:00:00Z').toISOString().slice(0, 10) === day;
 
 export async function listWarehouseDemand(db: D1Database, url: URL) {
+  if (url.searchParams.get('mode') === 'coverage') return readStockCoverage(db, url);
+  if(url.searchParams.get('mode')==='trends'){
+    const days=Number(url.searchParams.get('days')||30);
+    const channel=url.searchParams.get('channel')||'all';
+    const scope='orders';
+    if(![30,60,90].includes(days)||!['all','retail','wholesale'].includes(channel))return {ok:false,message:'Проверьте период и канал продаж.'};
+    const now=new Date(),current=coverageWindow(now,days),wide=coverageWindow(now,days*2);
+    const previous={start:wide.start,end:new Date(Date.parse(current.start+'T00:00:00Z')-86400000).toISOString().slice(0,10)};
+    const query=(p:{start:string;end:string})=>readModelTrendHistory(db,p.start,p.end,channel);
+    const [a,b]=await Promise.all([query(current),query(previous)]);
+    return {ok:true,days,current,previous,scope,channel,currentRows:a.rows,previousRows:b.rows,currentQuality:a.quality,previousQuality:b.quality};
+  }
   const start = txt(url.searchParams.get('start'));
   const end = txt(url.searchParams.get('end'));
   if (!validDay(start) || !validDay(end) || start > end)
@@ -95,7 +121,9 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     return { ok: false, message: 'Выберите период не более одного года.' };
 
   const scope = url.searchParams.get('scope') === 'shipped' ? 'shipped' : 'orders';
-  const binds: [string, string, string, string, string, string, string] = [end, scope, start, end, scope, start, end];
+  const channel = url.searchParams.get('channel') || 'all';
+  if (!['all','retail','wholesale'].includes(channel)) return {ok:false,message:'Выберите канал продаж.'};
+  const binds = [end, scope, start, end, scope, start, end, channel, channel];
 
   if (url.searchParams.get('mode') === 'orders') {
     const fields = ['product', 'color', 'size', 'material', 'length', 'gender', 'category', 'source'] as const;
@@ -108,10 +136,10 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     const result = await db.prepare(warehouseDemandOrdersSql)
       .bind(...binds, ...values, rawOffset).all<DemandRow>();
     const rows = result.results || [];
-    return { ok: true, mode: 'orders', hasMore: rows.length > 50, nextOffset: rawOffset + 50,
+    return { ok: true, mode: 'orders', channel, hasMore: rows.length > 50, nextOffset: rawOffset + 50,
       orders: rows.slice(0, 50).map(row => ({
         itemId: num(row.item_id), orderId: num(row.order_id),
-        externalId: txt(row.external_id), shippedAt: txt(row.shipped_at),
+        externalId: txt(row.external_id), salesChannel: txt(row.sales_channel), shippedAt: txt(row.shipped_at),
         orderedAt: txt(row.ordered_at),
         product: txt(row.product), color: txt(row.color), size: txt(row.size),
         material: txt(row.material), length: txt(row.length), gender: txt(row.gender),
@@ -127,8 +155,8 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     db.prepare(warehouseDemandSql).bind(...binds).all<DemandRow>(),
     db.prepare(`SELECT COUNT(*) AS all_orders,
       COALESCE(SUM(CASE WHEN shipping_status = 'sent' THEN 1 ELSE 0 END), 0) AS sent_orders
-      FROM orders WHERE order_date BETWEEN ? AND ? AND order_status <> 'deleted'`)
-      .bind(start, end).first<{ all_orders: number; sent_orders: number }>(),
+      FROM orders WHERE order_date BETWEEN ? AND ? AND order_status <> 'deleted' AND (? = 'all' OR sales_channel = ?)`)
+      .bind(start, end, channel, channel).first<{ all_orders: number; sent_orders: number }>(),
   ]);
   const raw = result.results || [];
   const truncated = raw.length > 6000;
@@ -142,7 +170,7 @@ export async function listWarehouseDemand(db: D1Database, url: URL) {
     minPrice: row.min_price === null ? null : num(row.min_price),
     maxPrice: row.max_price === null ? null : num(row.max_price),
   }));
-  return { ok: true, mode: 'summary', scope, start, end, truncated, rows,
+  return { ok: true, mode: 'summary', scope, channel, start, end, truncated, rows,
     periodOrderCount: num(counters?.all_orders),
     periodShippedOrderCount: num(counters?.sent_orders),
     method: scope === 'orders' ? 'created_order_cohort_current_items' : 'shipped_order_cohort_current_items',
