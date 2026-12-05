@@ -1,3 +1,4 @@
+import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, categoryLabel, sizeTitle, colorTitle, variantState, tone } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {integerRu,moneyRu,labelCategory,labelCharacteristic,labelScope,labelSource,labelSourceFilter} from './warehouseReportLocale.ts'
@@ -383,6 +384,7 @@ export function buildWarehouseCapitalXlsx(args:{
   if(!capital.ok||!Array.isArray(capital.rows))throw Error('Нет полной оценки склада')
   const rows=capitalFiltered(capital,choice)
   const v=capitalTotals(rows)
+  const analysis=capitalAnalysis(rows)
   const captured=capital.capturedAt
   const subtitle='Снимок '+captured+' · источник '+labelSourceFilter(choice.source)+' · категория '+labelCategory(choice.category)+
     ' · только положительные остатки'
@@ -460,6 +462,12 @@ export function buildWarehouseCapitalXlsx(args:{
       T([r.overReserved?'Резерв превышает количество':'',r.archived?'Архивная модель или вариант':'',
         r.variantId===null?'Нет связанного варианта':''].filter(Boolean).join('; ')||'—')]),
     [16,37,15,21,19,18,20,15,18,18,18,27,25,28,29,27,25,25,42]))
+  if(capital.historyPeriod){
+    sheets.push(reportSheet('Капитал и риски','ФИНАНСЫ СКЛАДА',subtitle+' · '+capital.historyPeriod.days+' дней',['Показатель','Количество, шт.','С известной ценой, шт.','Стоимость, ₸'],[
+      [T('Потенциальная оптовая выручка (альтернатива рознице)'),N(v.quantity),N(analysis.wholesaleQty),analysis.wholesaleQty?MONEY(analysis.wholesaleValue):T('Не оценена')],
+      ...capitalRiskOrder.map(state=>{const g=analysis.groups[state];return [T(capitalRiskLabels[state]),N(g.quantity),N(g.priced),g.priced?MONEY(g.cost):T('Не оценена')]})],[55,22,26,30]))
+    sheets.push(reportSheet('История капитала','СВОБОДНЫЕ ОСТАТКИ И ИСТОРИЯ',subtitle+' · '+capital.historyPeriod.days+' дней',['Модель','Источник','Материал','Длина','Цвет','Размер','Пол','Категория','Свободно, шт.','Состояние','Себестоимость, ₸','Свободный капитал, ₸','Оптовая цена, ₸','Оптовая стоимость, ₸','Выдачи (обе точки)','Верхняя оценка оттока','Последнее движение'],rows.map(r=>[T(r.product),T(labelSource(r.source)),T(r.material),T(r.length),T(r.color),T(r.size),T(r.gender),T(labelCategory(r.category)),N(r.free),T(capitalRiskLabels[r.history?.state??'unknown']),r.costPrice===null?T('—'):MONEY(r.costPrice),r.costPrice===null?T('—'):MONEY(r.free*r.costPrice),r.wholesalePrice==null?T('—'):MONEY(r.wholesalePrice),r.wholesaleValue==null?T('—'):MONEY(r.wholesaleValue),r.history?.journalIssued==null?T('—'):N(r.history.journalIssued),r.history?.outflowUpper==null?T('—'):N(r.history.outflowUpper),T(r.history?.lastMovement??'—')]),[35,16,20,20,20,14,14,16,18,43,23,24,20,22,22,24,20]))
+  }
   const global=capital.totals
   sheets.push(reportSheet('Качество','ПОЛНОТА ДАННЫХ И ИСКЛЮЧЕНИЯ',
     'Качество 0/минус и аномалий — глобально по всем источникам. Цена и количество — по выбранным фильтрам.',
@@ -474,6 +482,7 @@ export function buildWarehouseCapitalXlsx(args:{
       [T('Позиция без каталожного варианта (все источники)'),N(global.unlinkedPositiveRows),T('Физическое количество учитывается')],
       [T('Цены каталога доступны'),T(capital.pricesAvailable?'Да':'Нет'),T('При отсутствии цен суммы являются частичными')],
       [T('Методика'),T('Оценочная'),T('Не бухгалтерская стоимость закупок и не гарантированная выручка')],
+      ...(capital.historyPeriod?[[T('История капитала'),T(capital.historyPeriod.days+' дней'),T(capitalHistoryNote)]]:[]),
     ],[58,26,96]))
   return packageSheets(sheets)
 }

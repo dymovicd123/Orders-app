@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+await import('./test-warehouse-capital-history-20261205.mjs')
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 import {readWarehouseCapital} from '../worker/domains/warehouse-capital.ts'
@@ -66,10 +67,10 @@ assert.equal(absent.totals.knownCost,0)
 assert.equal(absent.totals.missingCostQuantity,12)
 const worker=readFileSync('worker/index.ts','utf8')
 const route=worker.slice(worker.indexOf("url.pathname === '/api/reports/warehouse-capital'"))
-assert.ok(route.includes('requireAdminUser(authUser')&&route.indexOf('requireAdminUser(authUser')<route.indexOf('readWarehouseCapital(env.DB)'),
+assert.ok(route.includes('requireAdminUser(authUser')&&route.indexOf('requireAdminUser(authUser')<route.indexOf('readWarehouseCapital(env.DB,'),
  'Finance API must guard admin role before reading confidential prices')
 const source=readFileSync('src/features/sections/InventorySection.tsx','utf8')
 assert.ok(source.includes("<InventoryDemandStatistics active={inventoryModuleVisible && inventoryPanel === 'statistics'} />"))
 assert.ok(source.includes("<WarehouseReportsWorkspace active={inventoryModuleVisible && inventoryPanel === 'reports'} isAdmin={isFinanceAdmin} />"))
-assert.ok(source.includes("label: 'Статистика'")&&source.includes("label: 'Стоимость запасов'"))
+assert.ok(source.includes("label: 'Статистика'")&&source.includes("label: 'Финансы склада'"))
 console.log('WAREHOUSE_CAPITAL_READ_ONLY_PASS: source, category, reserved clamp, unknown prices, exclusions and roles')

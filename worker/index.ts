@@ -613,7 +613,9 @@ export default {
       if (url.pathname === '/api/reports/warehouse-capital' && request.method === 'GET') {
         const denied = requireAdminUser(authUser, 'Себестоимость и оценка запасов доступны только администратору.');
         if (denied) return denied;
-        return json(await readWarehouseCapital(env.DB));
+        const days=url.searchParams.get('days')||'90';
+        if(days!=='60'&&days!=='90')return json({ok:false,message:'Выберите 60 или 90 дней.'},{status:400});
+        return json(await readWarehouseCapital(env.DB,days==='60'?60:90));
       }
 
       if (url.pathname === '/api/reports/city-orders' && request.method === 'GET') {
