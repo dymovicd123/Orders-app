@@ -325,6 +325,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
               <ExchangeReplacementSelector
                 key={exchangeSelectedOrder.id+':'+activeReplacementKey}
                 item={exchangeDraft.newItems[replacementIndex].item}
+                wholesaleMode={exchangeSelectedOrder.sales_channel==='wholesale'}
                 allocated={replacementAllocated}
                 suggestions={suggestionValues}
                 onClose={()=>setActiveReplacementKey(null)}

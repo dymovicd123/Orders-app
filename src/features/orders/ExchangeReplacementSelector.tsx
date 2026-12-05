@@ -8,13 +8,14 @@ import '../../styles/exchange-replacement-picker.css'
 type ReplacementPatch=Partial<EditorItem>&{shipmentState?:'sent'|'pending'}
 type Props={
  item:EditorItem
+ wholesaleMode?:boolean
  allocated:ReadonlyMap<string,number>
  onApply:(patch:ReplacementPatch)=>void
  onClose:()=>void
  suggestions:any
 }
 
-export function ExchangeReplacementSelector({item,allocated,onApply,onClose,suggestions}:Props){
+export function ExchangeReplacementSelector({item,wholesaleMode=false,allocated,onApply,onClose,suggestions}:Props){
  const [modal,setModal]=useState<{source:ManualSource;preset:ManualOrderPreset|null;initial:boolean}|null>(null)
  const [choices,setChoices]=useState<OrderPickerChoice[]>([])
  const [pending,setPending]=useState(false)
@@ -71,6 +72,7 @@ export function ExchangeReplacementSelector({item,allocated,onApply,onClose,sugg
    })}>Изменить вручную</button>
   </div>}
   <MainClothingSourcePicker key={pickerRevision}
+   wholesaleMode={wholesaleMode}
    allocated={allocated}
    onCommit={onSelect}
    onManual={openManual}
