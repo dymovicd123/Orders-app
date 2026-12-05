@@ -8,7 +8,7 @@ CREATE TABLE orders(id INTEGER PRIMARY KEY,external_id TEXT,sales_channel TEXT,o
 CREATE TABLE retained_order_summaries(original_order_id INTEGER,external_id TEXT,sales_channel TEXT,order_date TEXT,order_status TEXT);
 CREATE TABLE critical_operations(request_id TEXT,target_id INTEGER,target_type TEXT,operation_type TEXT,status TEXT,context_json TEXT);
 CREATE TABLE order_items(id INTEGER,order_id INTEGER,product_id INTEGER,product_name_snapshot TEXT,is_workshop INTEGER,source_type TEXT,audience_type TEXT,quantity INTEGER,stock_writeoff_status TEXT,unit_price INTEGER);
-CREATE TABLE returns(id INTEGER,return_date TEXT,status TEXT);
+CREATE TABLE returns(id INTEGER,order_id INTEGER,return_date TEXT,status TEXT);
 CREATE TABLE return_items(return_id INTEGER,order_item_id INTEGER,quantity INTEGER);
 CREATE TABLE exchanges(refund_return_id INTEGER,status TEXT);
 CREATE TABLE catalog_products(id INTEGER,name TEXT);
@@ -16,7 +16,7 @@ INSERT INTO catalog_products VALUES(1,'Новое название'),(2,'Зам�
 INSERT INTO orders VALUES(1,'A','retail','2026-11-01','active','itemized_v1'),(2,'B','retail','2026-11-02','active','itemized_v1'),(3,'C','retail','2026-11-03','deleted','itemized_v1'),(4,'D','wholesale','2026-11-04','active','itemized_v1'),(5,'E','retail','2026-11-05','active','itemized_v1');
 INSERT INTO retained_order_summaries VALUES(10,'R','retail','2026-11-05','active'),(11,'M','retail','2026-11-06','active'),(1,'A','retail','2026-11-01','active');
 INSERT INTO order_items VALUES(1,1,2,'Замена',0,'warehouse','adult',3,'reserved',100),(2,2,1,'Старое название',0,'warehouse','adult',2,'reserved',100),(3,3,1,'Удалён',0,'warehouse','adult',99,'reserved',100),(4,4,1,'Опт',0,'warehouse','adult',90,'reserved',100),(5,5,1,'Старый',0,'warehouse','adult',1,'reserved',100);
-INSERT INTO returns VALUES(1,'2026-11-07','completed'),(2,'2026-11-07','cancelled');
+INSERT INTO returns VALUES(1,1,'2026-11-07','completed'),(2,1,'2026-11-07','cancelled');
 INSERT INTO return_items VALUES(1,1,1),(2,1,2);
 `)
 const plan=(ref,n)=>JSON.stringify({plan:{externalId:ref,pricingMode:'itemized_v1',normalizedItems:[{productName:'Исходная модель',quantity:n,sourceType:'warehouse',category:'adult',unitPrice:100}],preResolvedCatalog:[{productId:1}]}})

@@ -48,7 +48,7 @@ WITH eligible AS (
  THEN json_extract(p.item,'$.unitPrice') END AS price,0 AS fallback
  FROM parsed p JOIN valid_plans v ON v.ref=p.ref
 ), live_items AS (
- SELECT e.ref,oi.id,oi.product_id,COALESCE(NULLIF(TRIM(oi.product_name_snapshot),''),'Без названия') AS product,
+ SELECT e.ref,e.id AS order_id,oi.id,oi.product_id,COALESCE(NULLIF(TRIM(oi.product_name_snapshot),''),'Без названия') AS product,
  CASE WHEN oi.is_workshop=1 THEN 'workshop' ELSE COALESCE(NULLIF(oi.source_type,''),'warehouse') END AS source,
  CASE WHEN oi.audience_type IN ('adult','ВЗРОСЛЫЙ','Взрослый') THEN 'adult'
   WHEN oi.audience_type IN ('child','ДЕТСКИЙ','Детский') THEN 'child' ELSE 'unknown' END AS category,
@@ -61,7 +61,7 @@ WITH eligible AS (
  AND NOT EXISTS(SELECT 1 FROM valid_plans p WHERE p.ref=l.ref)
 ), return_lines AS (
  SELECT l.ref,l.product_id,l.product,l.source,l.category,0 AS sold,SUM(ri.quantity) AS returned,NULL AS price,0 AS fallback
- FROM live_items l JOIN return_items ri ON ri.order_item_id=l.id JOIN returns r ON r.id=ri.return_id
+ FROM live_items l JOIN return_items ri ON ri.order_item_id=l.id JOIN returns r ON r.id=ri.return_id AND r.order_id=l.order_id
  WHERE r.return_date<=?2 AND COALESCE(r.status,'completed')<>'cancelled' AND ri.quantity>0
  AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')
  GROUP BY l.ref,l.id,l.product_id,l.product,l.source,l.category

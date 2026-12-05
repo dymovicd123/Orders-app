@@ -5,6 +5,8 @@ on:
     paths:
       - 'shared/warehouse-model-trends.ts'
       - 'worker/domains/warehouse-demand.ts'
+      - 'worker/domains/warehouse-model-trend-history.ts'
+      - 'scripts/test-model-trend-history-20261205.mjs'
       - 'src/features/inventory/views/**'
       - 'scripts/test-warehouse-model-trends-20261205.mjs'
       - '.github/workflows/ci-warehouse-model-trends.yml'
@@ -22,5 +24,6 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: node scripts/test-stage05-warehouse-demand.mjs
+      - run: node scripts/test-model-trend-history-20261205.mjs
       - run: node scripts/test-warehouse-model-trends-20261205.mjs
       - run: npm run build

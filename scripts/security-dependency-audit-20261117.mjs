@@ -59,6 +59,11 @@ if (process.argv[1]?.endsWith('security-dependency-audit-20261117.mjs')) {
       process.stdout.write('npm audit: серьёзных уязвимостей нет. Исключение не использовано.\\n')
     }
   } catch(error) {
+    try {
+      const diagnostic=JSON.parse(result.stdout);
+      const summary=Object.fromEntries(Object.entries(diagnostic.vulnerabilities||{}).map(([name,v])=>[name,{severity:v.severity,via:(v.via||[]).map(x=>typeof x==='string'?x:{url:x.url,severity:x.severity}),fixAvailable:v.fixAvailable}]));
+      process.stderr.write('AUDIT SUMMARY: '+JSON.stringify(summary)+'\\n');
+    } catch {}
     process.stderr.write('SECURITY AUDIT FAIL: '+(error instanceof Error?error.message:String(error))+'\\n')
     if (result.stderr) process.stderr.write(result.stderr)
     process.exitCode=1
