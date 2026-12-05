@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react'
-import {modelTrends,changePercent,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
+import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChannel,TrendScope} from '../../../../shared/warehouse-model-trends.ts'
 const fmt=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1})
 const qty=(n:number)=>fmt.format(n)
