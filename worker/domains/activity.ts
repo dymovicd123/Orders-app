@@ -1,5 +1,6 @@
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
+import { readFinanceChannel } from './finance-channel.ts'
 import { mapSqlRows } from '../core/sql.ts'
 import { cleanText, normalizeDate, toInt, upperText } from '../core/text.ts'
 import type { ActivityEventInput } from '../core/types.ts'
@@ -355,7 +356,8 @@ export async function resolveActiveManagerId(db: D1Database, managerId: unknown,
 
 export async function listOrdersFinanceSummary(db: D1Database, url: URL) {
   const { startDate, endDate } = parseReportDateRange(url);
-  const scope=url.searchParams.get('salesChannel')==='retail'?" AND sales_channel='retail'":'';
+  const channel=readFinanceChannel(url);
+  const scope=channel==='all'?'':` AND sales_channel='${channel}'`;
   const joinedScope=scope.replace('sales_channel','o.sales_channel');
   const [ordersRow, paymentsRow, returnsRow, currentDebtRow] = await Promise.all([
     db.prepare(
