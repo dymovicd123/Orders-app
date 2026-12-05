@@ -55,12 +55,12 @@ export function summarizeRevenueBridge(orders:PerformanceOrder[],originals:Origi
  const byReturn=new Map<number,ContractReturn[]>(),byExchange=new Map<number,ContractExchange[]>()
  for(const r of returns){const a=byReturn.get(r.orderId)||[];a.push(r);byReturn.set(r.orderId,a)}
  for(const e of exchanges){const a=byExchange.get(e.orderId)||[];a.push(e);byExchange.set(e.orderId,a)}
- let originalKnown=0,originalOrders=0,matchedOrders=0,unverifiedOrders=retainedOrders,unexplainedDelta=0,unexplainedOrders=0
+ let originalKnown=0,originalOrders=0,matchedOrders=0,unverifiedOrders=retainedOrders,unexplainedDelta=0,unexplainedOrders=0,unreconciledCurrentRevenue=0,unreconciledOriginalRevenue=0
  for(const o of orders){const c=byId.get(o.id)
-  if(c?.n!==1||!moneyValid(c.original)){unverifiedOrders++;continue}
+  if(c?.n!==1||!moneyValid(c.original)){unverifiedOrders++;unreconciledCurrentRevenue+=o.total_amount;continue}
   originalKnown+=c.original;originalOrders++
   const r=byReturn.get(o.id)||[],e=byExchange.get(o.id)||[],d=e.map(exchangeContractDelta)
-  if(r.some(x=>!moneyValid(x.reduction))||d.some(x=>x===null)){unverifiedOrders++;continue}
+  if(r.some(x=>!moneyValid(x.reduction))||d.some(x=>x===null)){unverifiedOrders++;unreconciledCurrentRevenue+=o.total_amount;unreconciledOriginalRevenue+=c.original;continue}
   const expected=c.original-r.reduce((n,x)=>n+x.reduction!,0)+d.reduce<number>((n,x)=>n+(x??0),0)
   if(expected===o.total_amount)matchedOrders++
   else{unexplainedOrders++;unexplainedDelta+=o.total_amount-expected}
@@ -68,7 +68,7 @@ export function summarizeRevenueBridge(orders:PerformanceOrder[],originals:Origi
  const rr=returns.filter(r=>r.date>=start&&r.date<=end),ee=exchanges.filter(e=>e.date>=start&&e.date<=end)
  const validReturns=rr.filter(r=>moneyValid(r.reduction)),validExchanges=ee.map(e=>({e,delta:exchangeContractDelta(e)})).filter(x=>x.delta!==null)
  const cohortReturns=returns.filter(r=>ids.has(r.orderId)&&moneyValid(r.reduction)),cohortExchanges=exchanges.filter(e=>ids.has(e.orderId)).map(exchangeContractDelta).filter((d):d is number=>d!==null)
- return {originalKnown,originalOrders,orderCount:orders.length+retainedOrders,originalComplete:originalOrders===orders.length&&retainedOrders===0,matchedOrders,unverifiedOrders,unexplainedOrders,unexplainedDelta,cohortReturnReduction:cohortReturns.reduce((n,r)=>n+r.reduction!,0),cohortExchangeDelta:cohortExchanges.reduce((n,d)=>n+d,0),periodReturnCount:rr.length,periodReturnKnownCount:validReturns.length,periodReturnReduction:validReturns.reduce((n,r)=>n+r.reduction!,0),periodExchangeCount:ee.length,periodExchangeKnownCount:validExchanges.length,periodExchangeDelta:validExchanges.reduce((n,x)=>n+x.delta!,0),periodPriorOrderReturns:validReturns.filter(r=>!ids.has(r.orderId)).reduce((n,r)=>n+r.reduction!,0),periodPriorOrderExchanges:validExchanges.filter(x=>!ids.has(x.e.orderId)).reduce((n,x)=>n+x.delta!,0)}
+ return {unreconciledCurrentRevenue,unreconciledOriginalRevenue,originalKnown,originalOrders,orderCount:orders.length+retainedOrders,originalComplete:originalOrders===orders.length&&retainedOrders===0,matchedOrders,unverifiedOrders,unexplainedOrders,unexplainedDelta,cohortReturnReduction:cohortReturns.reduce((n,r)=>n+r.reduction!,0),cohortExchangeDelta:cohortExchanges.reduce((n,d)=>n+d,0),periodReturnCount:rr.length,periodReturnKnownCount:validReturns.length,periodReturnReduction:validReturns.reduce((n,r)=>n+r.reduction!,0),periodExchangeCount:ee.length,periodExchangeKnownCount:validExchanges.length,periodExchangeDelta:validExchanges.reduce((n,x)=>n+x.delta!,0),periodPriorOrderReturns:validReturns.filter(r=>!ids.has(r.orderId)).reduce((n,r)=>n+r.reduction!,0),periodPriorOrderExchanges:validExchanges.filter(x=>!ids.has(x.e.orderId)).reduce((n,x)=>n+x.delta!,0)}
 }
 export async function readOrderRevenueBridge(db:D1Database,orders:PerformanceOrder[],start:string,end:string,channel:string,retainedOrders:number){
  const ids=JSON.stringify(orders.map(o=>o.id))

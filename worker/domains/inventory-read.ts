@@ -730,7 +730,7 @@ export async function getDashboardInsights(db: D1Database,retailOnly=false) {
     ).bind(monthStart, today).first<any>(),
     db.prepare(
       `SELECT
-         SUM(CASE WHEN first_order_at BETWEEN ?1 AND ?2 THEN 1 ELSE 0 END) AS new_clients,
+         SUM(CASE WHEN SUBSTR(first_order_at,1,10) BETWEEN ?1 AND ?2 THEN 1 ELSE 0 END) AS new_clients,
          SUM(CASE WHEN COALESCE(orders_count, 0) > 1 THEN 1 ELSE 0 END) AS repeat_clients
        FROM customers c WHERE EXISTS(SELECT 1 FROM orders o WHERE o.customer_id=c.id AND o.order_date BETWEEN ?1 AND ?2 AND o.order_status<>'deleted'${joinedScope})`
     ).bind(monthStart, today).first<any>(),
