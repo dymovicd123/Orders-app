@@ -269,6 +269,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                   {itemizedMode&&!compositionLockedAfterShipping&&<ItemizedOrderEditorWorkspace
                     key={selectedOrder.id+'-'+editorPickerRevision}
                     orderId={selectedOrder.id}
+                    wholesaleMode={selectedOrder.sales_channel==='wholesale'}
                     draft={editorDraft}
                     setDraft={setEditorDraft}
                     updateItem={updateEditorItem}

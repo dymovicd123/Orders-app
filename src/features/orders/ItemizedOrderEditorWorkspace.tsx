@@ -11,6 +11,7 @@ import '../../styles/itemized-order-editor-workspace.css'
 
 type Props={
  orderId:number
+ wholesaleMode?:boolean
  draft:EditorDraft
  setDraft:Dispatch<SetStateAction<EditorDraft|null>>
  updateItem:(index:number,field:keyof EditorItem,value:any)=>void
@@ -22,7 +23,7 @@ type Props={
  onBlockedChange:(blocked:boolean)=>void
 }
 
-export function ItemizedOrderEditorWorkspace({orderId,draft,setDraft,updateItem,removeItem,saving,formatMoney,sourceLabel,suggestions,onBlockedChange}:Props){
+export function ItemizedOrderEditorWorkspace({orderId,wholesaleMode=false,draft,setDraft,updateItem,removeItem,saving,formatMoney,sourceLabel,suggestions,onBlockedChange}:Props){
  const [editingIndex,setEditingIndex]=useState<number|null>(null)
  const [pickerPending,setPickerPending]=useState(false)
  const [modalSource,setModalSource]=useState<ManualSource>('warehouse')
@@ -135,6 +136,11 @@ export function ItemizedOrderEditorWorkspace({orderId,draft,setDraft,updateItem,
   closeManual()
   setPickerRevision(revision=>revision+1)
  }
+ const saveManualMany=(items:WorkshopOrderFields[])=>{
+  if(saving||editingIndex!==null)return
+  setDraft(current=>current?{...current,items:[...current.items,...items.map(item=>({...item,audienceType:item.audienceType==='ДЕТСКИЙ'?'ДЕТСКИЙ' as const:'ВЗРОСЛЫЙ' as const}))]}:current)
+  setFeedback('Добавлено позиций в цех: '+items.length);closeManual();setPickerRevision(n=>n+1)
+ }
  const cancelModal=()=>{
   closeManual()
   if(editingIndex!==null)cancelEdit()
@@ -162,6 +168,7 @@ export function ItemizedOrderEditorWorkspace({orderId,draft,setDraft,updateItem,
    <div className="main-sale-picker-pane">
     <MainClothingSourcePicker
      key={orderId+'-'+pickerRevision}
+     wholesaleMode={wholesaleMode}
      allocated={allocated}
      onCommit={chooseVariant}
      onManual={openManual}
@@ -232,6 +239,7 @@ export function ItemizedOrderEditorWorkspace({orderId,draft,setDraft,updateItem,
    catalogVariants={catalogChoices}
    suggestions={suggestions}
    onSave={saveManual}
+   onSaveMany={editingIndex===null?saveManualMany:undefined}
    onClose={cancelModal}
   />}
  </div>

@@ -88,6 +88,10 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
       :'Позиция обновлена')
     setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null)
   }
+  const saveWorkshopMany=(items:WorkshopOrderFields[])=>{
+    setCreateDraft((current:any)=>({...current,items:[...current.items.filter((old:any)=>old.catalogVariantId||String(old.productName||'').trim()),...items]}))
+    notify('Добавлено позиций в цех: '+items.length);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null)
+  }
   const chooseVariant=(choice:OrderPickerChoice,source:SourceKey|'workshop',fields:any,insufficient:boolean)=>{
     const previous=editingIndex===null?null:createDraft.items[editingIndex]
     const own=previous&&Number(previous.catalogVariantId)===choice.variantId&&previous.sourceType===source
@@ -440,7 +444,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 suggestions={suggestionValues}
                 catalogVariants={catalogChoices}
                 onClose={()=>{setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null)}}
-                onSave={saveWorkshop}/>}
+                onSave={saveWorkshop} onSaveMany={workshopEditing===null?saveWorkshopMany:undefined}/>}
               {notice&&<div className="main-sale-toast" role="status" aria-live="polite" key={notice.id}>
                 <span aria-hidden="true">✓</span>{notice.message}
               </div>}
