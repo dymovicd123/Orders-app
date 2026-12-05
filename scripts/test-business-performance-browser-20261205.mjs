@@ -1,0 +1,50 @@
+import {automaticProfit} from '../shared/automatic-profit.ts'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {spawn,spawnSync} from 'node:child_process'
+import {build} from 'esbuild'
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'business-performance-'))
+const fixture={ok:true,startDate:'2026-12-01',endDate:'2026-12-05',channel:'all',orderCount:3,orderRevenue:4500,unallocatedOrders:0,unallocatedRevenue:0,unknownQuantity:1,unknownRevenue:1000,retainedOrders:0,retainedRevenue:0,historical:{quantity:2,revenue:2000,cost:800,profit:1200,margin:60},estimated:{quantity:1,revenue:1500,cost:600,profit:900,margin:60},models:[{name:'ШАПАН',channel:'wholesale',basis:'snapshot',quantity:2,revenue:2000,cost:800,profit:1200,margin:60},{name:'ШАПАН',channel:'retail',basis:'estimate',quantity:1,revenue:1500,cost:600,profit:900,margin:60},{name:'ЖИЛЕТ',channel:'retail',basis:'unknown',quantity:1,revenue:1000,cost:null,profit:null,margin:null}],expenses:{dds:[{category:'Транспорт',article:'Такси',amount:100}],workshop:{charged:300,paid:150,unpriced:0},target:[{type:'messages',kztMinor:10000,usdMinor:300,days:1}]}}
+fixture.automaticProfit=automaticProfit(fixture,{delivery:50,partialOrders:0,returnsCount:0,exchangeCount:0})
+const complete={...fixture,orderRevenue:3500,unknownQuantity:0,unknownRevenue:0,models:fixture.models.slice(0,2),expenses:{dds:[{category:'Зарплата — склад',article:'Оклад',amount:100}],workshop:{charged:300,paid:150,unpriced:0},target:[]}}
+complete.automaticProfit=automaticProfit(complete,{delivery:50,partialOrders:0,returnsCount:0,exchangeCount:0})
+const entry=`
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {BusinessPerformanceWorkspace} from './src/features/finance/BusinessPerformanceWorkspace'
+window.calls=0
+window.fetch=async (url,opts)=>{window.calls++;if(opts?.method==='POST')throw Error('Unexpected write');return Response.json(window.calls===1?${JSON.stringify(fixture)}:${JSON.stringify(complete)})}
+createRoot(document.getElementById('mount')).render(<BusinessPerformanceWorkspace startDate="2026-12-01" endDate="2026-12-05" channel="all"/>)
+`
+const bundle=await build({stdin:{contents:entry,loader:'jsx',resolveDir:process.cwd(),sourcefile:'performance-test.jsx'},bundle:true,write:false,outdir:dir,format:'iife',platform:'browser',jsx:'automatic',logLevel:'error'})
+fs.writeFileSync(path.join(dir,'bundle.js'),bundle.outputFiles.find(f=>f.path.endsWith('.js')).text)
+const css=bundle.outputFiles.filter(f=>f.path.endsWith('.css')).map(f=>f.text).join('\n')
+const test=`
+const wait=n=>new Promise(r=>setTimeout(r,n))
+const check=(v,m)=>{if(!v)throw Error(m)}
+;(async()=>{try{
+await wait(350);check(window.calls===1,'one automatic request')
+check(!document.querySelector('.business-performance-nav')&&!document.querySelector('.profit-closing-inputs'),'no nested tabs or manual form')
+check(document.querySelector('.profit-main-result').textContent.includes('Расчётная чистая прибыль'),'main profit visible')
+check(document.querySelector('.profit-main-result strong').textContent==='—','missing cost cannot become net')
+check(document.querySelector('.profit-data-warning').textContent.includes('Не вся себестоимость известна'),'concise data warning')
+check(!document.querySelector('.business-performance-table'),'models moved out of finance')
+check(document.querySelector('.profit-expense-list'),'expenses visible without navigation')
+const button=[...document.querySelectorAll('button')].find(b=>b.textContent==='Обновить');button.click();await wait(300)
+check(window.calls===2,'refresh')
+check(document.querySelector('.profit-main-result strong').textContent.replace(/\\s/g,'')==='1950₸','automatic net after known costs and expenses')
+check(!document.querySelector('.profit-data-warning'),'no unnecessary warning')
+check(document.documentElement.scrollWidth<=window.innerWidth+2,'no page overflow')
+document.body.dataset.pass='yes'
+}catch(e){document.body.dataset.pass='no';document.body.dataset.error=e.message}})()
+`
+fs.writeFileSync(path.join(dir,'index.html'),'<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:14px Arial;margin:8px}*{box-sizing:border-box}.table-shell{overflow:auto;max-width:100%}.mini-panel{min-width:0}'+css+'</style><body><div id="mount"></div><script src="bundle.js"></script><script>'+test+'</script></body></html>')
+const server=spawn('python3',['-m','http.server','38952','--bind','127.0.0.1','--directory',dir],{stdio:'ignore'})
+await new Promise(r=>setTimeout(r,550))
+try{for(const viewport of ['1440,900','390,844']){
+const result=spawnSync(process.env.CHROME_BIN||'/usr/bin/google-chrome',['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--window-size='+viewport,'--virtual-time-budget=8000','--dump-dom','http://127.0.0.1:38952/'],{encoding:'utf8',timeout:45000,maxBuffer:8*1024*1024})
+assert.equal(result.status,0,result.stderr?.slice(-1000));assert.match(result.stdout,/data-pass="yes"/,viewport+': '+(result.stdout.match(/data-error="([^"]*)"/)?.[1]||'Browser failed'))
+}}finally{server.kill();fs.rmSync(dir,{recursive:true,force:true})}
+console.log('BUSINESS_PERFORMANCE_BROWSER_PASS')

@@ -27,7 +27,7 @@ export function FinanceSection({ ctx }: { ctx: SectionContext }) {
           <div className="reports-filter-header">
             <div>
               <h3>{singleDay ? 'День' : 'Период'}</h3>
-              <div className="muted-note">Все операции ниже относятся именно к выбранным датам. Поздний ввод помечается отдельно.</div>
+              <div className="muted-note">{financeMode==='profitability'?'Период анализа прибыльности и расчёта чистой прибыли.':'Все операции ниже относятся именно к выбранным датам. Поздний ввод помечается отдельно.'}</div>
             </div>
             <div className="reports-period-buttons" role="group" aria-label="Период финансов">
               <button className="secondary compact" type="button" aria-pressed={singleDay} onClick={() => setFinanceReportFilters(getPeriodRange('today'))}>Выбрать день</button>
@@ -49,11 +49,11 @@ export function FinanceSection({ ctx }: { ctx: SectionContext }) {
                 <input type="date" value={financeReportFilters.dateTo} onChange={(event) => setFinanceReportFilters((current) => ({ ...current, dateTo: event.target.value }))} />
               </label>
             </>}
-            <div className="finance-auto-refresh" aria-live="polite">
+            {financeMode!=='profitability'&&<div className="finance-auto-refresh" aria-live="polite">
               <span className={`status-pill ${financeReportBusy ? 'status-warning' : 'status-online'}`}>
                 {financeReportBusy ? 'Обновляю...' : 'Данные актуальны'}
               </span>
-            </div>
+            </div>}
           </div>
         </div>
       ) : financeMode === 'dds' ? null : (
@@ -64,7 +64,7 @@ export function FinanceSection({ ctx }: { ctx: SectionContext }) {
         </div>
       )}
 
-      {FinanceDashboardRenderer({...financeDashboardCtx,financeReport: ctx.salesChannelsEnabled && (financeDashboardCtx.financeReport?.salesChannel || 'all')!==ctx.salesChannel ? null : financeDashboardCtx.financeReport})}
+      {FinanceDashboardRenderer({...financeDashboardCtx,financeActive:ctx.active,performancePeriod:financeReportFilters,performanceChannel:ctx.salesChannelsEnabled?ctx.salesChannel:'all',financeReport: ctx.salesChannelsEnabled && (financeDashboardCtx.financeReport?.salesChannel || 'all')!==ctx.salesChannel ? null : financeDashboardCtx.financeReport})}
     </article>
   )
 }

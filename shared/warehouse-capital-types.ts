@@ -5,6 +5,7 @@ export type WarehouseCapitalRow = {
   costPrice:number|null; salePrice:number|null;
   costValue:number|null; retailValue:number|null; grossPotential:number|null;
   archived:boolean; overReserved:boolean;
+  wholesalePrice?:number|null;wholesaleValue?:number|null;history?:CapitalHistory;
 }
 export type WarehouseCapitalTotals = {
   quantity:number; reserved:number; free:number; pricedCostQuantity:number; pricedSaleQuantity:number;
@@ -14,5 +15,12 @@ export type WarehouseCapitalTotals = {
 }
 export type WarehouseCapitalSnapshot = {
   ok:true; capturedAt:string; pricesAvailable:boolean; rows:WarehouseCapitalRow[];
+  historyPeriod?:{days:60|90;start:string;end:string;quality:{unlinkedMovements:number;unlinkedDispatch:number;unlinkedOrders:number;unscoped?:number;affectedProductIds?:number[]}|null};
+  turnover?:CapitalTurnoverRow[];
   totals:WarehouseCapitalTotals; bySource:Record<'warehouse'|'boutique',WarehouseCapitalTotals>;
 }
+
+export type CapitalRiskState='idle'|'slow'|'excess'|'new'|'replenished'|'other'|'unknown'
+export type CapitalHistory={state:CapitalRiskState;opening:number|null;minimum:number|null;journalIssued:number|null;outflowUpper:number|null;additions:number|null;lastMovement:string|null;lastDispatch:string|null;averageQuantity?:number|null;availableDays?:number|null}
+
+export type CapitalTurnoverRow={variantId:number;productId:number|null;product:string;category:string;currentQuantity:number;averageQuantity:number|null;issued:number|null}

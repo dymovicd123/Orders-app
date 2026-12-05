@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+await import('./test-warehouse-capital-history-20261205.mjs')
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 import {readWarehouseCapital} from '../worker/domains/warehouse-capital.ts'
@@ -24,8 +25,8 @@ function fixture(withPrices=true){
     "INSERT INTO inventory_stock VALUES (1,'warehouse',10,1,'Старая А','','','','','',5,2),(2,'boutique',11,1,'Старая А','','','','','',3,4),(3,'warehouse',12,2,'Б','','','','','',2,0),(4,'warehouse',10,1,'А','','','','','',0,0),(5,'boutique',10,1,'А','','','','','',-2,0),(6,'warehouse',NULL,2,'Без SKU','','','','','',1,0),(7,'warehouse',13,2,'Архив','','','','','',1,0);",
   ].join('\n'))
   if(withPrices)db.exec([
-    'CREATE TABLE catalog_execution_prices(stock_position_id INTEGER,category TEXT,cost_price INTEGER,sale_price INTEGER);',
-    "INSERT INTO catalog_execution_prices VALUES (100,'adult',100,300),(100,'child',5000,10000),(300,'adult',0,0);",
+    'CREATE TABLE catalog_execution_prices(stock_position_id INTEGER,category TEXT,cost_price INTEGER,sale_price INTEGER,wholesale_sale_price INTEGER);',
+    "INSERT INTO catalog_execution_prices VALUES (100,'adult',100,300,220),(100,'child',5000,10000,8000),(300,'adult',0,0,NULL);",
   ].join('\n'))
   return db
 }
@@ -52,6 +53,8 @@ assert.equal(snapshot.bySource.boutique.quantity,3)
 const red=snapshot.rows.find(x=>x.stockId===1)
 assert.equal(red?.product,'Модель А')
 assert.equal(red?.costPrice,100)
+assert.equal(red?.wholesalePrice,220)
+assert.equal(red?.wholesaleValue,1100)
 assert.equal(red?.free,3)
 assert.equal(red?.grossPotential,1000)
 assert.equal(snapshot.rows.find(x=>x.stockId===3)?.costPrice,null)
@@ -66,10 +69,10 @@ assert.equal(absent.totals.knownCost,0)
 assert.equal(absent.totals.missingCostQuantity,12)
 const worker=readFileSync('worker/index.ts','utf8')
 const route=worker.slice(worker.indexOf("url.pathname === '/api/reports/warehouse-capital'"))
-assert.ok(route.includes('requireAdminUser(authUser')&&route.indexOf('requireAdminUser(authUser')<route.indexOf('readWarehouseCapital(env.DB)'),
+assert.ok(route.includes('requireAdminUser(authUser')&&route.indexOf('requireAdminUser(authUser')<route.indexOf('readWarehouseCapital(env.DB,'),
  'Finance API must guard admin role before reading confidential prices')
 const source=readFileSync('src/features/sections/InventorySection.tsx','utf8')
 assert.ok(source.includes("<InventoryDemandStatistics active={inventoryModuleVisible && inventoryPanel === 'statistics'} />"))
 assert.ok(source.includes("<WarehouseReportsWorkspace active={inventoryModuleVisible && inventoryPanel === 'reports'} isAdmin={isFinanceAdmin} />"))
-assert.ok(source.includes("label: 'Статистика'")&&source.includes("label: 'Стоимость запасов'"))
+assert.ok(source.includes("label: 'Статистика'")&&source.includes("label: 'Финансы склада'"))
 console.log('WAREHOUSE_CAPITAL_READ_ONLY_PASS: source, category, reserved clamp, unknown prices, exclusions and roles')

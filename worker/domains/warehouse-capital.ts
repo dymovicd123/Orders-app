@@ -1,3 +1,4 @@
+import {capitalTurnoverRow,classifyCapitalHistory,readCapitalHistory} from './warehouse-capital-history.ts'
 // Financial snapshot of the CURRENT physical warehouse/boutique stock only.
 // Read-only: values use current catalog execution prices, never historic purchase costs.
 import type {WarehouseCapitalRow,WarehouseCapitalTotals,WarehouseCapitalSnapshot} from '../../shared/warehouse-capital-types.ts'
@@ -39,11 +40,13 @@ export function sumWarehouseCapital(rows:WarehouseCapitalRow[],quality?:{
   if(quality)Object.assign(totals,quality)
   return totals
 }
-export async function readWarehouseCapital(db:D1Database):Promise<WarehouseCapitalSnapshot>{
+export async function readWarehouseCapital(db:D1Database,days?:60|90):Promise<WarehouseCapitalSnapshot>{
   const available=await db.prepare(
     "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_execution_prices') AS available"
   ).first<{available:number}>()
   const pricesAvailable=Number(available?.available)===1
+  const now=new Date()
+  const wholesaleAvailable=pricesAvailable&&Number((await db.prepare("SELECT COUNT(*) AS n FROM pragma_table_info('catalog_execution_prices') WHERE name='wholesale_sale_price'").first<{n:number}>())?.n)===1
   // Compare exact stock variant.category to execution price category: no guessed price.
   const sql=`SELECT
     s.id AS stock_id,s.inventory_source,s.variant_id,s.product_id,
@@ -54,6 +57,7 @@ export async function readWarehouseCapital(db:D1Database):Promise<WarehouseCapit
     v.material AS variant_material,v.length AS variant_length,v.is_active AS variant_active,
     p.name AS catalog_product,p.is_active AS product_active
     ${pricesAvailable?',e.cost_price,e.sale_price':',NULL AS cost_price,NULL AS sale_price'}
+    ${wholesaleAvailable?',e.wholesale_sale_price':',NULL AS wholesale_sale_price'}
    FROM inventory_stock s
    LEFT JOIN catalog_variants v ON v.id=s.variant_id
    LEFT JOIN catalog_products p ON p.id=COALESCE(v.product_id,s.product_id)
@@ -82,7 +86,7 @@ export async function readWarehouseCapital(db:D1Database):Promise<WarehouseCapit
     }
     const reserved=Math.min(qty,rawReserved)
     const free=qty-reserved
-    const costPrice=nullablePrice(r.cost_price),salePrice=nullablePrice(r.sale_price)
+    const costPrice=nullablePrice(r.cost_price),salePrice=nullablePrice(r.sale_price),wholesalePrice=nullablePrice(r.wholesale_sale_price)
     rows.push({
       stockId:integer(r.stock_id),source,
       variantId:r.variant_id===null?null:integer(r.variant_id),
@@ -94,15 +98,22 @@ export async function readWarehouseCapital(db:D1Database):Promise<WarehouseCapit
       material:str(r.variant_material)||str(r.material_snapshot),
       length:str(r.variant_length)||str(r.length_snapshot),
       category:str(r.variant_category)||'unknown',
-      quantity:qty,reserved,free,costPrice,salePrice,
+      quantity:qty,reserved,free,costPrice,salePrice,wholesalePrice,wholesaleValue:wholesalePrice===null?null:qty*wholesalePrice,
       costValue:costPrice===null?null:qty*costPrice,
       retailValue:salePrice===null?null:qty*salePrice,
       grossPotential:costPrice===null||salePrice===null?null:qty*(salePrice-costPrice),
       archived:r.variant_active===0||r.product_active===0,overReserved,
     })
   }
+  const history=days?await readCapitalHistory(db,days,now):null
+  if(history){
+    const stockByVariant=new Map<number,{physical:number;free:number}>()
+    for(const row of rows)if(row.variantId!==null){const t=stockByVariant.get(row.variantId)||{physical:0,free:0};t.physical+=row.quantity;t.free+=row.free;stockByVariant.set(row.variantId,t)}
+    for(const row of rows){const t=row.variantId===null?undefined:stockByVariant.get(row.variantId);row.history=classifyCapitalHistory(row.variantId===null?undefined:history.rows.get(row.variantId),t?.physical??0,t?.free??0,history.quality)}
+  }
   return {
-    ok:true,capturedAt:new Date().toISOString(),pricesAvailable,rows,
+    ok:true,capturedAt:now.toISOString(),pricesAvailable,rows,historyPeriod:history?{days:history.days,start:history.start,end:history.end,quality:history.quality}:undefined,
+    turnover:history?[...history.rows.values()].map(r=>capitalTurnoverRow(r,history.quality)):undefined,
     totals:sumWarehouseCapital(rows,quality),
     bySource:{
       warehouse:sumWarehouseCapital(rows.filter(r=>r.source==='warehouse'),sourceQuality.warehouse),

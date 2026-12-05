@@ -101,3 +101,15 @@ assert.ok(stats.includes('demand-download'),'Statistics page must display its do
 assert.ok(finance.includes('buildWarehouseCapitalXlsx('),'Capital page must own finance export')
 assert.ok(!finance.includes("fetch('/api/reports/warehouse-demand?'"),'Capital page must not duplicate demand')
 console.log('WAREHOUSE_SPECIALIZED_XLSX_PASS: full demand breakdown, exact variants, finance-only export, filters, styled sheets and safe text')
+
+const wholesaleFile=unzipSync(buildDemandStatisticsXlsx({choice:{...choice,channel:'wholesale'},demand:{...demand,channel:'wholesale'}}))
+assert.ok(Object.entries(wholesaleFile).some(([k,v])=>k.endsWith('.xml')&&new TextDecoder().decode(v).includes('Опт')))
+assert.throws(()=>buildDemandStatisticsXlsx({choice:{...choice,channel:'wholesale'},demand}),/Канал отчёта/)
+
+const historyRow={state:'idle',opening:8,minimum:5,journalIssued:0,outflowUpper:0,additions:0,lastMovement:null,lastDispatch:null}
+const historyPeriod={days:90,start:'2026-09-01',end:'2026-11-29',quality:{unlinkedMovements:0,unlinkedDispatch:0,unlinkedOrders:0}}
+const newCapital={...capital,historyPeriod,rows:capital.rows.map(r=>({...r,history:historyRow,wholesalePrice:200,wholesaleValue:r.quantity*200}))}
+const expanded=unzipSync(buildWarehouseCapitalXlsx({capital:newCapital,choice:{source:'all',category:'all'}}))
+assert(read(expanded,'xl/workbook.xml').includes('Капитал и риски'))
+assert(read(expanded,'xl/workbook.xml').includes('История капитала'))
+assert(Object.entries(expanded).some(([k,v])=>k.endsWith('.xml')&&new TextDecoder().decode(v).includes('Потенциальная оптовая выручка')))
