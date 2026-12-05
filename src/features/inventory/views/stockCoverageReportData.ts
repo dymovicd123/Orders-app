@@ -3,7 +3,7 @@ export type Row = {
   active:number; stockRows:number; physical:number|null; reserved:number|null; activeReserved:number; issued:number; issueDays:number; forecastState:'unavailable'|'no-evidence'|'empty'|'estimated'|'insufficient'|'history-gap';
   retailIssued?:number; wholesaleIssued?:number; unknownChannelIssued?:number; replacementIssued?:number;
   regularRetailIssued?:number; regularRetailDays?:number; regularRetailOrders?:number; lastIssueDate?:string|null; historyIncomplete?:boolean;
-  free:number|null; rate:number|null; daysLeft:number|null; risk:string; forecastDays?:30|90; forecastAvailableDays?:number|null; forecastIssued?:number
+  free:number|null; rate:number|null; daysLeft:number|null; risk:string; forecastDays?:30|90; forecastAvailableDays?:number|null; forecastIssued?:number; indicativeDays?:number|null
 }
 export type Coverage = {
   ok:boolean; message?:string; source:string; days:number; start:string; end:string; reserveModel:boolean;
@@ -40,8 +40,12 @@ export function totalsFor(rows:Row[]){
   const replacements=rows.reduce((n,r)=>n+(r.replacementIssued??0),0)
   const knownDays=rows.flatMap(r=>r.daysLeft===null||!r.active?[]:[r.daysLeft])
   const coverage=knownDays.length?Math.min(...knownDays):null
+  const active=rows.filter(r=>r.active)
+  const activeFree=active.reduce((n,r)=>n+Math.max(0,r.free??0),0)
+  const observedRetail=active.reduce((n,r)=>n+(r.regularRetailIssued??0),0)
+  const observedCoverage=active.some(r=>r.free!==null)&&observedRetail>0?activeFree*30/observedRetail:null
   const shortage=recorded.reduce((n,r)=>n+Math.max(0,-r.free!),0)
-  return {free,issued,retail,wholesale,unknownChannel,replacements,coverage,shortage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
+  return {free,issued,retail,wholesale,unknownChannel,replacements,coverage,observedCoverage,shortage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
 }
 export const sizeOrder=(a:string,b:string)=>a.localeCompare(b,'ru',{numeric:true,sensitivity:'base'})
 export const categoryLabel=(v:string|null)=>v==='adult'?'Взрослые':v==='child'?'Детские':v||'Категория не указана'
@@ -93,7 +97,7 @@ export function coverageReportData(args:CoverageReportArgs){
  const notes=[
  'Общий отток включает розницу, опт и неизвестный канал; замены — часть этого оттока, не прибавляются повторно. Прогноз ориентируется только на обычные розничные выдачи, без опта и связанных замен.',
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
- 'Дни запаса = свободный остаток / темп розничных выдач за дни физического наличия (30 или 90 дней). При недостатке истории прогноз недоступен.',
+ 'Дни запаса варианта = свободный остаток / темп розничных выдач за дни физического наличия. При неполной истории ориентир отмечен отдельно. Оценка по модели = учтённый свободный остаток / зарегистрированные обычные розничные выдачи за 30 дней; не гарантирует наличие всех размеров.',
  'Неполная история. '+(gaps?'Без журнала: '+gaps.unjournaledLines+'; частично отражены: '+(gaps.partiallyJournaledLines??0)+'; без канала: '+(gaps.unknownChannelDispatches??0)+'; выдачи без идентификатора: '+gaps.unidentifiedDispatches+'; остатки без идентификатора: '+gaps.unidentifiedStock+'.':''),
  ...(coverage.historyIncomplete?['Для вариантов с неполной историей прогноз недоступен.']:[]),
  ...(!coverage.reserveModel?['Учёт резервов не подтверждён; прогноз не рассчитывается.']:[]),
