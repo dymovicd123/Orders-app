@@ -1,3 +1,4 @@
+import {readModelTrendHistory} from './warehouse-model-trend-history.ts'
 import {capitalTurnoverRow,classifyCapitalHistory,readCapitalHistory} from './warehouse-capital-history.ts'
 // Financial snapshot of the CURRENT physical warehouse/boutique stock only.
 // Read-only: values use current catalog execution prices, never historic purchase costs.
@@ -106,13 +107,17 @@ export async function readWarehouseCapital(db:D1Database,days?:60|90):Promise<Wa
     })
   }
   const history=days?await readCapitalHistory(db,days,now):null
+  const demand=history?await readModelTrendHistory(db,history.start,history.end,'all'):null
+  const orderedByProduct=new Map<string,number>(),orderedByName=new Map<string,number>()
+  if(demand)for(const row of demand.rows){const key=row.productKey||'name:'+row.product;orderedByProduct.set(key,(orderedByProduct.get(key)||0)+row.sold);if(!key.startsWith('product:'))orderedByName.set(row.product,(orderedByName.get(row.product)||0)+row.sold)}
+  if(demand)for(const r of rows){const key=r.productId===null?null:'product:'+r.productId;r.modelOrdered=key===null?null:(orderedByProduct.get(key)||0)+(orderedByName.get(r.product)||0)}
   if(history){
     const stockByVariant=new Map<number,{physical:number;free:number}>()
     for(const row of rows)if(row.variantId!==null){const t=stockByVariant.get(row.variantId)||{physical:0,free:0};t.physical+=row.quantity;t.free+=row.free;stockByVariant.set(row.variantId,t)}
     for(const row of rows){const t=row.variantId===null?undefined:stockByVariant.get(row.variantId);row.history=classifyCapitalHistory(row.variantId===null?undefined:history.rows.get(row.variantId),t?.physical??0,t?.free??0,history.quality)}
   }
   return {
-    ok:true,capturedAt:now.toISOString(),pricesAvailable,rows,historyPeriod:history?{days:history.days,start:history.start,end:history.end,quality:history.quality}:undefined,
+    ok:true,capturedAt:now.toISOString(),pricesAvailable,rows,modelSalesQuality:demand?.quality,historyPeriod:history?{days:history.days,start:history.start,end:history.end,quality:history.quality}:undefined,
     turnover:history?[...history.rows.values()].map(r=>capitalTurnoverRow(r,history.quality)):undefined,
     totals:sumWarehouseCapital(rows,quality),
     bySource:{
