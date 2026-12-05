@@ -53,7 +53,11 @@ jobs:
             export RELEASE_NAME="$name" RELEASE_DB="$db" RELEASE_DB_NAME="$dbname"
             python3 - <<'PY'
           import json,os,pathlib
-          cfg=json.loads(pathlib.Path('wrangler.jsonc').read_text())
+          raw=pathlib.Path('wrangler.jsonc').read_text()
+          import re
+          raw=re.sub(r'(?m)^\s*//[^\n]*','',raw)
+          raw=re.sub(r',\s*([}\]])',r'\1',raw)
+          cfg=json.loads(raw)
           assert cfg['name']==os.environ['RELEASE_NAME']
           assert cfg['main']=='worker/index.ts' and not cfg.get('env')
           assert cfg['d1_databases']==[{'binding':'DB','database_name':os.environ['RELEASE_DB_NAME'],'database_id':os.environ['RELEASE_DB']}]
