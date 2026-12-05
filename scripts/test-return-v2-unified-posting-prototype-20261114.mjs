@@ -158,7 +158,10 @@ assert.equal(sql.prepare('SELECT quantity FROM inventory_stock WHERE id=9541').g
 assert.equal(sql.prepare('SELECT reserved_quantity FROM inventory_stock WHERE id=9541').get().reserved_quantity,1)
 assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM return_items WHERE return_id=?').get(partial.returnId).n,0,'Unsent cancellation does NOT create a physical Return line')
 assert.equal(sql.prepare('SELECT COUNT(*) n FROM financial_events WHERE order_id=9851 AND event_type=?').get('order_refund').n,0)
-assert.equal((await api('GET','/api/orders/9851/shipping/plan')).selectedQuantity,1,'Uncanceled reserved piece remains sendable')
+await api('GET','/api/orders/9851/shipping/plan',undefined,403)
+sql.prepare("UPDATE managers SET role='Завсклад' WHERE id=9501").run()
+assert.equal((await api('GET','/api/orders/9851/shipping/plan')).selectedQuantity,1,'Uncanceled reserved piece remains sendable for warehouse supervisor')
+sql.prepare("UPDATE managers SET role='Менеджер' WHERE id=9501").run()
 
 // The remainder of an UNSHIPPED, same-reservation line is now allowed to
 // be cancelled again, without either physical +1 or a second release of
