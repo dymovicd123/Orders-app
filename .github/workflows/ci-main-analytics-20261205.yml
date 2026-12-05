@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -28,6 +30,7 @@ jobs:
         run: |
           grep -Fq '"name": "orders-app"' wrangler.jsonc
           grep -Fq '"database_name": "orders_db_prod"' wrangler.jsonc
+          git cat-file -e ${{ github.event.pull_request.base.sha }}^{commit}
           test -z "$(git diff --name-only ${{ github.event.pull_request.base.sha }} HEAD -- wrangler.jsonc)"
           BASE_SHA=${{ github.event.pull_request.base.sha }} node --input-type=module <<'NODE'
           import assert from 'node:assert/strict'
