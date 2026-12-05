@@ -1,6 +1,12 @@
-import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote} from '../../../../shared/warehouse-model-trends.ts'
+import {profitGroups,profitExecutionName} from '../../../../shared/realized-profit.ts'
+import {expenseGroupLabels} from '../../../../shared/automatic-profit.ts'
+import {profitFields,profitPeriodNote} from '../../../../shared/business-profit.ts'
+import type {ProfitClosing} from '../../../../shared/business-profit.ts'
+import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
+import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
+import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote,trendQualityText} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
-import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {
@@ -382,6 +388,10 @@ export async function buildWarehouseCapitalDocx(args:{
     if(idleModels.length)lines.push(table(['Модель','Свободно, шт.','Стоимость'],idleModels.map(m=>[m.name,integerRu(m.analysis.idle.quantity),m.analysis.idle.priced?moneyRu(m.analysis.idle.cost):'Не оценена']),[52,20,28]))
     else lines.push(paragraph('Подтверждённых залежавшихся вариантов нет.'))
   }
+  if(capital.turnover&&choice.source==='all'){
+    const t=capitalTurnover(capital.turnover,choice.category),d=(v:number|null)=>v===null?'—':fmt(v,2)
+    lines.push(...sectionBanner('Оборачиваемость в штуках','Склад и бутик · подтверждённая часть'),paragraph('Подтверждено '+t.verified+' из '+t.variants+' вариантов. Распродано: '+t.depleted+'. Коэффициент подтверждённой части: '+d(t.ratio)+'.'),table(['Модель','Подтв. / всего','Средний остаток','Выдано','Оборотов'],t.models.map(r=>[r.name,r.verified+' / '+r.variants,d(r.verified?r.average:null),d(r.verified?r.issued:null),d(r.ratio)]),[40,16,16,14,14]),paragraph(turnoverNote,{size:16,color:palette.muted,after:100}))
+  }
   lines.push(heading('Стоимость по моделям'))
   if(models.length){
     const max=Math.max(1,...models.map(m=>m.totals.cost))
@@ -444,6 +454,7 @@ function coverageTile(r:Row):TableCell{
   paragraph('Остаток: '+fmt(r.physical)+' · Резерв: '+fmt(r.reserved),{size:16,after:40}),
   paragraph('Розница: '+fmt(r.retailIssued??null)+' · Опт: '+fmt(r.wholesaleIssued??null)+' · Замены: '+fmt(r.replacementIssued??null),{size:16,after:40}),
   paragraph('Скорость: '+fmt(r.rate,2)+' шт./день (обычная розница)',{size:16,after:40}),
+  ...(r.forecastAvailableDays!=null?[paragraph('Окно: '+r.forecastDays+' дн. · в наличии: '+r.forecastAvailableDays+' дн. · выдачи: '+(r.forecastIssued??'—'),{size:15,after:40})]:[]),
   paragraph(variantState(r)+(r.active?'':' · Архивный'),{size:15,color,after:0}),
  ],fill,{width:25})
 }
@@ -498,10 +509,58 @@ export async function buildStockCoverageDocx(args:CoverageReportArgs):Promise<Bl
 export async function buildModelTrendsDocx(args:{data:TrendResponse;choice:TrendChoice}):Promise<Blob>{
  const {data,choice}=args,a=modelTrends(data,choice)
  const lines:Line[]=[...banner('Склад · Статистика','Динамика моделей','Два равных завершённых периода',new Date().toISOString(),[['Предыдущий',data.previous.start+' — '+data.previous.end],['Текущий',data.current.start+' — '+data.current.end],['Канал',trendChannelLabel(data.channel)],['Показатель',trendScopeLabel(data.scope)],['Источник',labelSourceFilter(choice.source)],['Категория',labelCategory(choice.category)]]),
- ...sectionBanner('Общие показатели','Количество без возвратов и стоимость по известным ценам.'),
- table(['Показатель','Предыдущий','Текущий'],[['Товары без возвратов',integerRu(a.previous.net),integerRu(a.current.net)],['Всего товаров',integerRu(a.previous.sold),integerRu(a.current.sold)],['Возвраты',integerRu(a.previous.returned),integerRu(a.current.returned)],['С известной ценой',integerRu(a.previous.priced),integerRu(a.current.priced)],['Известная стоимость',a.previous.priced?moneyRu(a.previous.revenue):'—',a.current.priced?moneyRu(a.current.revenue):'—'],['Изменение, шт.','—',integerRu(a.delta)],['Изменение, %','—',a.percent===null?'—':fmt(a.percent,1)+'%']],[45,27,28]),
+ ...sectionBanner('Общие показатели','Количество заказанных товаров и стоимость по известным ценам.'),
+ table(['Показатель','Предыдущий','Текущий'],[['Заказано товаров',integerRu(a.previous.sold),integerRu(a.current.sold)],['Из них по текущему составу',integerRu(a.previous.fallback),integerRu(a.current.fallback)],['Возвраты',integerRu(a.previous.returned),integerRu(a.current.returned)],['С известной ценой',integerRu(a.previous.priced),integerRu(a.current.priced)],['Известная стоимость',a.previous.priced?moneyRu(a.previous.revenue):'—',a.current.priced?moneyRu(a.current.revenue):'—'],['Изменение, шт.','—',integerRu(a.delta)],['Изменение, %','—',a.percent===null?'—':fmt(a.percent,1)+'%']],[45,27,28]),
  heading('Все модели'),
- table(['Модель','Было, шт.','Стало, шт.','Изменение, шт.','Изменение, %','Стоимость была / стала'],a.models.map(m=>[m.name,integerRu(m.previous.net),integerRu(m.current.net),integerRu(m.delta),m.percent===null?'—':fmt(m.percent,1)+'%',(m.previous.priced?moneyRu(m.previous.revenue):'—')+' / '+(m.current.priced?moneyRu(m.current.revenue):'—')]),[30,12,12,13,13,20]),
- paragraph(trendNote,{size:16,color:palette.muted,after:90})]
+ table(['Модель','Было, шт.','Стало, шт.','Изменение, шт.','Изменение, %','Стоимость была / стала'],a.models.map(m=>[m.name,integerRu(m.previous.sold),integerRu(m.current.sold),integerRu(m.delta),m.percent===null?'—':fmt(m.percent,1)+'%',(m.previous.priced?moneyRu(m.previous.revenue):'—')+' / '+(m.current.priced?moneyRu(m.current.revenue):'—')]),[30,12,12,13,13,20]),
+ paragraph('Предыдущий: '+trendQualityText(data.previousQuality)),paragraph('Текущий: '+trendQualityText(data.currentQuality)),paragraph(trendNote,{size:16,color:palette.muted,after:90})]
  return Packer.toBlob(document(lines,'Динамика моделей'))
+}
+
+export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot,mode:'summary'|'models'|'all'='all'):Promise<Blob>{
+ const v=(n:number|null)=>n===null?'—':moneyRu(n),p=(n:number|null)=>n===null?'—':fmt(n,1)+'%'
+ const detail=data.variants||[],channels=profitGroups(detail,r=>r.channel,r=>performanceChannelLabel(r.channel)),models=profitGroups(detail,r=>r.modelKey,r=>r.name)
+ if(mode==='models'){
+  const lines:Line[]=[...banner('Склад','Прибыльность моделей','Реализованные товары',new Date().toISOString(),[['Период',data.startDate+' — '+data.endDate],['Канал',performanceChannelLabel(data.channel)]]),
+   table(['Модель','Шт.','Выручка','Себестоимость','Прибыль','Маржа'],models.map(g=>[g.name,integerRu(g.quantity),v(g.revenue),v(g.cost),v(g.profit),p(g.margin)]),[26,10,17,17,18,12]),
+   heading('Варианты'),
+   table(['Модель / вариант','Канал / метод','Шт.','Выручка','Себестоимость','Прибыль / маржа'],detail.map(r=>[r.name+' · '+profitExecutionName(r)+' · '+(r.color||'Не указано')+' · '+(r.size||'Не указано'),performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[32,18,8,14,14,14]),
+   paragraph('Заказов без полной истории: '+data.unallocatedOrders+'; без себестоимости: '+data.unknownQuantity+'; архивных: '+data.retainedOrders+'.')]
+  return Packer.toBlob(document(lines,'Прибыльность моделей'))
+ }
+ const lines:Line[]=[...banner('Финансы','Прибыльность и расходы',data.realization?'Реализация и возвраты':data.basis==='shipment'?'Продажи по дате полной отправки':'Отправленные заказы по дате оформления',new Date().toISOString(),[['Период',data.startDate+' — '+data.endDate],['Канал',performanceChannelLabel(data.channel)]]),
+ ...(data.automaticProfit?[
+ ...sectionBanner('Расчёт прибыли','По данным системы'),
+ table(['Показатель','Сумма, ₸'],[['Продажи',v(data.orderRevenue)],['Известная себестоимость',v(data.automaticProfit.knownCost)],['Валовая прибыль по учтённым продажам',v(data.automaticProfit.gross)],...data.automaticProfit.expenseGroups.map(r=>[expenseGroupLabels[r.group],v(r.amount)]),['Учтённые расходы',v(data.automaticProfit.expenseTotal)],['Расчётная чистая прибыль',v(data.automaticProfit.net)],['Результат по учтённым данным',v(data.automaticProfit.result)],...(data.automaticProfit.advertising?[
+ ['Таргет · в расчёте',v(data.automaticProfit.advertising.includedKzt)],['Таргет · источник',data.automaticProfit.advertising.source==='target'?'Таргет':data.automaticProfit.advertising.source==='dds'?'ДДС':'Нет данных'],['По Таргету',v(data.automaticProfit.advertising.targetKzt)],['По ДДС · таргет',v(data.automaticProfit.advertising.ddsKzt)],['Разница (Таргет − ДДС)',v(data.automaticProfit.advertising.differenceKzt)]
+ ]:[])],[64,36]),
+ ...data.automaticProfit.issues.map(msg=>paragraph(msg,{size:16,color:palette.muted,after:70})),
+ heading('Статьи расходов'),
+ table(['Категория','Статья','Сумма','В расчёте'],data.automaticProfit.expenseLines.map(r=>[r.category,r.article,v(r.amount),r.included?'Да':'Нет']),[28,36,22,14])
+ ]:[]),
+ ...sectionBanner('Валовая прибыль','Сохранённая и оценочная себестоимость.'),
+ table(['Показатель','Количество','Продажи','Себестоимость','Прибыль','Маржа'],data.realization?[
+ ['Чистая выручка',integerRu(data.orderCount),v(data.orderRevenue),'—','—','—'],...channels.map(g=>[g.name,integerRu(g.quantity),v(g.revenue),v(g.cost),v(g.profit),p(g.margin)]),['Уменьшение выручки при возвратах и обменах','—',v(data.realization.returnsAmount),'—','—','—'],['Возвращено себестоимости в запас','—','—',v(data.realization.restoredCost),'—','—']
+ ]:[
+ ['Отправленные заказы',integerRu(data.orderCount),v(data.orderRevenue),'—','—','—'],
+ ['Не распределено',integerRu(data.unallocatedOrders),v(data.unallocatedRevenue),'—','—','—'],
+ ['Архив, все статусы',integerRu(data.retainedOrders),v(data.retainedRevenue),'—','—','—'],
+ ['Без себестоимости',integerRu(data.unknownQuantity),v(data.unknownRevenue),'—','—','—'],
+ ...([['Опт · подтверждённая часть',data.historical],...(data.retailHistorical?[['Розница · себестоимость при выдаче',data.retailHistorical] as const]:[]),['Розница · оценка',data.estimated]] as const).map(([label,r])=>[label,integerRu(r.quantity),r.quantity?v(r.revenue):'—',r.quantity?v(r.cost):'—',r.quantity?v(r.profit):'—',p(r.margin)])],[28,12,17,17,16,10]),
+ ...(mode==='all'?[heading('Прибыльность моделей'),
+ table(['Модель','Канал / метод','Шт.','Продажи','Себестоимость','Прибыль / маржа'],data.models.map(r=>[r.name,performanceChannelLabel(r.channel)+' · '+marginBasisLabel(r.basis),integerRu(r.quantity),v(r.revenue),v(r.cost),v(r.profit)+' / '+p(r.margin)]),[20,24,8,15,15,18])]:[]),
+ ...sectionBanner('Расходы всей компании','ДДС, цех и рекламный бюджет.'),
+ table(['Категория ДДС','Статья','Расход'],data.expenses.dds.map(r=>[r.category,r.article,v(r.amount)]),[36,39,25]),
+ paragraph('Цех: начислено за работу '+v(data.expenses.workshop.charged)+'; выплачено за вычетом отмен '+v(data.expenses.workshop.paid)+'; записей готовности без цены: '+data.expenses.workshop.unpriced+'.'),
+ ...data.expenses.target.map(r=>paragraph('Бюджет рекламы · '+(r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type)+': '+(r.kztMinor===null?'—':v(r.kztMinor/100))+(r.usdMinor===null?'':' · '+fmt(r.usdMinor/100,2)+' USD')+'; дней с заполненным бюджетом в тенге: '+r.days+'.')),
+ paragraph(performanceNote,{size:16,color:palette.muted,after:100})]
+ return Packer.toBlob(document(lines,'Прибыльность и расходы'))
+}
+
+export async function buildProfitClosingDocx(args:{startDate:string;endDate:string;closing:ProfitClosing}):Promise<Blob>{
+ const {startDate,endDate,closing:c}=args,m=(n:number)=>moneyRu(n/100)
+ const lines:Line[]=[...banner('Финансы','Чистая прибыль компании','Подтверждённая версия '+c.revision,c.createdAt,[['Период',startDate+' — '+endDate],['Версия',String(c.revision)]]),
+ table(['Показатель','Сумма, ₸'],[...profitFields.map(f=>[f.name,m(c.amounts[f.key])]),['Валовая прибыль',m(c.result.gross)],['Операционная прибыль',m(c.result.operating)],['До налогов',m(c.result.beforeTax)],['Чистая прибыль',m(c.result.net)],['Рентабельность',c.result.margin===null?'—':fmt(c.result.margin,2)+'%']],[65,35]),
+ heading('Основание расчёта'),paragraph(c.note),paragraph('Администратор ID '+c.actorId+' · '+c.createdAt),paragraph(profitPeriodNote,{size:16,color:palette.muted,after:100})]
+ return Packer.toBlob(document(lines,'Чистая прибыль компании'))
 }
