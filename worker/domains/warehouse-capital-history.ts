@@ -8,7 +8,7 @@ WITH keys AS (
  SELECT 'warehouse' AS source UNION ALL SELECT 'boutique'
 ), current_stock AS (
  SELECT variant_id,inventory_source AS source,COUNT(*) AS n,SUM(quantity) AS qty,
-  SUM(CASE WHEN quantity<0 OR reserved_quantity<0 OR reserved_quantity>quantity THEN 1 ELSE 0 END) AS invalid
+  SUM(CASE WHEN quantity IS NULL OR reserved_quantity IS NULL OR quantity<0 OR reserved_quantity<0 OR reserved_quantity>quantity THEN 1 ELSE 0 END) AS invalid
  FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique') AND variant_id IN (SELECT variant_id FROM keys)
  GROUP BY variant_id,inventory_source
 ), history AS (

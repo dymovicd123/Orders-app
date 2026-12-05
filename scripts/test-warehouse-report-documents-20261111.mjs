@@ -126,3 +126,11 @@ console.log('WAREHOUSE_REPORT_DOCX_LOCALE_PASS: native Russian Word, XLSX labels
 const wholesaleDoc=await buildDemandStatisticsDocx({choice:{...choice,channel:'wholesale'},demand:{...demand,channel:'wholesale'}})
 assert.ok(new TextDecoder().decode(unzipSync(new Uint8Array(await wholesaleDoc.arrayBuffer()))['word/document.xml']).includes('Опт'))
 await assert.rejects(()=>buildDemandStatisticsDocx({choice:{...choice,channel:'wholesale'},demand}),/Канал отчёта/)
+
+const historyRow={state:'idle',opening:8,minimum:5,journalIssued:0,outflowUpper:0,additions:0,lastMovement:null,lastDispatch:null}
+const historyPeriod={days:90,start:'2026-09-01',end:'2026-11-29',quality:{unlinkedMovements:0,unlinkedDispatch:0,unlinkedOrders:0}}
+const newCapital={...capital,historyPeriod,rows:capital.rows.map(r=>({...r,history:historyRow,wholesalePrice:200,wholesaleValue:r.quantity*200}))}
+const expanded=await buildWarehouseCapitalDocx({capital:newCapital,choice:{source:'all',category:'all'}})
+const expandedXml=new TextDecoder().decode(unzipSync(new Uint8Array(await expanded.arrayBuffer()))['word/document.xml'])
+assert(expandedXml.includes('Замороженные средства и капитал'))
+assert(expandedXml.includes('Потенциальная оптовая выручка'))
