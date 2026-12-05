@@ -83,8 +83,6 @@ export type ReturnHistoryItem = {
   physicalTracking?: boolean
   physicalReceivedAt?: string | null
   isWorkshop?: boolean
-  currentVariantId?: number | null
-  lifecycleVariantId?: number | null
   lifecycleStatus?: 'pending' | 'applied' | 'cancelled' | null | string
   pendingReason?: string | null
 }
@@ -851,8 +849,6 @@ export type ExchangeHistoryEntry = {
   oldPhysicalReceivedAt?: string | null
   oldWasNotIssued?: boolean
   oldIsWorkshop?: boolean
-  oldCurrentVariantId?: number | null
-  oldLifecycleVariantId?: number | null
   oldLifecycleStatus?: 'pending' | 'applied' | 'cancelled' | null | string
   newLifecycleStatus?: 'pending' | 'applied' | 'cancelled' | null | string
   financialAction: 'none' | 'extra_payment' | 'refund' | string
@@ -1047,6 +1043,8 @@ export type ClientsResponse = {
     repeatClients: number
     debtClients: number
     totalDebt: number
+    debtOutsideCards?: number
+    debtOutsideCardsOrders?: number
     totalSales: number
     totalReceived: number
     totalReturns: number
@@ -1150,7 +1148,7 @@ export type FinanceReportType = 'payments' | 'managers' | 'products' | 'cities' 
 export type AppSector = 'overview' | 'orders' | 'kaspi' | 'clients' | 'workshop' | 'inventory' | 'finance' | 'references' | 'reports' | 'leads' | 'plan' | 'team' | 'target'
 
 
-export type InventoryPanel = 'reports' | 'statistics' | 'overview' | 'receiving' | 'attention' | 'stocktake' | 'movement' | 'settings' | 'exact' | 'warehouse' | 'boutique' | 'catalog' | 'barcodes' | 'history' | 'audit'
+export type InventoryPanel = 'statistics' | 'overview' | 'receiving' | 'attention' | 'stocktake' | 'movement' | 'settings' | 'exact' | 'warehouse' | 'boutique' | 'catalog' | 'history' | 'audit' | 'reports'
 
 
 export type InventoryStatusFilter = 'all' | 'positive' | 'zero' | 'negative'

@@ -57,3 +57,8 @@ const missing={...d,orderRevenue:110000,unknownQuantity:1,unknownRevenue:10000};
 assert.equal(missing.automaticProfit.net,null);assert.equal(profitDisplay(missing).value,30000);assert.equal(profitDisplay(missing).partial,true)
 assert.equal(profitDisplay({...d,automaticProfit:a}).partial,false)
 console.log('AUTOMATIC_PROFIT_RECORDED_EXPENSES_NO_DOUBLE_COUNT_AND_EXPORTS_PASS')
+
+const salaryDds=automaticProfit({...d,expenses:{...d.expenses,dds:[{category:'Зарплата — менеджеры',article:'Оклад',amount:10000},{category:'Зарплата — менеджеры',article:'Оклад',amount:-2000},{category:'Зарплата — склад',article:'Бонус KPI',amount:500}]}}, {...e,delivery:0})
+assert.equal(salaryDds.expenseGroups.find(r=>r.group==='payroll').amount,8500)
+const noSalary=automaticProfit({...d,salary:{totalSalary:950890},expenses:{...d.expenses,dds:[]}}, {...e,delivery:0})
+assert.equal(noSalary.expenseGroups.some(r=>r.group==='payroll'),false)

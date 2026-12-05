@@ -2,7 +2,7 @@ import {profitGroups,profitGroupEvidence,profitExecutionName} from '../../../../
 import {expenseGroupLabels} from '../../../../shared/automatic-profit.ts'
 import {profitFields,profitPeriodNote} from '../../../../shared/business-profit.ts'
 import type {ProfitClosing} from '../../../../shared/business-profit.ts'
-import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../../../shared/business-performance.ts'
+import {performanceChannelLabel,marginBasisLabel,performanceNote,missingCostDescription,missingCostReasonLabel} from '../../../../shared/business-performance.ts'
 import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote,trendQualityText} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
@@ -590,10 +590,12 @@ export function buildModelTrendsXlsx(args:{data:TrendResponse;choice:TrendChoice
 export function buildBusinessPerformanceXlsx(data:PerformanceSnapshot,mode:'summary'|'models'|'all'='all'):Uint8Array{
  const sub=data.startDate+' — '+data.endDate+' · '+performanceChannelLabel(data.channel),v=(n:number|null)=>n===null?T('—'):MONEY(n)
  const detail=data.variants||[],channels=profitGroups(detail,r=>r.channel,r=>performanceChannelLabel(r.channel)),models=profitGroups(detail,r=>r.modelKey,r=>r.name)
+ const missingSheets=data.missingCostItems?.length?[reportSheet('Без себестоимости','ПОЗИЦИИ БЕЗ СЕБЕСТОИМОСТИ',sub,['Заказ №','Позиция','Товар / исполнение','Канал','Количество','Продажи, ₸','Причина'],data.missingCostItems.map(r=>[N(r.orderId),N(r.itemId),T(missingCostDescription(r)),T(performanceChannelLabel(r.channel)),N(r.quantity),v(r.revenue),T(missingCostReasonLabel(r.reason))]),[16,16,65,18,16,22,30])]:[]
  if(mode==='models'){
   return packageSheets([
    reportSheet('Модели','ПРИБЫЛЬНОСТЬ МОДЕЛЕЙ',sub,['Модель','Шт.','Выручка, ₸','Известная себестоимость, ₸','Известная прибыль, ₸','Маржа, %','Продажи без оценки, ₸','Данные'],models.map(g=>{const e=profitGroupEvidence(g);return [T(g.name),N(g.quantity),v(g.revenue),v(e.cost),v(e.profit),e.margin===null?T('—'):N(Math.round(e.margin*100)/100),v(e.missing),T(e.partial?'Неполные':g.estimated?'Оценка':'Сохранённые')]}),[36,16,24,28,28,18,28,22]),
    reportSheet('Варианты','ПРИБЫЛЬНОСТЬ ВАРИАНТОВ',sub,['Модель','Исполнение','Цвет','Размер','Канал','Метод','Шт.','Выручка, ₸','Себестоимость, ₸','Прибыль, ₸','Маржа, %'],detail.map(r=>[T(r.name),T(profitExecutionName(r)),T(r.color||'Не указано'),T(r.size||'Не указано'),T(performanceChannelLabel(r.channel)),T(marginBasisLabel(r.basis)),N(r.quantity),v(r.revenue),v(r.cost),v(r.profit),r.margin===null?T('—'):N(Math.round(r.margin*100)/100)]),[34,43,22,15,17,33,13,23,23,23,17]),
+   ...missingSheets,
    reportSheet('Полнота данных','ПОЛНОТА ДАННЫХ',sub,['Показатель','Значение'],[[T('Заказов без полной истории'),N(data.unallocatedOrders)],[T('Операций без себестоимости'),N(data.unknownQuantity)],[T('Архив без детализации'),N(data.retainedOrders)]],[45,22])
   ])
  }
@@ -617,6 +619,7 @@ export function buildBusinessPerformanceXlsx(data:PerformanceSnapshot,mode:'summ
  ...(data.revenueBridge?[reportSheet('Сверка продаж','ПЕРВОНАЧАЛЬНЫЕ СУММЫ И ИЗМЕНЕНИЯ ЗАКАЗОВ',sub,['Показатель','Значение'],[[T('Первоначальная сумма (известная часть)'),v(data.revenueBridge.originalKnown)],[T('Текущая сумма заказов'),v(data.orderRevenue)],[T('Уменьшение заказов при возвратах (известно)'),v(data.revenueBridge.cohortReturnReduction)],[T('Изменения при обменах (известно)'),v(data.revenueBridge.cohortExchangeDelta)],[T('Прочие изменения / расхождения'),v(data.revenueBridge.unexplainedDelta)],[T('Сошлось по истории заказов'),N(data.revenueBridge.matchedOrders)],[T('Заказов без полной сверки'),N(data.revenueBridge.unverifiedOrders)],[T('Текущая стоимость без полной сверки'),v(data.revenueBridge.unreconciledCurrentRevenue+data.retainedRevenue)],[T('Уменьшение стоимости по датам возвратов (известно)'),v(data.revenueBridge.periodReturnReduction)],[T('Возвратов с подтверждённой суммой'),T(data.revenueBridge.periodReturnKnownCount+' / '+data.revenueBridge.periodReturnCount)],[T('Изменение стоимости по датам обменов (известно)'),v(data.revenueBridge.periodExchangeDelta)],[T('Обменов с подтверждённой суммой'),T(data.revenueBridge.periodExchangeKnownCount+' / '+data.revenueBridge.periodExchangeCount)],[T('Метод'),T('Справочная сверка; текущая стоимость заказов не уменьшается повторно.')]], [68,38])]:[]),
  reportSheet('Прибыльность','АНАЛИТИКА ПРИБЫЛЬНОСТИ',sub,['Показатель','Количество','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],rows,[48,18,25,25,25,18]),
  ...(mode==='all'?[reportSheet('Модели','ПРИБЫЛЬНОСТЬ МОДЕЛЕЙ',sub,['Модель','Канал','Метод','Количество, шт.','Продажи, ₸','Себестоимость, ₸','Валовая прибыль, ₸','Маржа, %'],data.models.map(m=>[T(m.name),T(performanceChannelLabel(m.channel)),T(marginBasisLabel(m.basis)),N(m.quantity),v(m.revenue),v(m.cost),v(m.profit),m.margin===null?T('—'):N(Math.round(m.margin*100)/100)]),[35,18,39,19,23,24,24,17])]:[]),
+ ...missingSheets,
  reportSheet('ДДС','РАСХОДЫ ДДС · ВСЯ КОМПАНИЯ',sub,['Категория','Статья','Сумма, ₸'],data.expenses.dds.map(r=>[T(r.category),T(r.article),v(r.amount)]),[35,40,23]),
  reportSheet('Цех и реклама','ОТДЕЛЬНЫЕ ИСТОЧНИКИ · ВСЯ КОМПАНИЯ',sub,['Источник','Показатель','Тенге','Доллары США','Количество'],[
  [T('Цех'),T('Начислено за работу'),v(data.expenses.workshop.charged),T('—'),T('—')],[T('Цех'),T('Выплачено за вычетом отмен'),v(data.expenses.workshop.paid),T('—'),T('—')],[T('Цех'),T('Записи готовности без цены за период'),T('—'),T('—'),N(data.expenses.workshop.unpriced)],
