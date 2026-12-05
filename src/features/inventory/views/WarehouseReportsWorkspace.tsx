@@ -1,3 +1,6 @@
+import {InventoryModelProfitability} from './InventoryModelProfitability'
+import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import type {CapitalRiskState} from '../../../../shared/warehouse-capital-types.ts'
 import {useEffect,useMemo,useState} from 'react'
 import type {WarehouseCapitalSnapshot,WarehouseCapitalRow} from '../../../../shared/warehouse-capital-types.ts'
 import type {WarehouseFinanceChoice} from './warehouseReportExcel'
@@ -5,7 +8,7 @@ import {labelCategory,labelCharacteristic} from './warehouseReportLocale.ts'
 import './warehouse-report-workspace.css'
 
 type Props={active:boolean;isAdmin:boolean}
-type OrderBy='cost'|'revenue'|'quantity'
+type OrderBy='cost'|'revenue'|'quantity'|'frozen'
 type Summary={
   quantity:number;reserved:number;free:number;cost:number;revenue:number;gross:number;
   freeCost:number;reservedCost:number;freeRevenue:number;reservedRevenue:number;
@@ -45,6 +48,7 @@ function groupBy(rows:WarehouseCapitalRow[],key:(r:WarehouseCapitalRow)=>string,
   return [...map].map(([key,g])=>({key,name:g.name,items:g.items,summary:summarize(g.items)}))
 }
 const sortGroups=(groups:Breakdown[],order:OrderBy)=>[...groups].sort((a,b)=>{
+  if(order==='frozen')return capitalAnalysis(b.items).idle.cost-capitalAnalysis(a.items).idle.cost||b.summary.cost-a.summary.cost||a.name.localeCompare(b.name,'ru')
   const field={cost:'cost',revenue:'revenue',quantity:'quantity'}[order] as keyof Summary
   return b.summary[field]-a.summary[field]||a.name.localeCompare(b.name,'ru')
 })
@@ -74,6 +78,8 @@ function VariantPricing({item}:{item:WarehouseCapitalRow}){
       <strong>{item.salePrice===null?'Не указана':money(item.salePrice)+' / шт.'}</strong>
       <small>Всего: {item.retailValue===null?'не оценено':money(item.retailValue)}</small>
     </div>
+    <div className="warehouse-capital-picked-price"><span>Оптовая цена</span><strong>{item.wholesalePrice==null?'Не указана':money(item.wholesalePrice)+' / шт.'}</strong><small>Всего: {item.wholesaleValue==null?'не оценено':money(item.wholesaleValue)}</small></div>
+    {item.history&&<div className="warehouse-capital-picked-price"><span>{capitalRiskLabels[item.history.state]}</span><strong>{item.free&&item.costPrice!==null?money(item.free*item.costPrice):'—'}</strong><small>Выдачи за период (обе точки): {item.history.journalIssued??'—'} · Верхняя оценка оттока: {item.history.outflowUpper??'—'} · Последнее движение: {item.history.lastMovement||'—'}<br/>Средний остаток за период (обе точки): {item.history.averageQuantity==null?'—':item.history.averageQuantity.toLocaleString('ru-RU',{maximumFractionDigits:1})+' шт.'} · Дней в наличии: {item.history.availableDays??'—'}</small></div>}
   </>
 }
 function StockDetails({rows}:{rows:WarehouseCapitalRow[]}){
@@ -106,6 +112,7 @@ function StockDetails({rows}:{rows:WarehouseCapitalRow[]}){
               onClick={()=>setSelectedId(r.stockId)}>
               <b>{label(r.size)}</b>
               <span>{num(r.quantity)} шт.</span>
+              {r.history?.state==='idle'&&<small className="capital-frozen-label">{r.costPrice===null?'Без цены':money(r.free*r.costPrice)}</small>}
               {multipleSources&&<small>{sourceNames[r.source]||r.source}</small>}
               {r.reserved>0&&<small className="warehouse-capital-has-reserve">
                 Резерв {num(r.reserved)}</small>}
@@ -144,15 +151,18 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
   const [category,setCategory]=useState('all')
   const [query,setQuery]=useState('')
   const [order,setOrder]=useState<OrderBy>('cost')
+  const [view,setView]=useState<'overview'|'frozen'|'turnover'|'profitability'>('overview')
+  const [days,setDays]=useState<60|90>(60)
+  const [risk,setRisk]=useState<CapitalRiskState>('idle')
   const [visible,setVisible]=useState(30)
   const [exporting,setExporting]=useState(false)
   const [documentExporting,setDocumentExporting]=useState(false)
   const [exportError,setExportError]=useState('')
   useEffect(()=>{
-    if(!active||!isAdmin)return
+    if(!active||!isAdmin||view==='profitability')return
     const ctrl=new AbortController()
     setLoading(true);setError('');setCapital(null)
-    void fetch('/api/reports/warehouse-capital',{
+    void fetch('/api/reports/warehouse-capital'+'?days='+days,{
       credentials:'same-origin',cache:'no-store',signal:ctrl.signal,
     }).then(async res=>{
       const payload=await res.json() as WarehouseCapitalSnapshot&{message?:string}
@@ -162,20 +172,24 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
       .catch(e=>{if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'Ошибка чтения склада')})
       .finally(()=>{if(!ctrl.signal.aborted)setLoading(false)})
     return ()=>ctrl.abort()
-  },[active,isAdmin,refresh])
+  },[active,isAdmin,refresh,days,view==='profitability'])
   const rows=useMemo(()=>!capital?[]:capital.rows.filter(r=>
     (source==='all'||r.source===source)&&(category==='all'||r.category===category)),
   [capital,source,category])
   const totals=useMemo(()=>summarize(rows),[rows])
-  const models=useMemo(()=>sortGroups(groupBy(rows,r=>r.product,r=>r.product),order),
-    [rows,order])
+  const analysis=useMemo(()=>capitalAnalysis(rows),[rows])
+  const turnover=useMemo(()=>capitalTurnover(capital?.turnover||[],category),[capital,category])
+  const turnoverModels=turnover.models.filter(r=>r.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')))
+  const decimal=(n:number)=>n.toLocaleString('ru-RU',{maximumFractionDigits:2})
+  const selectedRows=useMemo(()=>view==='overview'?rows:rows.filter(r=>r.free>0&&(r.history?.state??'unknown')===risk),[rows,view,risk])
+  const models=useMemo(()=>{const grouped=groupBy(selectedRows,r=>r.product,r=>r.product);return view==='frozen'?grouped.sort((a,b)=>b.summary.freeCost-a.summary.freeCost||b.summary.free-a.summary.free||a.name.localeCompare(b.name,'ru')):sortGroups(grouped,order)},[selectedRows,view,order])
   const found=useMemo(()=>models.filter(r=>r.name.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru').trim())),
     [models,query])
   const sourceGroups=useMemo(()=>[
     {name:'Склад',items:rows.filter(r=>r.source==='warehouse')},
     {name:'Бутик',items:rows.filter(r=>r.source==='boutique')},
   ].map(g=>({...g,summary:summarize(g.items)})).filter(g=>g.summary.quantity>0),[rows])
-  const biggest=Math.max(1,...models.map(r=>r.summary.cost))
+  const biggest=Math.max(1,...models.map(r=>view==='frozen'?r.summary.freeCost:r.summary.cost))
   async function download(){
     if(!capital||loading||exporting)return
     setExporting(true);setExportError('')
@@ -209,18 +223,20 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
   return <section className="warehouse-report-page warehouse-capital-page" aria-label="Стоимость запасов">
     <header className="warehouse-report-head">
       <div><span className="warehouse-report-eyebrow">СКЛАД · ФИНАНСЫ</span>
-        <h2>Стоимость товарных запасов</h2>
-        <p>Оценка текущих физических остатков склада и бутика, вплоть до цвета и размера.</p>
+        <h2>Финансы склада</h2>
+        <p>Капитал в товарах, потенциальная выручка и запасы, требующие внимания.</p>
       </div>
-      <div className="warehouse-capital-actions">
+      {view!=='profitability'&&<div className="warehouse-capital-actions">
         <button type="button" className="primary" disabled={!capital||loading||documentExporting}
           onClick={()=>void downloadDocument()}>{documentExporting?'Формируем…':'Отчёт Word'}</button>
         <button type="button" className="secondary" disabled={!capital||loading||exporting}
           onClick={()=>void download()}>{exporting?'Формируем…':'Отчёт Excel'}</button>
         <button type="button" className="secondary" disabled={loading}
           onClick={()=>setRefresh(n=>n+1)}>Обновить</button>
-      </div>
+      </div>}
     </header>
+      <div className="capital-analysis-nav"><div className="warehouse-report-tabs" role="group" aria-label="Финансы склада"><button type="button" className={view==='overview'?'chosen':''} aria-pressed={view==='overview'} onClick={()=>{setView('overview');setVisible(30)}}>Обзор капитала</button><button type="button" className={view==='frozen'?'chosen':''} aria-pressed={view==='frozen'} onClick={()=>{setView('frozen');setVisible(30)}}>Замороженные средства</button><button type="button" className={view==='turnover'?'chosen':''} aria-pressed={view==='turnover'} onClick={()=>{setView('turnover');setSource('all');setVisible(30);setQuery('')}}>Оборачиваемость</button><button type="button" className={view==='profitability'?'chosen':''} aria-pressed={view==='profitability'} onClick={()=>setView('profitability')}>Прибыльность моделей</button></div></div>
+    {view==='profitability'?<InventoryModelProfitability/>:<>
     {loading&&<div className="warehouse-report-info" role="status">Получаем оценку склада…</div>}
     {error&&<div className="warehouse-report-error" role="alert">{error}</div>}
     {exportError&&<div className="warehouse-report-error" role="alert">{exportError}</div>}
@@ -229,7 +245,7 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
         timeZone:'Asia/Almaty',dateStyle:'medium',timeStyle:'short',
       }).format(new Date(capital.capturedAt))}. Суммы рассчитываются по текущим ценам каталога.</p>
       <div className="warehouse-report-filters">
-        <label>Источник <select value={source} onChange={e=>{setSource(e.target.value as typeof source);setVisible(30)}}>
+        <label>Источник <select disabled={view==='turnover'} value={source} onChange={e=>{setSource(e.target.value as typeof source);setVisible(30)}}>
           <option value="all">Склад и бутик</option><option value="warehouse">Только склад</option>
           <option value="boutique">Только бутик</option>
         </select></label>
@@ -238,6 +254,9 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
           <option value="child">Детские</option><option value="unknown">Не указано</option>
         </select></label>
       </div>
+
+      <div className="warehouse-report-scope" aria-label="Период анализа запасов">{([60,90] as const).map(n=><button type="button" key={n} className={days===n?'chosen':''} aria-pressed={days===n} onClick={()=>{if(n!==days){setDays(n);setCapital(null);setLoading(true);setVisible(30)}}}>{n} дней</button>)}</div>
+      {view==='overview'&&<>
       <section className="warehouse-capital-overview">
         <div className="warehouse-capital-simple-kpis">
           <div className="warehouse-capital-main-card">
@@ -268,35 +287,56 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
         <div className="warehouse-capital-coverage">
           <Coverage title="Известна себестоимость" count={totals.costQty} total={totals.quantity}/>
           <Coverage title="Известна цена продажи" count={totals.revenueQty} total={totals.quantity}/>
+          <Coverage title="Известна оптовая цена" count={analysis.wholesaleQty} total={totals.quantity}/>
         </div>
+        <div className="capital-analysis-cards"><div><span>Потенциальная оптовая выручка</span><strong>{analysis.wholesaleQty?money(analysis.wholesaleValue):'Не оценена'}</strong><small>При продаже по оптовым ценам.</small></div><button type="button" onClick={()=>{setView('frozen');setRisk('idle');setVisible(30)}}><span>Подтверждённые замороженные средства · {days} дней</span><strong>{analysis.idle.priced?money(analysis.idle.cost):analysis.idle.quantity?'Не оценены':analysis.groups.unknown.quantity?'Нет подтверждённой суммы':'0 ₸'}</strong><small>{num(analysis.idle.quantity)} шт.{analysis.knownCapital>0&&analysis.idle.priced>0?' · '+(analysis.idle.cost/analysis.knownCapital*100).toLocaleString('ru-RU',{maximumFractionDigits:1})+'% известного капитала':''} · Подробнее →</small></button></div>
       </section>
+      <section className="capital-allocation"><h3>Распределение известного капитала</h3><div className="capital-allocation-track">{[[analysis.reservedCost,'#718cb5'],[analysis.idle.cost,'#bb8435'],[analysis.attentionCost,'#c6a66b'],[analysis.unknownCost,'#9aa4af'],[analysis.otherCost,'#548d76']].map(([value,color],i)=><span key={i} style={{width:(analysis.knownCapital?Number(value)/analysis.knownCapital*100:0)+'%',background:String(color)}}/>)}</div>{[['В резерве',analysis.reservedCost],['Замороженные',analysis.idle.cost],['Медленные и избыточные',analysis.attentionCost],['История не подтверждена',analysis.unknownCost],['Прочие свободные',analysis.otherCost]].map(([name,value])=><div className="capital-allocation-row" key={String(name)}><span>{name}</span><b>{money(Number(value))}</b></div>)}<small>Оценены по себестоимости {num(totals.costQty)} из {num(totals.quantity)} шт.</small></section>
       {source==='all'&&sourceGroups.length>1&&<section className="warehouse-capital-location">
         <h3>Где находится товар</h3>
         <div className="warehouse-capital-location-grid">
           {sourceGroups.map(g=><div key={g.name}>
-            <b>{g.name}</b><strong>{num(g.summary.quantity)} шт.</strong>
+            <b>{g.name}</b><strong>{g.summary.costQty?money(g.summary.cost):'Не оценено'}</strong><small>{num(g.summary.quantity)} шт. · {num(g.summary.costQty)} с себестоимостью</small>
             <span className="warehouse-capital-meter-track"><span style={{width:
-              (totals.quantity?g.summary.quantity/totals.quantity*100:0)+'%'}}/></span>
+              (totals.cost?g.summary.cost/totals.cost*100:0)+'%'}}/></span>
           </div>)}
         </div>
       </section>}
-      <div className="warehouse-capital-models">
+      </>}
+      {view==='frozen'&&<section className="capital-risk-section"><header><h3>Свободный капитал в запасах · {days} дней</h3><small>Розница и опт · общая история склада и бутика</small></header><div className="capital-risk-grid">{capitalRiskOrder.map(state=>{const g=analysis.groups[state];return <button type="button" key={state} aria-pressed={risk===state} className={risk===state?'chosen':''} onClick={()=>{setRisk(state);setVisible(30)}}><span>{capitalRiskLabels[state]}</span><strong>{g.priced?money(g.cost):g.quantity?'Не оценено':state==='idle'&&analysis.groups.unknown.quantity?'Не подтверждено':'0 ₸'}</strong><small>{num(g.quantity)} шт. · {g.models.size} моделей{g.quantity>g.priced?' · '+num(g.quantity-g.priced)+' без цены':''}</small></button>})}</div><details><summary>Как рассчитывается</summary><p>{capitalHistoryNote}</p>{capital.historyPeriod?.quality&&<p>Операций без привязки: движения {capital.historyPeriod.quality.unlinkedMovements}, выдачи {capital.historyPeriod.quality.unlinkedDispatch}, строки заказов {capital.historyPeriod.quality.unlinkedOrders}. Без подтверждённой модели: {capital.historyPeriod.quality.unscoped??'—'}; затронуто моделей: {capital.historyPeriod.quality.affectedProductIds?.length??'—'}.</p>}</details></section>}
+      {view==='turnover'&&<section className="capital-risk-section"><header><h3>Оборачиваемость в штуках · {days} дней</h3><small>Склад и бутик · розница и опт · завершённые дни</small></header>
+        <div className="capital-risk-grid capital-turnover-summary">
+          <div><span>{turnover.unknown?'Коэффициент подтверждённой части':'Коэффициент оборачиваемости'}</span><strong>{turnover.ratio===null?'—':decimal(turnover.ratio)+' раза'}</strong><small>{turnover.unknown?'Неполная оценка':'Выдачи / средний остаток'}</small></div>
+          <div><span>Средний остаток подтверждённой части</span><strong>{turnover.verified?decimal(turnover.average)+' шт.':'—'}</strong></div>
+          <div><span>Выдано подтверждённой части</span><strong>{turnover.verified?num(turnover.issued)+' шт.':'—'}</strong></div>
+          <div><span>История подтверждена</span><strong>{turnover.verified} / {turnover.variants}</strong><small>вариантов</small></div>
+          <div><span>Распроданные варианты</span><strong>{turnover.depleted}</strong><small>С подтверждёнными выдачами и нулём сейчас</small></div>
+          <div><span>Не удалось оценить</span><strong>{turnover.unknown}</strong><small>вариантов</small></div>
+        </div>
+        {turnover.unknown>0&&<p className="warehouse-report-info">Оборачиваемость рассчитана по товарам с подтверждённой историей.</p>}
+        <label>Найти модель <input type="search" value={query} onChange={e=>{setQuery(e.target.value);setVisible(30)}} placeholder="Название товара"/></label>
+        <div className="capital-turnover-list">{turnoverModels.slice(0,visible).map(r=><div key={r.key} className="capital-turnover-row"><div><strong>{r.name}</strong><small>{r.verified} из {r.variants} подтверждено{r.depleted?' · '+r.depleted+' распродано':''}</small></div><div><span>Средний остаток</span><b>{r.verified?decimal(r.average):'—'}</b></div><div><span>Выдано</span><b>{r.verified?num(r.issued):'—'}</b></div><div><span>{r.unknown?'Подтверждённая часть':'Оборотов'}</span><b>{r.ratio===null?'—':decimal(r.ratio)}</b></div></div>)}</div>
+        {turnoverModels.length>visible&&<button type="button" className="secondary" onClick={()=>setVisible(n=>n+30)}>Показать ещё модели ({turnoverModels.length-visible})</button>}
+        {!turnoverModels.length&&<p>Нет данных по выбранной категории.</p>}
+        <details><summary>Как рассчитывается</summary><p>{turnoverNote}</p></details>
+      </section>}
+      {view!=='turnover'&&<div className="warehouse-capital-models">
         <div className="warehouse-capital-models-head">
-          <div><h3>Стоимость по моделям</h3>
+          <div><h3>{view==='frozen'?capitalRiskLabels[risk]:'Стоимость по моделям'}</h3>
             <p></p></div>
-          <span>{found.length} моделей · {rows.length} позиций</span>
+          <span>{found.length} моделей · {selectedRows.length} позиций</span>
         </div>
         <div className="warehouse-capital-controls">
           <label>Найти модель
             <input type="search" value={query} onChange={e=>{setQuery(e.target.value);setVisible(30)}}
               placeholder="Название товара"/>
           </label>
-          <label>Сортировка <select value={order} onChange={e=>setOrder(e.target.value as OrderBy)}>
+          {view==='overview'&&<label>Сортировка <select value={order} onChange={e=>setOrder(e.target.value as OrderBy)}>
             <option value="cost">По средствам в остатках</option>
             <option value="revenue">По потенциальной выручке</option>
-            <option value="quantity">По количеству</option>
+            <option value="quantity">По количеству</option><option value="frozen">По замороженным средствам</option>
             
-          </select></label>
+          </select></label>}
         </div>
         <div className="warehouse-capital-model-list">{found.slice(0,visible).map(model=>
           <details className="warehouse-capital-model" key={model.key}>
@@ -304,11 +344,11 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
               <span className="warehouse-capital-model-title"><b>{model.name}</b>
                 <small>{num(model.summary.quantity)} шт. · {num(model.summary.reserved)} в резерве · {num(model.summary.free)} свободно</small>
                 <span className="warehouse-capital-model-bar"><span style={{width:
-                  (model.summary.cost/biggest*100)+'%'}}/></span>
+                  ((view==='frozen'?model.summary.freeCost:model.summary.cost)/biggest*100)+'%'}}/></span>
               </span>
               <span className="warehouse-capital-model-values">
-                <strong>{model.summary.costQty?money(model.summary.cost):'Нет себестоимости'}</strong>
-                <small>По цене продажи: {model.summary.revenueQty?money(model.summary.revenue):'неизвестно'}</small>
+                <strong>{model.summary.costQty?money(view==='frozen'?model.summary.freeCost:model.summary.cost):'Нет себестоимости'}</strong>
+                <small>{view==='frozen'?'Свободных: '+num(model.summary.free)+' шт.':'По цене продажи: '+(model.summary.revenueQty?money(model.summary.revenue):'неизвестно')}</small>
               </span>
               <span className="warehouse-capital-chevron" aria-hidden="true">⌄</span>
             </summary>
@@ -319,9 +359,9 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
               {sortGroups(groupBy(model.items,executionKey,executionName),'cost').map(execution=>
                 <details className="warehouse-capital-execution" key={execution.key}>
                   <summary><b>{execution.name}</b>
-                    <span>{num(execution.summary.quantity)} шт. · себестоимость
-                      {' '}{execution.summary.costQty?money(execution.summary.cost):'неизвестна'}
-                      {' '}· продажа {execution.summary.revenueQty?money(execution.summary.revenue):'неизвестна'}</span>
+                    <span>{num(view==='frozen'?execution.summary.free:execution.summary.quantity)} шт. · себестоимость
+                      {' '}{execution.summary.costQty?money(view==='frozen'?execution.summary.freeCost:execution.summary.cost):'неизвестна'}
+                      {view==='overview'?' · продажа '+(execution.summary.revenueQty?money(execution.summary.revenue):'неизвестна'):''}</span>
                     <span aria-hidden="true">⌄</span>
                   </summary>
                   <StockDetails rows={execution.items}/>
@@ -332,12 +372,13 @@ export function WarehouseReportsWorkspace({active,isAdmin}:Props){
         </div>
         {visible<found.length&&<button type="button" className="secondary warehouse-capital-more"
           onClick={()=>setVisible(v=>v+30)}>Показать ещё модели ({num(found.length-visible)})</button>}
-      </div>
+      </div>}
       {(capital.totals.negativeRows>0||capital.totals.overReservedRows>0)&&
         <div className="warehouse-capital-data-issues">
           Расхождения учёта: {num(capital.totals.negativeRows)} отрицательных остатков,
           {' '}{num(capital.totals.overReservedRows)} случаев резерва выше наличия.
         </div>}
+    </>}
     </>}
   </section>
 }
