@@ -1,0 +1,105 @@
+name: Main analytics lineage and dashboard reconciliation
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-analytics-lineage-preflight-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-analytics-lineage-preflight-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 52ccd8a7d3b76f8182606095f74eb8a66da78b76
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
+          import {readSalesChannelSummary} from './worker/domains/wholesale-read.ts'
+          import {listFinanceReports} from './worker/domains/finance-reports.ts'
+          import {getDashboardInsights} from './worker/domains/inventory-read.ts'
+          import {targetPurchaseDaysSql,readTargetBusiness} from './worker/domains/target.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const startDate='2026-12-01',endDate='2026-12-05',month='2026-12',admin={id:1,role:'admin'},p={startDate,endDate,salesChannel:'all'}
+          const activeTest=(await get('/workers/scripts/orders-app-branch2/deployments')).deployments[0].versions
+          assert(activeTest.length===1&&activeTest[0].percentage===100)
+          const tv=await get('/workers/scripts/orders-app-branch2/versions/'+activeTest[0].version_id)
+          assert(tv.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)==='0904a573-21ff-44d8-93b0-c9200f771702'))
+          console.log('ACTIVE_BOTH',JSON.stringify({main:active[0].version_id,branch2:activeTest[0].version_id}))
+          for(const [startDate,endDate] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-05']]){
+           await check('revenue-bridge-'+startDate,async()=>{
+            const p=await readBusinessPerformance(db,url({startDate,endDate,salesChannel:'all'}),'order',true)
+            assert(p.ok,p.message);assert(p.revenueBridge)
+            const w=await readSalesChannelSummary(db,url({from:startDate,to:endDate}))
+            eq(p.orderRevenue,w.all.sales,'Finance and profit current sales')
+            eq(p.revenueBridge.matchedOrders+p.revenueBridge.unverifiedOrders+p.revenueBridge.unexplainedOrders,p.orderCount,'All orders classified')
+            eq(sum(p.variants,x=>x.revenue)+p.unallocatedRevenue,p.orderRevenue,'Model attribution')
+            console.log('REVENUE_LINEAGE',JSON.stringify({startDate,endDate,revenue:p.orderRevenue,bridge:p.revenueBridge,cashRefunds:p.orderCohort.cashRefunds}))
+           })
+          }
+          await check('dashboard-debt-clients-and-retail-plan',async()=>{
+           const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),startDate=today.slice(0,7)+'-01',endDate=today
+           const f=await listFinanceReports(db,url({startDate,endDate,salesChannel:'all',scope:'finance'}))
+           const w=await readSalesChannelSummary(db,url({from:startDate,to:endDate}))
+           const retail=w.rows.find(r=>r.sales_channel==='retail')
+           const d=await getDashboardInsights(db,false),dr=await getDashboardInsights(db,true)
+           const oldDebt=await one("SELECT COALESCE(SUM(debt_amount),0) total FROM orders WHERE order_status<>'deleted' AND debt_amount>0 AND order_date BETWEEN ? AND ?",startDate,endDate)
+           const oldRepeat=await one("SELECT COUNT(*) n FROM customers WHERE COALESCE(orders_count,0)>1")
+           const newRepeat=await one("SELECT COUNT(DISTINCT o.customer_id) n FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.order_status<>'deleted' AND o.order_date BETWEEN ? AND ? AND COALESCE(c.orders_count,0)>1",startDate,endDate)
+           const retailDebt=await one("SELECT COALESCE(SUM(debt_amount),0) total FROM orders WHERE order_status<>'deleted' AND debt_amount>0 AND sales_channel='retail'")
+           eq(d.summary.monthCurrentDebt,f.overview.currentDebt,'Live debt dashboard vs finance')
+           eq(dr.summary.monthCurrentDebt,retailDebt.total,'Retail debt')
+           eq(d.summary.monthRepeatClients,newRepeat.n,'Period repeat clients')
+           eq(d.summary.monthTotalSales,w.all.sales,'Dashboard sales vs finance channel')
+           eq(d.summary.monthTotalReceived,w.all.payments,'Dashboard receipts vs finance channel')
+           eq(d.summary.monthTotalReturns,w.all.refunds,'Dashboard refunds')
+           eq(d.pace.netCash,retail.payments-retail.refunds,'Retail plan money')
+           eq(dr.pace.netCash,d.pace.netCash,'Plan independent of wholesale access')
+           console.log('DASHBOARD_RECONCILED',JSON.stringify({startDate,endDate,sales:d.summary.monthTotalSales,received:d.summary.monthTotalReceived,returns:d.summary.monthTotalReturns,oldDebt:oldDebt.total,newDebt:d.summary.monthCurrentDebt,oldRepeat:oldRepeat.n,newRepeat:d.summary.monthRepeatClients,newClients:d.summary.monthNewClients,retailPlanNet:d.pace.netCash,retailSales:dr.summary.monthTotalSales,retailDebt:dr.summary.monthCurrentDebt}))
+          })
+          await check('target-retail-purchases',async()=>{
+           const startDate='2026-12-01',endDate='2026-12-05'
+           const t=await all(targetPurchaseDaysSql,startDate,endDate)
+           const q=await one("SELECT COUNT(*) n,COUNT(DISTINCT customer_id) clients FROM orders WHERE sales_channel='retail' AND order_status<>'deleted' AND total_amount>0 AND received_amount>return_amount AND order_date BETWEEN ? AND ?",startDate,endDate)
+           eq(sum(t,x=>x.orders),q.n,'Target paid retail orders')
+           console.log('TARGET_RECONCILED',JSON.stringify({orders:q.n,distinctClients:q.clients,newBuyers:sum(t,x=>x.newCustomers),anonymous:sum(t,x=>x.anonymousOrders)}))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
