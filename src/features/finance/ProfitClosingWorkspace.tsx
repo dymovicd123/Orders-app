@@ -20,6 +20,7 @@ export function ProfitClosingWorkspace({startDate,endDate}:{startDate:string;end
  const amounts=Object.fromEntries(profitFields.flatMap(f=>{const n=parseProfitAmount(values[f.key]);return n===undefined?[]:[[f.key,n]]})) as ProfitInputs
  const result=calculateBusinessProfit(amounts)
  const historical=ready?.history.find(h=>h.id===selected)||ready?.closing||null
+ const candidates:Partial<Record<ProfitField,number|null>>=ready?{revenue:ready.sources.shipmentRevenue,delivery:ready.sources.delivery,operating:ready.sources.dds.reduce((n,r)=>n+r.amount,0),advertising:ready.sources.advertisingKztMinor===null?null:ready.sources.advertisingKztMinor/100,workshop:ready.sources.workshopCharged}:{}
  const change=(key:ProfitField,value:string)=>{setValues(v=>({...v,[key]:value}));setConfirmed(false);setRequestId('')}
  async function save(){
   if(!ready||!ready.completePeriod||!result||!confirmed||!note.trim()||saving)return
@@ -49,8 +50,8 @@ export function ProfitClosingWorkspace({startDate,endDate}:{startDate:string;end
  ] as [string,number|null][]).map(([label,v])=><div className="business-performance-expense" key={label}><span>{label}</span><b>{sourceMoney(v)}</b></div>)}
  <p>Нераспределённые заказы: {ready.sources.unallocatedOrders??'—'} · частично отправленные: {ready.sources.partiallyShippedOrders} · возвраты: {ready.sources.returnsCount} · обмены: {ready.sources.exchangeCount}.</p>{ready.sources.warning&&<p>{ready.sources.warning}</p>}
  <details><summary>Статьи расходов ДДС</summary>{ready.sources.dds.map(r=><div className="business-performance-expense" key={JSON.stringify([r.category,r.article])}><span>{r.category} · {r.article}</span><b>{sourceMoney(r.amount)}</b></div>)}</details></div>
- <div className="profit-closing-inputs"><h5>Итоговые суммы периода, ₸</h5><p>Заполните подтверждённые суммы. Ноль указывайте только при отсутствии соответствующей статьи.</p>
- {profitFields.map(f=><label key={f.key}><span>{f.name}</span><input disabled={saving} inputMode="decimal" value={values[f.key]} onChange={e=>change(f.key,e.target.value)} aria-invalid={values[f.key]!==''&&parseProfitAmount(values[f.key])===undefined} placeholder="—"/><small>{f.hint}</small></label>)}
+ <div className="profit-closing-inputs"><h5>Итоговые суммы периода, ₸</h5><p>Заполните подтверждённые суммы. Можно перенести сумму из источника и скорректировать её после сверки. Ноль указывайте только при отсутствии статьи.</p>
+ {profitFields.map(f=><label key={f.key}><span>{f.name}</span><input disabled={saving} inputMode="decimal" value={values[f.key]} onChange={e=>change(f.key,e.target.value)} aria-invalid={values[f.key]!==''&&parseProfitAmount(values[f.key])===undefined} placeholder="—"/><small>{f.hint}</small>{candidates[f.key]!=null&&<button type="button" className="secondary compact" disabled={saving} onClick={()=>change(f.key,String(candidates[f.key]))}>Взять сумму из источника: {sourceMoney(candidates[f.key]!)}</button>}</label>)}
  <div className="business-performance-grid">{[['Валовая прибыль',result?.gross??null],['Операционная прибыль',result?.operating??null],['Прибыль до налогов',result?.beforeTax??null],['Чистая прибыль',result?.net??null]].map(([name,v])=><div className="business-performance-card" key={String(name)}><span>{name}</span><strong>{fmt(v as number|null)}</strong></div>)}</div>
  <p>Рентабельность: {result?.margin==null?'—':result.margin.toLocaleString('ru-RU',{maximumFractionDigits:2})+'%'}</p>
  <label>Основание расчёта<input disabled={saving} value={note} maxLength={500} onChange={e=>{setNote(e.target.value);setConfirmed(false);setRequestId('')}} placeholder="По каким данным сверены суммы"/></label>

@@ -50,7 +50,7 @@ export function BusinessPerformanceWorkspace({startDate,endDate,channel}:{startD
     <div className="business-performance-card"><span>Реклама · внесённый бюджет</span>{ready.expenses.target.length?ready.expenses.target.map(r=><div key={r.type}><span>{r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type} · {r.days} дн.</span><b>{r.kztMinor===null?'—':money(r.kztMinor/100)}{r.usdMinor===null?'':' · '+(r.usdMinor/100).toLocaleString('ru-RU')+' $'}</b></div>):<strong>—</strong>}<small>Не подтверждённые оплаты; валюты не складываются.</small></div>
    </div>
    <details className="business-performance-method"><summary>Статьи ДДС ({ready.expenses.dds.length})</summary>{ready.expenses.dds.map(r=><div className="business-performance-expense" key={JSON.stringify([r.category,r.article])}><span>{r.category} · {r.article}</span><b>{money(r.amount)}</b></div>)}</details>
-   {channel==='all'?<ProfitClosingWorkspace startDate={startDate} endDate={endDate}/>:<p className="business-performance-unavailable">Расчёт чистой прибыли компании доступен при выборе всех продаж. Общие расходы не распределяются по каналам произвольно.</p>}
+   {channel==='all'?<ProfitClosingWorkspace key={startDate+':'+endDate} startDate={startDate} endDate={endDate}/>:<p className="business-performance-unavailable">Расчёт чистой прибыли компании доступен при выборе всех продаж. Общие расходы не распределяются по каналам произвольно.</p>}
   </>}
  </>}
  </section>

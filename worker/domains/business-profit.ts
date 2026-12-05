@@ -37,9 +37,8 @@ export async function readProfitSources(db:D1Database,start:string,end:string):P
  ])
  const p=performance.ok?performance:null
  const ads=target.results||[],knownAds=ads.filter(r=>r.kztMinor!==null)
- const full=false
  const hist=p?p.historical.cost+(p.retailHistorical?.cost||0):null,est=p?p.estimated.cost:null
- return {shipmentRevenue:p?.orderRevenue??null,shipmentOrders:p?.orderCount??null,historicalCost:hist,estimatedCost:est,completeCostEstimate:full&&hist!==null&&est!==null?hist+est:null,
+ return {shipmentRevenue:p?.orderRevenue??null,shipmentOrders:p?.orderCount??null,historicalCost:hist,estimatedCost:est,completeCostEstimate:null,
  missingRevenue:p?p.unallocatedRevenue+p.unknownRevenue:null,unallocatedOrders:p?.unallocatedOrders??null,retainedOrders:p?.retainedOrders??null,
  partiallyShippedOrders:counts?.partiallyShippedOrders||0,returnsCount:counts?.returnsCount||0,exchangeCount:counts?.exchangeCount||0,
  dds:(dds.results||[]).map(r=>({category:r.category||'Не указана',article:r.article||'Не указана',amount:r.amount})).sort((a,b)=>a.category.localeCompare(b.category,'ru')||a.article.localeCompare(b.article,'ru')),
