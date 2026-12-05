@@ -16,6 +16,12 @@ export function capitalAnalysis(rows:WarehouseCapitalRow[]){
  return {wholesaleQty,wholesaleValue,knownCapital,freeCost,reservedCost,groups,idle,noSales,attentionCost,unknownCost,otherCost:Math.max(0,freeCost-idle.cost-attentionCost-unknownCost)}
 }
 
+export function modelsWithoutSales(rows:WarehouseCapitalRow[]){
+ const map=new Map<string,{key:string;name:string;ordered:number|null;quantity:number;priced:number;cost:number;agedQuantity:number;agedCost:number}>()
+ for(const r of rows){if(r.free<=0||r.productId===null)continue;const key='product:'+r.productId,g=map.get(key)||{key,name:r.product,ordered:r.modelOrdered??null,quantity:0,priced:0,cost:0,agedQuantity:0,agedCost:0};g.quantity+=r.free;if(r.costPrice!==null){g.priced+=r.free;g.cost+=r.free*r.costPrice}if(r.history?.state==='idle'||r.history?.state==='replenished'){g.agedQuantity+=r.free;if(r.costPrice!==null)g.agedCost+=r.free*r.costPrice}map.set(key,g)}
+ return [...map.values()].filter(r=>r.ordered===0).sort((a,b)=>b.agedCost-a.agedCost||b.cost-a.cost||a.name.localeCompare(b.name,'ru'))
+}
+
 export const turnoverNote='Оборачиваемость = выдачи за период / средний физический остаток. Учитываются склад и бутик, розница и опт. При неполной истории или нулевом среднем остатке расчёт недоступен.'
 export function capitalTurnover(rows:CapitalTurnoverRow[],category:string){
  const selected=rows.filter(r=>category==='all'||r.category===category)

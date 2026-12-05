@@ -6,7 +6,7 @@ import {performanceChannelLabel,marginBasisLabel,performanceNote} from '../../..
 import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote,trendQualityText} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
-import {capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import {modelsWithoutSales,capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {
@@ -387,6 +387,7 @@ export async function buildWarehouseCapitalDocx(args:{
     const idleModels=models.map(m=>({name:m.name,analysis:capitalAnalysis(m.items)})).filter(m=>m.analysis.idle.quantity>0).sort((a,b)=>b.analysis.idle.cost-a.analysis.idle.cost)
     if(idleModels.length)lines.push(table(['Модель','Свободно, шт.','Стоимость'],idleModels.map(m=>[m.name,integerRu(m.analysis.idle.quantity),m.analysis.idle.priced?moneyRu(m.analysis.idle.cost):'Не оценена']),[52,20,28]))
     else lines.push(paragraph('Подтверждённых залежавшихся вариантов нет.'))
+    if(capital.modelSalesQuality){lines.push(heading('Модели без заказов по доступной истории'),table(['Модель','Свободно, шт.','Стоимость','Длительное наличие, шт.'],modelsWithoutSales(rows).map(m=>[m.name,integerRu(m.quantity),m.priced?moneyRu(m.cost):'—',integerRu(m.agedQuantity)]),[40,20,24,16]),paragraph('Часть истории может отражать текущий состав заказов. Длительное наличие требует подтверждённой складской истории.'))}
   }
   if(capital.turnover&&choice.source==='all'){
     const t=capitalTurnover(capital.turnover,choice.category),d=(v:number|null)=>v===null?'—':fmt(v,2)
