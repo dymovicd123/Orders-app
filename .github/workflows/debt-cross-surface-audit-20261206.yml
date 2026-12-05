@@ -1,0 +1,68 @@
+name: Main debt cross-surface read-only reconciliation
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/debt-cross-surface-audit-20261206.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/debt-cross-surface-audit-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: eac0e11692922920b3349576bceb4d56a6e52553
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {listClients} from './worker/domains/clients.ts'
+          import {listOrdersFinanceSummary} from './worker/domains/activity.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          for(const scope of ['all','retail','wholesale']){
+            const params=url({startDate:'2026-11-01',endDate:'2026-11-30',salesChannel:scope})
+            const f=await listOrdersFinanceSummary(db,params)
+            const a=await one("SELECT COUNT(*) n,COALESCE(SUM(o.debt_amount),0) debt FROM orders o WHERE o.order_status<>'deleted' AND o.debt_amount>0 AND (?1='all' OR o.sales_channel=?1)",scope)
+            const reasons=await all("SELECT CASE WHEN o.customer_id IS NULL OR c.id IS NULL THEN 'missing_customer' WHEN COALESCE(c.is_active,1)<>1 THEN 'inactive_customer' ELSE 'active_customer' END customer_state,o.order_status,COUNT(*) n,SUM(o.debt_amount) debt FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE o.order_status<>'deleted' AND o.debt_amount<>0 AND (?1='all' OR o.sales_channel=?1) GROUP BY 1,2",scope)
+            const archived=await all("SELECT CASE WHEN c.id IS NULL THEN 'missing_customer' WHEN COALESCE(c.is_active,1)<>1 THEN 'inactive_customer' ELSE 'active_customer' END customer_state,COUNT(*) n,SUM(s.debt_amount) debt FROM retained_order_summaries s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.debt_amount<>0 AND (?1='all' OR s.sales_channel=?1) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id) GROUP BY 1",scope)
+            const clients=scope==='wholesale'?null:(await listClients(db,url({salesChannel:scope,limit:'10'}))).summary.totalDebt
+            console.log('DEBT_BRIDGE',JSON.stringify({scope,financeApi:f.overview.currentDebt,positiveOrders:a,clients,reasons,archived}))
+          }
+          const status=await all("SELECT order_status,COUNT(*) n,COALESCE(SUM(total_amount),0) sales,COALESCE(SUM(debt_amount),0) debt FROM orders GROUP BY order_status")
+          console.log('ORDER_STATUS_TOTALS',JSON.stringify(status))
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          NODE
