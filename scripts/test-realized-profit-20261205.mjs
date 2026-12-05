@@ -12,15 +12,19 @@ const base={orders:[order()],items:[item(1),item(2,{stockStatus:'reserved'})],di
 const report=(e,start='2026-11-01',end='2026-11-30')=>{const x=realizedEntries(e,start,end);return summarizeRealized(x.entries,x.quality,start,end)}
 let p=report(base)
 assert.equal(p.orderRevenue,10000);assert.equal(p.retailHistorical.cost,4000);assert.equal(p.unallocatedOrders,0);assert.equal(p.variants.length,1)
-const returned={...base,items:[item(1,{quantity:0,lineTotal:0}),item(2,{stockStatus:'reserved'})],returns:[{orderId:1,id:1,date:'2026-12-01',amount:3000,postingId:1,reduction:10000,exchangeRefund:0}],returnLines:[{orderId:1,returnId:1,itemId:1,action:'physical_return_pending',quantity:1,price:10000,reduction:10000,receiptId:1,destination:'warehouse',receivedAt:'2026-12-03T12:00:00Z'}],lifecycle:[{orderId:1,operationType:'return',operationId:1,receiptId:1,itemId:1,kind:'return_in',quantity:1,date:'2026-12-03',proven:1}]}
+const returned={...base,items:[item(1,{quantity:0,lineTotal:0}),item(2,{stockStatus:'reserved'})],returns:[{orderId:1,id:1,date:'2026-12-01',amount:3000,postingId:1,reduction:10000,exchangeRefund:0,baselineOnly:0,proven:1}],returnLines:[{orderId:1,returnId:1,itemId:1,action:'physical_return_pending',quantity:1,price:10000,reduction:10000,receiptId:1,destination:'warehouse',receivedAt:'2026-12-03T12:00:00Z'}],lifecycle:[{orderId:1,operationType:'return',operationId:1,receiptId:1,itemId:1,kind:'return_in',quantity:1,date:'2026-12-03',proven:1}]}
 p=report(returned,'2026-12-01','2026-12-31')
 assert.equal(p.orderRevenue,-10000);assert.equal(p.retailHistorical.cost,-4000);assert.equal(p.retailHistorical.profit,-6000);assert.equal(p.realization.restoredCost,4000);assert.equal(p.realization.unresolvedReturns,0)
 p=report({...returned,lifecycle:[],returnLines:[{...returned.returnLines[0],receivedAt:null,destination:null}]},'2026-12-01','2026-12-31')
 assert.equal(p.orderRevenue,-10000);assert.equal(p.retailHistorical.cost,0);assert.equal(p.realization.unresolvedReturns,0)
 p=report({...returned,lifecycle:[{...returned.lifecycle[0],proven:0}]},'2026-12-01','2026-12-31')
 assert.equal(p.realization.unresolvedReturns,1);assert.equal(p.realization.restoredCost,0)
-const unshipped={...base,returns:[{orderId:1,id:2,date:'2026-11-30',amount:0,postingId:2,reduction:10000,exchangeRefund:0}],returnLines:[{orderId:1,returnId:2,itemId:2,action:'cancel_unresolved_reservation',quantity:1,price:10000,reduction:10000,receiptId:null,destination:null,receivedAt:null}]}
+const unshipped={...base,returns:[{orderId:1,id:2,date:'2026-11-30',amount:0,postingId:2,reduction:10000,exchangeRefund:0,baselineOnly:0,proven:1}],returnLines:[{orderId:1,returnId:2,itemId:2,action:'cancel_unresolved_reservation',quantity:1,price:10000,reduction:10000,receiptId:null,destination:null,receivedAt:null}]}
 p=report(unshipped);assert.equal(p.orderRevenue,10000);assert.equal(p.realization.unresolvedReturns,0)
+p=report({...unshipped,returns:[{...unshipped.returns[0],proven:0}]});assert.equal(p.realization.unresolvedReturns,1)
+p=report({...unshipped,legacyFlags:[{orderId:1,legacyReturn:1,legacyBaseline:0}]});assert.equal(p.realization.unresolvedReturns,0)
+p=report({...unshipped,invalidReturns:new Set([2])});assert.equal(p.realization.unresolvedReturns,1)
+p=report({...unshipped,returns:[{...unshipped.returns[0],baselineOnly:1,reduction:0}],returnLines:[]});assert.equal(p.realization.unresolvedReturns,0)
 const cancellation={...base,dispatches:[{...base.dispatches[0],status:'cancelled',cancelled:1}],corrections:[{orderId:1,dispatchId:1,date:'2026-12-01',quantity:1,restored:1}]}
 p=report(cancellation,'2026-12-01','2026-12-31');assert.equal(p.orderRevenue,-10000);assert.equal(p.retailHistorical.cost,-4000);assert.equal(p.unallocatedOrders,0)
 const old=item(1,{quantity:0,lineTotal:0}),replacement=item(2,{price:15000,lineTotal:15000,catalogCost:6500})

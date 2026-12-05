@@ -1,7 +1,8 @@
 import {moneyValid,summarizeRealized} from '../../shared/realized-profit.ts'
 import type {ProfitIdentity,RealizedEntry} from '../../shared/realized-profit.ts'
 import type {MarginBasis,RealizationQuality} from '../../shared/business-performance.ts'
-import {invalidWholesaleMarginOrders} from './wholesale-lifecycle-margin.ts'
+import {RETURN_V2_UNIFIED_INTEGRITY_QUERIES} from './return-v2-unified-integrity-sql.ts'
+import {v2MoneyEvidenceSql} from './return-v2-money-parts.ts'
 
 export const realizedOrdersSql=String.raw`
 SELECT o.id,o.sales_channel AS channel,o.pricing_mode AS pricing,o.shipping_status AS shipping,
@@ -50,6 +51,8 @@ JOIN order_dispatches d ON d.id=di.dispatch_id WHERE d.order_id IN (SELECT CAST(
 export const realizedReturnsSql=String.raw`
 SELECT r.order_id AS orderId,r.id AS id,r.return_date AS date,r.amount,
  up.id AS postingId,up.initial_total-up.final_total AS reduction,
+ CASE WHEN up.id IS NOT NULL AND json_valid(up.intent_fingerprint) THEN COALESCE(json_extract(up.intent_fingerprint,'$.historicalBaselineOnly'),0) ELSE 0 END AS baselineOnly,
+ CASE WHEN up.id IS NOT NULL AND r.status='completed' AND r.amount=up.cash_refund AND up.cash_refund>=0 AND (up.cash_refund=0 OR ${v2MoneyEvidenceSql("'return-v2:unified:'||up.request_id",'r.order_id','r.id','up.cash_refund','up.refund_method')}) THEN 1 ELSE 0 END AS proven,
  EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled') AS exchangeRefund
 FROM returns r LEFT JOIN return_v2_unified_postings up ON up.return_id=r.id AND up.order_id=r.order_id
 WHERE r.order_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?1)) AND COALESCE(r.status,'completed')<>'cancelled' LIMIT 12001
@@ -102,7 +105,7 @@ type Order={id:number;channel:string;pricing:string;shipping:string;shipDate:str
 type Item=Omit<ProfitIdentity,'modelKey'|'variantKey'>&{productId:number|null;variantId:number|null;quantity:number;price:number;lineTotal:number;stockStatus:string|null;wholesaleCost:number|null;catalogCost:number|null;priceCorrected:number}
 type Dispatch={orderId:number;id:number;itemId:number;date:string;status:string;quantity:number;cancelled:number;variantId:number|null;source:string;snapshotOrder:number|null;snapshotQuantity:number|null;snapshotVariant:number|null;snapshotSource:string|null;snapshotPrice:number|null;snapshotCost:number|null}
 type Correction={orderId:number;dispatchId:number;date:string|null;quantity:number;restored:number}
-type ReturnRow={orderId:number;id:number;date:string;amount:number;postingId:number|null;reduction:number|null;exchangeRefund:number}
+type ReturnRow={orderId:number;id:number;date:string;amount:number;postingId:number|null;reduction:number|null;exchangeRefund:number;baselineOnly:number;proven:number}
 type ReturnLine={orderId:number;returnId:number;itemId:number;action:string;quantity:number;price:number;reduction:number;receiptId:number|null;destination:string|null;receivedAt:string|null}
 type Exchange={orderId:number;id:number;date:string;context:string|null;corrected:number}
 type ExchangeLine={orderId:number;exchangeId:number;receiptId:number;itemId:number;role:string;quantity:number;destination:string|null;receivedAt:string|null;planKey:string|null}
@@ -196,7 +199,8 @@ export function realizedEntries(e:Evidence,start:string,end:string){
    }
    for(const r of activeReturns){
     const lines=rlBy.get(r.id)||[],touched=relevant(r.date)||life.some(l=>l.operationType==='return'&&l.operationId===r.id&&relevant(l.date))
-    if(!r.postingId||e.invalidReturns.has(o.id)||legacy?.legacyReturn||legacy?.legacyBaseline||!lines.length||!moneyValid(r.reduction)||lines.reduce((n,l)=>n+l.reduction,0)!==r.reduction){if(touched)badReturn(r.id);continue}
+    if(!r.postingId||!r.proven||e.invalidReturns.has(r.id)||!moneyValid(r.reduction)||lines.reduce((n,l)=>n+l.reduction,0)!==r.reduction){if(touched)badReturn(r.id);continue}
+    if(!lines.length){if(r.baselineOnly===1&&r.reduction===0&&r.amount===0)continue;if(touched)badReturn(r.id);continue}
     const seen=new Set<number>(),pending:Reversal[]=[]
     let valid=true
     for(const l of lines){
@@ -248,7 +252,18 @@ export async function readRealizedPerformance(db:D1Database,start:string,end:str
   read<Item>(realizedItemsSql),read<Dispatch>(realizedDispatchesSql),read<Correction>(realizedCorrectionsSql),read<ReturnRow>(realizedReturnsSql),read<ReturnLine>(realizedReturnLinesSql),read<Exchange>(realizedExchangesSql),read<ExchangeLine>(realizedExchangeLinesSql),read<Life>(realizedLifecycleSql),read<LegacyFlag>(realizedLegacyFlagsSql)
  ])
  if([items,returns,returnLines,exchanges,exchangeLines].some(x=>x.length>12000)||[dispatches,corrections,lifecycle].some(x=>x.length>16000))return {ok:false as const,message:'Выберите более короткий период.'}
- const invalidReturns=await invalidWholesaleMarginOrders(db,[...new Set(returns.filter(r=>r.postingId&&!r.exchangeRefund).map(r=>r.orderId))])
+ // Validate each immutable posting independently; a later exchange or a legacy
+ // return on the same order must not invalidate an otherwise documented event.
+ const invalidReturns=new Set<number>()
+ const postingIds=JSON.stringify(returns.filter(r=>r.postingId&&!r.exchangeRefund).map(r=>r.postingId))
+ if(postingIds!=='[]'){
+  for(const [index,query] of RETURN_V2_UNIFIED_INTEGRITY_QUERIES.entries()){
+   if(index===2)continue // current contract total is not historical event evidence
+   const batch=query.replace('SELECT COUNT(*) AS invalid_count','SELECT DISTINCT up.return_id AS id').replace('WHERE o.id=?','WHERE up.id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))')
+   if(batch===query||batch.includes('o.id=?'))throw new Error('Не удалось проверить историю возвратов.')
+   for(const row of (await db.prepare(batch).bind(postingIds).all<{id:number}>()).results||[])invalidReturns.add(row.id)
+  }
+ }
  const {entries,quality}=realizedEntries({orders,items,dispatches,corrections,returns,returnLines,exchanges,exchangeLines,lifecycle,legacyFlags,invalidReturns},start,end)
  return {ok:true as const,summary:summarizeRealized(entries,quality,start,end)}
 }
