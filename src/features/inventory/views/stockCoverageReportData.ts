@@ -30,11 +30,12 @@ export function groupModels(rows:Row[]) {
 }
 export function totalsFor(rows:Row[]){
   const recorded=rows.filter(r=>r.free!==null)
-  const free=recorded.length?recorded.reduce((n,r)=>n+r.free!,0):null
+  const free=recorded.length?recorded.reduce((n,r)=>n+Math.max(0,r.free!),0):null
   const issued=rows.reduce((n,r)=>n+r.issued,0)
   const knownDays=rows.flatMap(r=>r.daysLeft===null||!r.active?[]:[r.daysLeft])
   const coverage=knownDays.length?Math.min(...knownDays):null
-  return {free,issued,coverage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
+  const shortage=recorded.reduce((n,r)=>n+Math.max(0,-r.free!),0)
+  return {free,issued,coverage,shortage,partial:recorded.length!==rows.length,risk:rows.filter(isRisk).length,zero:rows.filter(isZero).length,checks:rows.filter(r=>r.risk==='check').length}
 }
 export const sizeOrder=(a:string,b:string)=>a.localeCompare(b,'ru',{numeric:true,sensitivity:'base'})
 export const categoryLabel=(v:string|null)=>v==='adult'?'Взрослые':v==='child'?'Детские':v||'Категория не указана'
@@ -85,7 +86,7 @@ export function coverageReportData(args:CoverageReportArgs){
  const gaps=coverage.gaps
  const notes=[
  'Остатки — на момент загрузки снимка. Выдачи — зарегистрированные отправки за вычетом отмен, не чистые продажи.',
- 'Свободно = остаток − резерв. Скорость = выдачи / дни периода. Дни запаса = свободно / скорость, только если зарегистрировано не менее 5 единиц в 3 разных дня. При подтверждённом нулевом свободном остатке и наличии выдач — 0 дней. Минимум дней — среди активных вариантов с рассчитанным прогнозом.',
+ 'Свободно по группе — сумма неотрицательных доступных остатков; отрицательный баланс отдельного варианта означает нехватку для резерва и не уменьшает доступность других вариантов. Скорость = выдачи / дни периода. Дни запаса = свободно / скорость, только если зарегистрировано не менее 5 единиц в 3 разных дня. При подтверждённом нулевом свободном остатке и наличии выдач — 0 дней. Минимум дней — среди активных вариантов с рассчитанным прогнозом.',
  'Риск: не более 3 свободных единиц или 7 дней запаса при наличии выдач. Ноль выдач не доказывает отсутствие спроса. Прочерк — неизвестное значение, недостаточно наблюдений или невозможность расчёта. Пороги предварительные; дни фактического наличия не учитываются.',
  'История старых выдач, возвратов и обменов может быть неполной. '+(gaps?'Без журнала: '+gaps.unjournaledLines+'; выдачи без идентификатора: '+gaps.unidentifiedDispatches+'; остатки без идентификатора: '+gaps.unidentifiedStock+'.':''),
  ...(!coverage.reserveModel?['Учёт резервов не подтверждён; прогноз не рассчитывается.']:[]),
