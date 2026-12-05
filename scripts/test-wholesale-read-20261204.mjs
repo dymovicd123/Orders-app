@@ -1,3 +1,4 @@
+import {canAccessWholesale} from '../shared/wholesaleAccess.ts'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
@@ -54,5 +55,18 @@ assert.equal((await readWholesaleDetails(db,1)).reconciled,false)
 assert.equal((await handleWholesaleRead(db,new Request(url),{role:'manager',employeeRole:'Таргетолог'})).status,403)
 assert.equal((await handleWholesaleRead(db,new Request('https://test.invalid/api/wholesale/summary'),{role:'manager',employeeRole:'Менеджер'})).status,403)
 assert.equal((await handleWholesaleRead(db,new Request(url,{method:'POST'}),{role:'admin'})).status,405)
+for(const user of [{role:'admin'},{role:'manager',employeeRole:'Менеджер'},{role:'manager',employeeRole:'Завсклад'}]){
+ assert.equal(canAccessWholesale(user),true)
+ assert.equal((await handleWholesaleRead(db,new Request(url),user,true)).status,200)
+ assert.equal((await (await handleWholesaleRead(db,new Request('https://test.invalid/api/wholesale/capabilities'),user,true)).json()).createEnabled,true)
+ assert.equal((await handleWholesaleRead(db,new Request('https://test.invalid/api/wholesale/orders/1'),user,false)).status,200)
+}
+for(const user of [null,{role:'manager',employeeRole:'Таргетолог'},{role:'manager',employeeRole:'Упаковщик'},{role:'manager',employeeRole:'Логист'},{role:'manager',employeeRole:'Аналитик'}]){
+ assert.equal(canAccessWholesale(user),false)
+ assert.equal((await handleWholesaleRead(db,new Request(url),user,true)).status,403)
+}
+const supervisor={role:'manager',employeeRole:'Завсклад'}
+assert.equal((await handleWholesaleRead(db,new Request('https://test.invalid/api/wholesale/summary'),supervisor,true)).status,403)
+assert.equal((await handleWholesaleRead(db,new Request('https://test.invalid/api/wholesale/orders/1/items/1/cost',{method:'PUT'}),supervisor,true)).status,403)
 sql.close()
 console.log('WHOLESALE_READ_PASS')
