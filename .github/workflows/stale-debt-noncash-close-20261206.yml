@@ -1,0 +1,139 @@
+name: Main verified noncash historical debt closure
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/stale-debt-noncash-close-20261206.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/stale-debt-noncash-close-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 022cf2fc023017e2fc08dad83c688e930b404388
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test exact closure locally, then close only verified Main balances
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance,performanceDdsSql} from './worker/domains/business-performance.ts'
+          import {orderProfitOrdersSql} from './worker/domains/order-profit-cohort.ts'
+          import {originalContractSql,contractReturnSql,contractExchangeSql,exchangeContractDelta} from './worker/domains/order-revenue-bridge.ts'
+          import {expenseGroup} from './shared/automatic-profit.ts'
+          import {listOrdersFinanceSummary} from './worker/domains/activity.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          import {DatabaseSync} from 'node:sqlite'
+          const expected=[
+            [229,'ORD-20260618-184251-8270','2026-06-18',25000,12500,0,12500],
+            [469,'ORD-20260703-194305-5287','2026-07-03',60000,10000,0,50000],
+            [663,'ORD-20260716125026-2976','2026-07-16',135000,45000,0,90000],
+            [1284,'ORD-20260831150221-F7EEEA66','2026-08-31',115500,5000,0,110500],
+            [1417,'ORD-20260913142151-EAF3190D','2026-09-13',20000,2000,0,18000],
+            [1685,'ORD-20261001150724-7F713B83','2026-10-01',72000,40000,40000,32000],
+            [1774,'ORD-20261007131526-F94B57AE','2026-10-07',283000,141500,141500,141500],
+            [2138,'ORD-20261023091446-E8A2BED2','2026-10-23',45000,0,0,45000],
+            [2167,'ORD-20261025074713-8F7CEDE8','2026-10-25',25000,12500,12500,12500],
+            [2194,'ORD-20261028082224-1BA7A494','2026-10-28',50000,5000,5000,45000]
+          ]
+          const keys=JSON.stringify(expected.map(r=>r[0]))
+          const schema=[
+            "CREATE TABLE IF NOT EXISTS historical_debt_resolutions (order_id INTEGER PRIMARY KEY, external_id TEXT NOT NULL UNIQUE, order_date TEXT NOT NULL, total_amount INTEGER NOT NULL, received_amount INTEGER NOT NULL, return_amount INTEGER NOT NULL, closed_debt INTEGER NOT NULL CHECK(closed_debt>0), resolved_at TEXT NOT NULL, reason TEXT NOT NULL CHECK(length(reason)>0), CHECK(total_amount-received_amount=closed_debt))",
+            "CREATE TRIGGER IF NOT EXISTS historical_debt_resolution_apply AFTER INSERT ON historical_debt_resolutions BEGIN UPDATE orders SET debt_amount=0 WHERE id=NEW.order_id AND external_id=NEW.external_id AND order_date=NEW.order_date AND total_amount=NEW.total_amount AND received_amount=NEW.received_amount AND return_amount=NEW.return_amount AND debt_amount=NEW.closed_debt AND order_status='active' AND sales_channel='retail'; SELECT CASE WHEN changes()<>1 THEN RAISE(ABORT,'historical_debt_snapshot_changed') END; END",
+            "CREATE TRIGGER IF NOT EXISTS historical_debt_resolution_keep AFTER UPDATE OF debt_amount,total_amount,received_amount,return_amount,order_date ON orders WHEN NEW.debt_amount>0 AND EXISTS(SELECT 1 FROM historical_debt_resolutions h WHERE h.order_id=NEW.id AND h.external_id=NEW.external_id AND h.order_date=NEW.order_date AND h.total_amount=NEW.total_amount AND h.received_amount=NEW.received_amount AND h.return_amount=NEW.return_amount AND h.closed_debt=NEW.debt_amount) BEGIN UPDATE orders SET debt_amount=0 WHERE id=NEW.id; END",
+            "CREATE TRIGGER IF NOT EXISTS historical_debt_resolution_no_fake_payment BEFORE INSERT ON payments WHEN NEW.amount>0 AND EXISTS(SELECT 1 FROM historical_debt_resolutions h JOIN orders o ON o.id=h.order_id WHERE o.id=NEW.order_id AND o.external_id=h.external_id AND o.order_date=h.order_date AND o.total_amount=h.total_amount AND o.received_amount=h.received_amount AND o.return_amount=h.return_amount AND o.debt_amount=0) BEGIN SELECT RAISE(ABORT,'historical_debt_closed_without_payment'); END",
+            "CREATE TRIGGER IF NOT EXISTS historical_debt_resolution_immutable_update BEFORE UPDATE ON historical_debt_resolutions BEGIN SELECT RAISE(ABORT,'historical_debt_resolution_immutable'); END",
+            "CREATE TRIGGER IF NOT EXISTS historical_debt_resolution_immutable_delete BEFORE DELETE ON historical_debt_resolutions BEGIN SELECT RAISE(ABORT,'historical_debt_resolution_immutable'); END"
+          ]
+          const rowSql="SELECT id,external_id,order_date,total_amount,received_amount,return_amount,debt_amount FROM orders WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id"
+          const asArrays=rows=>rows.map(r=>[r.id,r.external_id,r.order_date,r.total_amount,r.received_amount,r.return_amount,r.debt_amount])
+          const stamp=new Date().toISOString()
+          const reason='Неактуальный долг снят по подтверждению клиента 06.12.2026; поступление денег не зарегистрировано; состав заказа, возвраты и склад не изменены.'
+          const insert="INSERT INTO historical_debt_resolutions(order_id,external_id,order_date,total_amount,received_amount,return_amount,closed_debt,resolved_at,reason) VALUES "+expected.map(()=>"(?,?,?,?,?,?,?,?,?)").join(",")
+          const args=expected.flatMap(r=>[...r,stamp,reason])
+          const local=new DatabaseSync(':memory:')
+          local.exec("CREATE TABLE orders(id INTEGER PRIMARY KEY,external_id TEXT,order_date TEXT,total_amount INTEGER,received_amount INTEGER,return_amount INTEGER,debt_amount INTEGER,order_status TEXT,sales_channel TEXT); CREATE TABLE payments(order_id INTEGER,amount INTEGER);")
+          for(const r of expected)local.prepare("INSERT INTO orders VALUES(?,?,?,?,?,?,?,'active','retail')").run(...r)
+          local.prepare("INSERT INTO orders VALUES(2618,'dec','2026-12-02',318000,0,0,318000,'active','wholesale')").run()
+          for(const s of schema)local.exec(s)
+          local.exec("UPDATE orders SET debt_amount=1 WHERE id=2194")
+          assert.throws(()=>local.prepare(insert).run(...args))
+          eq(local.prepare("SELECT COUNT(*) n FROM historical_debt_resolutions").get().n,0,'Atomic snapshot conflict')
+          eq(local.prepare("SELECT debt_amount FROM orders WHERE id=229").get().debt_amount,12500,'Rollback previous rows')
+          local.exec("UPDATE orders SET debt_amount=45000 WHERE id=2194")
+          local.prepare(insert).run(...args)
+          eq(local.prepare("SELECT SUM(debt_amount) n FROM orders").get().n,318000,'December unchanged')
+          local.exec("UPDATE orders SET debt_amount=32000 WHERE id=1685")
+          eq(local.prepare("SELECT debt_amount FROM orders WHERE id=1685").get().debt_amount,0,'No stale recalculation')
+          assert.throws(()=>local.exec("INSERT INTO payments VALUES(1685,32000)"))
+          local.exec("INSERT INTO payments VALUES(2618,1000)")
+          local.exec("UPDATE orders SET total_amount=73000,debt_amount=33000 WHERE id=1685")
+          eq(local.prepare("SELECT debt_amount FROM orders WHERE id=1685").get().debt_amount,33000,'Changed contract not hidden')
+          console.log('LOCAL_ATOMIC_CLOSURE_PASS')
+          const before=await all(rowSql,keys)
+          assert.deepEqual(asArrays(before),expected,'Live snapshots changed; nothing closed')
+          const totalsSql="SELECT COUNT(*) n,COALESCE(SUM(debt_amount),0) debt FROM orders WHERE order_status<>'deleted' AND debt_amount>0"
+          const moneySql="SELECT (SELECT COUNT(*) FROM payments) payments,(SELECT COALESCE(SUM(amount),0) FROM payments) paid,(SELECT COUNT(*) FROM returns) returns,(SELECT COALESCE(SUM(amount),0) FROM returns) refunds,(SELECT COUNT(*) FROM financial_events) events,(SELECT COALESCE(SUM(amount_delta),0) FROM financial_events) net,(SELECT COALESCE(SUM(total_amount),0) FROM orders) sales,(SELECT COUNT(*) FROM inventory_reservations) reservations"
+          const balances=await one(totalsSql),money=await one(moneySql)
+          eq(balances.n,13,'Expected open order count')
+          eq(balances.debt,1049000,'Expected live debt')
+          const dec=await all("SELECT id,debt_amount FROM orders WHERE order_status<>'deleted' AND order_date>='2026-12-01' AND debt_amount>0 ORDER BY id")
+          assert.deepEqual(dec.map(r=>[r.id,r.debt_amount]),[[2618,318000],[2624,7500],[2627,166500]])
+          async function write(sql,params=[]){
+            const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+            const j=await r.json()
+            assert(r.ok&&j.success&&j.result?.every(x=>x.success),'Guarded D1 operation rejected: '+JSON.stringify(j.errors))
+            return j.result
+          }
+          for(const s of schema)await write(s)
+          const journalBefore=await one("SELECT COUNT(*) n FROM historical_debt_resolutions")
+          eq(journalBefore.n,0,'No earlier resolution')
+          await write(insert,args)
+          const after=await one(totalsSql),moneyAfter=await one(moneySql)
+          assert.deepEqual(moneyAfter,money,'Cash, refunds, sales and reserve count unchanged')
+          eq(after.n,3,'Only three debts remain')
+          eq(after.debt,492000,'Only December balances remain')
+          const journal=await all("SELECT order_id,closed_debt FROM historical_debt_resolutions ORDER BY order_id")
+          eq(journal.length,10,'Journal entries')
+          eq(sum(journal,r=>r.closed_debt),557000,'Resolved noncash balance')
+          const current=await all(rowSql,keys)
+          assert.deepEqual(asArrays(current),expected.map(r=>[...r.slice(0,6),0]))
+          const decAfter=await all("SELECT id,debt_amount FROM orders WHERE order_status<>'deleted' AND order_date>='2026-12-01' AND debt_amount>0 ORDER BY id")
+          assert.deepEqual(decAfter,dec)
+          const finance=await listOrdersFinanceSummary(db,url({salesChannel:'all',startDate:'2026-12-01',endDate:'2026-12-06'}))
+          eq(finance.overview.currentDebt,492000,'Finance summary')
+          console.log('NONCASH_CLOSURE_VERIFIED',JSON.stringify({before:balances,after,journal,moneyUnchanged:true,decAfter,financeDebt:finance.overview.currentDebt}))
+          NODE
