@@ -1,3 +1,4 @@
+import {estimateBusinessFees,type FeePayment} from '../../shared/business-fees.ts'
 import {orderProfitOrdersSql,orderProfitItemsSql,orderProfitItemsWithSnapshotsSql,summarizeOrderProfit,type CohortItem,type ArchivedSales} from './order-profit-cohort.ts'
 import {readOrderRevenueBridge} from './order-revenue-bridge.ts'
 import {readRealizedPerformance} from './realized-profit.ts'
@@ -97,7 +98,9 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
   if(includeAutomatic){snapshot.revenueBridge=await readOrderRevenueBridge(db,orders,startDate,endDate,channel,snapshot.retainedOrders)}
   if(includeAutomatic&&channel==='all'){
    const delivery=deliveryReady?(await readDeliveryExpensesForPeriod(db,startDate,endDate,'all')).reduce((n,r)=>n+r.amount,0):null
-   snapshot.automaticProfit=automaticProfit(snapshot,{delivery,partialOrders:0,returnsCount:operations?.returnsCount||0,exchangeCount:operations?.exchangeCount||0})
+   const payments=await db.prepare("SELECT p.method,SUM(p.amount) AS amount FROM payments p WHERE p.order_id IN(SELECT CAST(value AS INTEGER) FROM json_each(?)) GROUP BY p.method").bind(JSON.stringify(orders.map(o=>o.id))).all<FeePayment>()
+   const fees=estimateBusinessFees(payments.results||[],snapshot.orderRevenue)
+   snapshot.automaticProfit=automaticProfit(snapshot,{delivery,fees,partialOrders:0,returnsCount:operations?.returnsCount||0,exchangeCount:operations?.exchangeCount||0})
   }
   return snapshot
  }

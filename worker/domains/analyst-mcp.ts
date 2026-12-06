@@ -24,17 +24,21 @@ function keyPage(origin:string,status:string,key?:string){
 export async function handleAnalystKey(db:D1Database,request:Request,user:AuthUser|null){
  if(user?.role!=='admin'||user.mustChangePassword)return respond({error:'Administrator required'},403)
  const origin=new URL(request.url).origin
+ const wantsJson=request.headers.get('Accept')?.includes('application/json')===true
+ const info=async(key?:string)=>{const row=await db.prepare('SELECT k.expires_at,u.is_active,u.role,u.must_change_password FROM analyst_mcp_keys k JOIN app_users u ON u.id=k.issued_by WHERE k.id=1').first<{expires_at:string;is_active:number;role:string;must_change_password:number}>();return respond({ok:true,url:origin+'/api/mcp',expiresAt:row?.expires_at??null,active:!!row&&row.expires_at>new Date().toISOString()&&row.is_active===1&&row.role==='admin'&&!row.must_change_password,...(key?{key}:{})})}
  if(request.method==='GET'){
+  if(wantsJson)return info()
   const row=await db.prepare('SELECT expires_at FROM analyst_mcp_keys WHERE id=1').first<{expires_at:string}>()
   return keyPage(origin,row?'Срок действия ключа: '+row.expires_at.slice(0,10):'Ключ не создан.')
  }
  if(request.method!=='POST')return respond({error:'Method not allowed'},405,{Allow:'GET, POST'})
  if(request.headers.get('Origin')!==origin)return respond({error:'Origin forbidden'},403)
  const form=await request.formData(),action=form.get('action')
- if(action==='revoke'){await db.prepare('DELETE FROM analyst_mcp_keys WHERE id=1').run();return keyPage(origin,'Ключ отозван.')}
+ if(action==='revoke'){await db.prepare('DELETE FROM analyst_mcp_keys WHERE id=1').run();return wantsJson?info():keyPage(origin,'Ключ отозван.')}
  if(action!=='issue')return respond({error:'Invalid action'},400)
  const key='ord_mcp_'+hex(crypto.getRandomValues(new Uint8Array(32))),now=new Date(),expires=new Date(now.getTime()+90*86400000).toISOString()
  await db.prepare("INSERT INTO analyst_mcp_keys(id,token_hash,issued_by,issued_at,expires_at,usage_day,calls,history_calls) VALUES(1,?,?,?,?, '',0,0) ON CONFLICT(id) DO UPDATE SET token_hash=excluded.token_hash,issued_by=excluded.issued_by,issued_at=excluded.issued_at,expires_at=excluded.expires_at,usage_day='',calls=0,history_calls=0").bind(await hash(key),user.id,now.toISOString(),expires).run()
+ if(wantsJson)return info(key)
  return keyPage(origin,'Ключ создан. Действует до '+expires.slice(0,10)+'.',key)
 }
 
