@@ -62,3 +62,16 @@ const salaryDds=automaticProfit({...d,expenses:{...d.expenses,dds:[{category:'З
 assert.equal(salaryDds.expenseGroups.find(r=>r.group==='payroll').amount,8500)
 const noSalary=automaticProfit({...d,salary:{totalSalary:950890},expenses:{...d.expenses,dds:[]}}, {...e,delivery:0})
 assert.equal(noSalary.expenseGroups.some(r=>r.group==='payroll'),false)
+
+const cohort={...d,basis:'order',orderCohort:{returnsCount:1,exchangeCount:1,cashRefunds:2000},revenueBridge:{crossPeriodChanges:0,periodReturnCount:1,periodReturnKnownCount:1,periodExchangeCount:1,periodExchangeKnownCount:1,unverifiedOrders:0,unexplainedOrders:0}}
+const verified=automaticProfit(cohort,{...e,returnsCount:1,exchangeCount:1})
+assert.equal(verified.net,31000)
+assert.equal(verified.issues.length,0)
+const cross=automaticProfit({...cohort,revenueBridge:{...cohort.revenueBridge,crossPeriodChanges:1}},e)
+assert.equal(cross.net,null);assert(cross.issues.includes('Изменения заказов между периодами: 1'))
+const mismatch=automaticProfit({...cohort,revenueBridge:{...cohort.revenueBridge,unexplainedOrders:1}},e)
+assert.equal(mismatch.net,null)
+const unknown=automaticProfit({...cohort,revenueBridge:{...cohort.revenueBridge,periodReturnKnownCount:0}},{...e,returnsCount:1})
+assert.equal(unknown.net,null);assert(unknown.issues.includes('Возвраты без подтверждённой истории: 1'))
+assert.equal(automaticProfit({...cohort,revenueBridge:undefined},{...e,returnsCount:1}).net,null)
+console.log('AUTOMATIC_PROFIT_VERIFIED_COHORT_CHANGES_PASS')
