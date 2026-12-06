@@ -166,7 +166,7 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 081db2438a70c3fc3917733bbd03b9953a9fcaed fb44ab2c899aa7ef2a661fd2ffeccd8eb93c694d orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 180da98488209b38760ac72654f579c906917fde 5952aefe94d41e5330eccbdbe911a26a13b97ab5 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           export TEST_DB
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict'
@@ -179,7 +179,7 @@ jobs:
             assert(r.ok&&j.success&&j.result?.every(x=>x.success),'D1 operation failed')
             return j.result[0].results||[]
           }
-          assert.equal((await fetch(host+'/mcp',{method:'POST',body:'{}'})).status,401)
+          assert.equal((await fetch(host+'/api/mcp',{method:'POST',body:'{}'})).status,401)
           assert.equal((await fetch(host+'/api/analyst-mcp')).status,401)
           const existing=await query('SELECT COUNT(*) n FROM analyst_mcp_keys')
           assert.equal(existing[0].n,0,'Never overwrite a user credential')
@@ -190,7 +190,7 @@ jobs:
           try{
             await query('INSERT INTO analyst_mcp_keys(id,token_hash,issued_by,issued_at,expires_at) VALUES(1,?,?,?,?)',[digest,admins[0].id,stamp,expires])
             const rpc=async(method,params={})=>{
-              const res=await fetch(host+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})
+              const res=await fetch(host+'/api/mcp',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})
               assert.equal(res.status,200)
               return res.json()
             }
@@ -209,7 +209,7 @@ jobs:
               console.log('MCP_LIVE_TOOL_PASS',name)
             }
           }finally{await query('DELETE FROM analyst_mcp_keys WHERE token_hash=?',[digest])}
-          assert.equal((await fetch(host+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+key},body:'{}'})).status,401)
+          assert.equal((await fetch(host+'/api/mcp',{method:'POST',headers:{Authorization:'Bearer '+key},body:'{}'})).status,401)
           console.log('BRANCH2_MCP_LIVE_ACCEPTANCE_PASS')
           NODE
           echo BRANCH2_MCP_RELEASE_VERIFIED
