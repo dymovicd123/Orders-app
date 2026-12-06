@@ -9,6 +9,8 @@ on:
       - 'worker/domains/activity.ts'
       - 'worker/domains/finance-reports.ts'
       - 'scripts/test-client-channel-archive-20261206.mjs'
+      - 'worker/domains/order-revenue-bridge.ts'
+      - 'scripts/test-order-revenue-bridge-20261205.mjs'
       - 'worker/domains/order-profit-cohort.ts'
       - 'worker/domains/business-performance.ts'
       - 'shared/business-performance.ts'
