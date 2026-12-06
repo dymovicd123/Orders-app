@@ -12,6 +12,8 @@ on:
       - 'scripts/test-client-channel-archive-20261206.mjs'
       - 'worker/domains/order-revenue-bridge.ts'
       - 'scripts/test-order-revenue-bridge-20261205.mjs'
+      - 'worker/domains/warehouse-capital-history.ts'
+      - 'scripts/test-warehouse-capital-history-20261205.mjs'
       - 'worker/domains/order-profit-cohort.ts'
       - 'worker/domains/business-performance.ts'
       - 'shared/business-performance.ts'
@@ -38,5 +40,6 @@ jobs:
       - run: node scripts/test-client-channel-archive-20261206.mjs
       - run: node scripts/test-business-performance-20261205.mjs
       - run: node scripts/test-automatic-profit-20261205.mjs
+      - run: node scripts/test-warehouse-capital-history-20261205.mjs
       - run: node scripts/test-realized-profit-20261205.mjs
       - run: npm run build
