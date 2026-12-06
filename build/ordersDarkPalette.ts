@@ -28,25 +28,46 @@ function darkTone(value: string, kind: Kind): string | null {
   }
   if (alpha === 0 || kind === 'shadow') return null
   let { h, s, l } = rgbToHsl(r, g, b)
-  if (s < .12) { h = 216; s = .13 }
+  const cool = h >= 190 && h <= 255
+  const neutral = s < .18 || (cool && s < .5)
   if (kind === 'text') {
     if (l >= .79) return null
-    l = clamp(.91 - l * .23, .73, .91)
-    s = Math.min(s, .78)
+    if (neutral || (cool && l < .36)) {
+      h = 220; s = .07
+      l = clamp(.91 - l * .25, .74, .9)
+    } else {
+      l = clamp(.88 - l * .17, .75, .88)
+      s = Math.min(s, .65)
+    }
   } else if (kind === 'line') {
-    if (l < .45 && alpha < .65) { l = .72; alpha = Math.max(alpha, .18) }
-    else if (l > .65) { l = clamp(.27 + (1 - l) * .25, .27, .38); s = Math.min(s, .36) }
-    else if (l < .32) { l = .36; s = Math.min(s, .45) }
+    if (neutral || cool || l > .85) {
+      h = 220; s = .065
+      l = l > .65 ? .23 + (1 - l) * .18 : .29
+      if (alpha < .65) alpha = Math.max(alpha, .28)
+    } else {
+      l = clamp(.27 + (1 - l) * .15, .27, .40)
+      s = Math.min(s, .35)
+    }
   } else if (kind === 'accent') {
     if (l > .75) l = .67
     else if (l < .42) l = .57
     else return null
   } else {
     if (alpha <= .20 && l > .83) return null
-    if (l >= .78) { l = .15 + (1 - l) * .34; s = Math.min(s, .34) }
-    else if (l >= .55) { l = s > .45 ? .36 : .25; s = Math.min(s, .68) }
-    else if (l >= .42 && s < .3) l = .28
-    else return null
+    if (l >= .78) {
+      if (neutral || (cool && l >= .94)) {
+        h = 220; s = .055
+        l = clamp(.14 - (1 - l) * .35, .105, .14)
+      } else {
+        l = .13 + (1 - l) * .26
+        s = Math.min(s, .28)
+      }
+    } else if (l >= .55) {
+      if (neutral) { h = 220; s = .055; l = .19 }
+      else { l = .29; s = Math.min(s, .58) }
+    } else if (l >= .42 && s < .3) {
+      h = 220; s = .055; l = .22
+    } else return null
   }
   return 'hsl(' + Math.round(h) + ' ' + Math.round(s * 100) + '% ' + Math.round(l * 100) + '% / ' + Number(alpha.toFixed(3)) + ')'
 }
