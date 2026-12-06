@@ -72,8 +72,18 @@ export function automaticProfit(data:PerformanceSnapshot,e:AutoProfitEvidence):A
  if(data.unallocatedOrders&&!data.realization)issues.push('Есть заказы без полной истории')
  if(data.retainedOrders)issues.push('Есть заказы без детализации')
  if(e.partialOrders)issues.push('Отправки без полной истории: '+e.partialOrders)
- if(e.returnsCount)issues.push((data.orderCohort?'Возвраты периода требуют сверки по датам: ':'Возвраты без подтверждённой истории: ')+e.returnsCount)
- if(e.exchangeCount)issues.push((data.orderCohort?'Обмены периода требуют сверки по датам: ':'Обмены без подтверждённой истории: ')+e.exchangeCount)
+ const bridge=data.orderCohort?data.revenueBridge:undefined
+ if(bridge){
+  const returnsUnknown=bridge.periodReturnCount-bridge.periodReturnKnownCount,exchangesUnknown=bridge.periodExchangeCount-bridge.periodExchangeKnownCount
+  if(returnsUnknown>0)issues.push('Возвраты без подтверждённой истории: '+returnsUnknown)
+  if(exchangesUnknown>0)issues.push('Обмены без подтверждённой истории: '+exchangesUnknown)
+  if(bridge.unverifiedOrders||bridge.unexplainedOrders)issues.push('Заказы с неполной сверкой суммы: '+(bridge.unverifiedOrders+bridge.unexplainedOrders))
+  if((bridge.crossPeriodChanges??0)>0)issues.push('Изменения заказов между периодами: '+bridge.crossPeriodChanges)
+  else if(bridge.crossPeriodChanges===undefined&&(e.returnsCount||e.exchangeCount))issues.push('Не завершена сверка дат изменений заказов')
+ }else{
+  if(e.returnsCount)issues.push((data.orderCohort?'Возвраты периода требуют сверки по датам: ':'Возвраты без подтверждённой истории: ')+e.returnsCount)
+  if(e.exchangeCount)issues.push((data.orderCohort?'Обмены периода требуют сверки по датам: ':'Обмены без подтверждённой истории: ')+e.exchangeCount)
+ }
  if(expenseLines.some(r=>r.group==='refunds'&&r.amount!==0))issues.push('Возвраты в ДДС требуют сверки')
  if(orderDelivery===null)issues.push('Расходы на доставку недоступны')
  if(bothDelivery)issues.push('Доставка есть в заказах и ДДС')
