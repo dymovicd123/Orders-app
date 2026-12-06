@@ -115,7 +115,10 @@ jobs:
             test "$(git rev-parse FETCH_HEAD)" = "$commit"
             test "$branch" = branch2
             test "$db" = "$TEST_DB"
-            npx --no-install wrangler d1 execute "$dbname" --config wrangler.jsonc --remote --file migrations/0152_analyst_mcp_keys.sql --json | jq -e 'all(.[];.success==true)'
+            # Submit the single idempotent credential-table migration through the verified D1 binding.
+            jq -Rs '{sql:.}' migrations/0152_analyst_mcp_keys.sql >/tmp/mcp-schema-request.json
+            curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @/tmp/mcp-schema-request.json "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query" | jq -e '.success==true and (.result|type=="array" and length>0) and all(.result[];.success==true)'
+            curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data '{"sql":"SELECT COUNT(*) AS n FROM pragma_table_info(\u0027analyst_mcp_keys\u0027) WHERE name IN (\u0027id\u0027,\u0027token_hash\u0027,\u0027issued_by\u0027,\u0027issued_at\u0027,\u0027expires_at\u0027,\u0027usage_day\u0027,\u0027calls\u0027,\u0027history_calls\u0027)"}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query" | jq -e '.success==true and .result[0].results[0].n==8'
             npx --no-install wrangler deploy --config .order-cohort-release.jsonc --name "$name" --keep-vars --strict | tee /tmp/"$name"-deploy.log
             local v
             v=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/"$name"-deploy.log | tail -1)
