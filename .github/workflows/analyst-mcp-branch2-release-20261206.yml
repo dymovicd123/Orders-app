@@ -1,0 +1,212 @@
+name: Controlled Branch2 analyst MCP release and live acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/analyst-mcp-branch2-release-20261206.yml']
+permissions:
+  contents: read
+concurrency:
+  group: main-controlled-worker-deployment
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/analyst-mcp-branch2-release-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3fcc750aee8bc4ad13ed31e04cad5e9a1b7d5d98
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Publish and test isolated Branch2 MCP
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
+          get() { curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$1"; }
+          version() { get "$API/$1/deployments" | jq -er '.result.deployments[0].versions|select(length==1 and .[0].percentage==100)|.[0].version_id'; }
+          verify() {
+            local name="$1" db="$2" v="$3"
+            local actual
+            actual=$(version "$name")
+            if [ "$actual" != "$v" ]; then echo "VERSION_CHANGED $name expected=$v actual=$actual" >&2; return 1; fi
+            get "$API/$name/versions/$v" | jq -e --arg db "$db" '.success and ([.result.resources.bindings[]|select(.name=="DB")]|length==1) and ([.result.resources.bindings[]|select(.name=="DB" and .type=="d1" and ((.database_id // .id)==$db))]|length==1) and ([.result.resources.bindings[]|select(.name=="WHOLESALE_ENABLED" and .text=="true")]|length==1) and ([.result.resources.bindings[]|select(.name=="RETURN_V2_ENABLED" and .text=="true")]|length==1)' >/dev/null
+            echo "BINDING_AND_VERSION_VERIFIED $name $v"
+          }
+          MAIN_DB=17e68a41-1d58-4a36-8a63-47c3e32443c4
+          TEST_DB=0904a573-21ff-44d8-93b0-c9200f771702
+          BUILD_API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/workers"
+          scripts=$(get "$API")
+          MAIN_TAG=$(jq -er '.result[]|select(.id=="orders-app")|.tag' <<<"$scripts")
+          TEST_TAG=$(jq -er '.result[]|select(.id=="orders-app-branch2")|.tag' <<<"$scripts")
+          stable=0
+          for attempt in $(seq 1 72); do
+            main_builds=$(get "$BUILD_API/$MAIN_TAG/builds")
+            test_builds=$(get "$BUILD_API/$TEST_TAG/builds")
+            jq -e '.success and (.result|type=="array")' <<<"$main_builds" >/dev/null
+            jq -e '.success and (.result|type=="array")' <<<"$test_builds" >/dev/null
+            ready() {
+              jq -e '([.result[]|select(.status!="stopped" and .status!="completed" and .status!="failed" and .status!="cancelled")]|length)==0' <<<"$1" >/dev/null
+            }
+            echo "NATIVE_BUILD_STATES main=$(jq -c '[.result[]|.status]|group_by(.)|map({status:.[0],count:length})' <<<"$main_builds") test=$(jq -c '[.result[]|.status]|group_by(.)|map({status:.[0],count:length})' <<<"$test_builds")"
+            if ready "$main_builds" && ready "$test_builds"; then stable=$((stable+1)); else stable=0; fi
+            if [ "$stable" -ge 3 ]; then break; fi
+            sleep 5
+          done
+          if [ "$stable" -lt 3 ]; then echo "Native build activity did not settle; abort before deploy" >&2; exit 1; fi
+          echo NATIVE_BUILDS_SETTLED_BOTH
+          MAIN_BEFORE=$(version orders-app)
+          TEST_BEFORE=$(version orders-app-branch2)
+          for worker in orders-app orders-app-branch2; do
+            get "$API/$worker/deployments" | jq -c --arg worker "$worker" '{worker:$worker,recent:[.result.deployments[0:5][]|{id,source,created_on,versions}]}'
+          done
+          verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
+          verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
+          release() {
+            local branch="$1" commit="$2" tree="$3" name="$4" db="$5" dbname="$6"
+            git fetch --no-tags origin "refs/heads/$branch"
+            test "$(git rev-parse FETCH_HEAD)" = "$commit"
+            git checkout --detach "$commit"
+            test "$(git rev-parse HEAD^{tree})" = "$tree"
+            export RELEASE_NAME="$name" RELEASE_DB="$db" RELEASE_DB_NAME="$dbname"
+            python3 - <<'PY'
+          import json,os,pathlib
+          raw=pathlib.Path('wrangler.jsonc').read_text()
+          import re
+          raw=re.sub(r'("(?:\\.|[^"\\])*")|(/\*[\s\S]*?\*/|//[^\n]*)',lambda m:m.group(1) or '',raw)
+          raw=re.sub(r',\s*([}\]])',r'\1',raw)
+          cfg=json.loads(raw)
+          assert cfg['name']==os.environ['RELEASE_NAME']
+          assert cfg['main']=='worker/index.ts' and not cfg.get('env')
+          assert cfg['d1_databases']==[{'binding':'DB','database_name':os.environ['RELEASE_DB_NAME'],'database_id':os.environ['RELEASE_DB']}]
+          assert cfg['vars']['RETURN_V2_ENABLED']=='true'
+          cfg['vars']['WHOLESALE_ENABLED']='true'
+          cfg['keep_vars']=True
+          cfg.pop('build',None)
+          pathlib.Path('.order-cohort-release.jsonc').write_text(json.dumps(cfg,indent=2))
+          PY
+            npm ci --no-audit --no-fund
+            node scripts/test-order-profit-cohort-20261205.mjs
+            node scripts/test-client-analytics-rules-20261205.mjs
+            node scripts/test-order-revenue-bridge-20261205.mjs
+            node scripts/test-model-stock-demand-20261205.mjs
+            node scripts/test-automatic-profit-20261205.mjs
+            node scripts/test-stage05-warehouse-demand.mjs
+            node scripts/test-warehouse-capital-history-20261205.mjs
+            node scripts/test-target-rnp-20261128.mjs
+            node scripts/test-main-kpi-unshipped-net-20261103.mjs
+            node scripts/test-client-channel-archive-20261206.mjs
+            rm -rf dist
+            node scripts/test-analyst-mcp-20261206.mjs
+            npm run build
+            npx --no-install wrangler deploy --config .order-cohort-release.jsonc --name "$name" --keep-vars --strict --dry-run --outdir /tmp/"$name"-dryrun | tee /tmp/"$name"-dryrun.log
+            grep -Fq "$dbname" /tmp/"$name"-dryrun.log
+            npx --no-install wrangler d1 execute "$dbname" --config wrangler.jsonc --remote --command "SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('retail_dispatch_cost_snapshots','idx_retail_dispatch_cost_item','trg_retail_dispatch_cost_capture','business_profit_closings','trg_business_profit_closings_immutable_update','trg_business_profit_closings_immutable_delete')" --json | jq -e '.[0].results[0].n==6'
+            verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
+            verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
+            git fetch --no-tags origin "refs/heads/$branch"
+            test "$(git rev-parse FETCH_HEAD)" = "$commit"
+            test "$branch" = branch2
+            test "$db" = "$TEST_DB"
+            npx --no-install wrangler d1 execute "$dbname" --config wrangler.jsonc --remote --file migrations/0152_analyst_mcp_keys.sql --json | jq -e 'all(.[];.success==true)'
+            npx --no-install wrangler deploy --config .order-cohort-release.jsonc --name "$name" --keep-vars --strict | tee /tmp/"$name"-deploy.log
+            local v
+            v=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/"$name"-deploy.log | tail -1)
+            test -n "$v"
+            verify "$name" "$db" "$v"
+            local host="https://$name.orders-clothes.workers.dev"
+            curl -fsS --retry 3 "$host/api/health" | jq -e '.ok==true'
+            local asset
+            asset=$(grep -oE '/assets/[^"]+\.js' dist/client/index.html | head -1)
+            test -n "$asset"
+            local index_ok=0
+            for attempt in 1 2 3 4 5 6 7 8; do
+              curl -fsS --compressed --retry 3 -H "Cache-Control: no-cache" "$host/?release=$v&check=$attempt" -o /tmp/"$name"-index.html
+              if grep -Fq "$asset" /tmp/"$name"-index.html; then index_ok=1; break; fi
+              sleep 3
+            done
+            test "$index_ok" = 1
+            echo "LIVE_INDEX_MATCH $name $asset"
+            curl -fsS --compressed --retry 3 "$host$asset" -o /tmp/"$name"-asset
+            cmp "dist/client$asset" /tmp/"$name"-asset
+            grep -R -l --include="*.js" -E 'profit-main-result|coverage-days-summary|model-profit-list|capital-risk-section|model-trend-page|dashboard-summary-grid|target-business' dist/client/assets >/tmp/"$name"-assets.txt
+            test -s /tmp/"$name"-assets.txt
+            while IFS= read -r file; do
+              matched=0
+              for attempt in 1 2 3; do
+                curl -fsS --compressed --retry 3 -H "Cache-Control: no-cache" "$host/assets/$(basename "$file")?verify=$v-$attempt" -o /tmp/"$name"-asset
+                if cmp -s "$file" /tmp/"$name"-asset; then matched=1; break; fi
+                sleep 2
+              done
+              test "$matched" = 1
+            done </tmp/"$name"-assets.txt
+            for route in /api/reports/business-performance /api/reports/warehouse-capital /api/wholesale/capabilities; do
+              local status
+              status=$(curl -sS -o /dev/null -w '%{http_code}' "$host$route")
+              echo "ANONYMOUS_STATUS $name $route $status"
+              test "$status" = 401 || test "$status" = 403
+            done
+            echo "RELEASE_VERIFIED $name $commit $v"
+            if [ "$branch" = main ]; then
+              verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
+              MAIN_BEFORE="$v"
+            else
+              verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
+              TEST_BEFORE="$v"
+            fi
+          }
+          release branch2 59ccc8ae09bde50c6c4c4aadfccc2dc720d34cb6 265285978220c6c3eaac828e3170b7a9435d3c88 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          export TEST_DB
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {randomBytes,createHash} from 'node:crypto'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/'+process.env.TEST_DB+'/query'
+          const host='https://orders-app-branch2.orders-clothes.workers.dev'
+          async function query(sql,params=[]){
+            const r=await fetch(root,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params})})
+            const j=await r.json()
+            assert(r.ok&&j.success&&j.result?.every(x=>x.success),'D1 operation failed')
+            return j.result[0].results||[]
+          }
+          assert.equal((await fetch(host+'/mcp',{method:'POST',body:'{}'})).status,401)
+          assert.equal((await fetch(host+'/api/analyst-mcp')).status,401)
+          const existing=await query('SELECT COUNT(*) n FROM analyst_mcp_keys')
+          assert.equal(existing[0].n,0,'Never overwrite a user credential')
+          const admins=await query("SELECT id FROM app_users WHERE role='admin' AND is_active=1 AND COALESCE(must_change_password,0)=0 ORDER BY id LIMIT 1")
+          assert(admins.length===1,'Test environment needs active administrator')
+          const key='ord_mcp_'+randomBytes(32).toString('hex'),digest=createHash('sha256').update(key).digest('hex')
+          const stamp=new Date().toISOString(),expires=new Date(Date.now()+300000).toISOString()
+          try{
+            await query('INSERT INTO analyst_mcp_keys(id,token_hash,issued_by,issued_at,expires_at) VALUES(1,?,?,?,?)',[digest,admins[0].id,stamp,expires])
+            const rpc=async(method,params={})=>{
+              const res=await fetch(host+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})
+              assert.equal(res.status,200)
+              return res.json()
+            }
+            assert.equal((await rpc('initialize',{protocolVersion:'2025-06-18'})).result.protocolVersion,'2025-06-18')
+            const list=(await rpc('tools/list')).result.tools
+            assert.equal(list.length,7)
+            assert(list.every(x=>x.annotations.readOnlyHint&&!x.annotations.destructiveHint))
+            assert.equal((await rpc('tools/call',{name:'delete_order',arguments:{}})).error.code,-32602)
+            assert.equal((await fetch(host+'/api/reports/orders-summary',{headers:{Authorization:'Bearer '+key}})).status,401)
+            const range={startDate:'2026-11-01',endDate:'2026-11-30'}
+            for(const [name,args] of [['sales_summary',range],['finance_summary',range],['profit_and_models',range],['stock_summary',{}],['product_demand',range],['manager_plans',range],['target_rnp',{month:'2026-11'}]]){
+              const x=await rpc('tools/call',{name,arguments:args})
+              assert(x.result&&!x.result.isError,'Report unavailable '+name)
+              const data=JSON.parse(x.result.content[0].text)
+              assert(data&&data.ok!==false,'Report rejected '+name)
+              console.log('MCP_LIVE_TOOL_PASS',name)
+            }
+          }finally{await query('DELETE FROM analyst_mcp_keys WHERE token_hash=?',[digest])}
+          assert.equal((await fetch(host+'/mcp',{method:'POST',headers:{Authorization:'Bearer '+key},body:'{}'})).status,401)
+          console.log('BRANCH2_MCP_LIVE_ACCEPTANCE_PASS')
+          NODE
+          echo BRANCH2_MCP_RELEASE_VERIFIED
+
