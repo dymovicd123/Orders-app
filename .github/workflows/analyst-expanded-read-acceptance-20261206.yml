@@ -1,0 +1,98 @@
+name: Expanded MCP actual data acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/analyst-expanded-read-acceptance-20261206.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/analyst-expanded-read-acceptance-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6cabbea8bae284cf37bbcb343c6de753256f5eae
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance,performanceDdsSql} from './worker/domains/business-performance.ts'
+          import {orderProfitOrdersSql} from './worker/domains/order-profit-cohort.ts'
+          import {originalContractSql,contractReturnSql,contractExchangeSql,exchangeContractDelta} from './worker/domains/order-revenue-bridge.ts'
+          import {expenseGroup} from './shared/automatic-profit.ts'
+          import {listOrdersFinanceSummary} from './worker/domains/activity.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          import {listFinanceReports} from './worker/domains/finance-reports.ts'
+          import {listClients} from './worker/domains/clients.ts'
+          import {listPlans} from './worker/domains/team.ts'
+          import {readTargetBusiness} from './worker/domains/target.ts'
+          import {readWarehouseCapital} from './worker/domains/warehouse-capital.ts'
+          import {listWarehouseDemand} from './worker/domains/warehouse-demand.ts'
+          import {readAnalystReport,analystTools} from './worker/domains/analyst-mcp.ts'
+          const a={startDate:'2026-11-23',endDate:'2026-11-29',salesChannel:'all'}
+          const checks=[
+           ['weekly_business_report',{weekEnding:'2026-11-29'}],
+           ['finance_breakdown',a],['dds_summary',a],['warehouse_stock',{}],
+           ['warehouse_movements',a],['model_trends',{days:30}],
+           ['workshop_summary',a],['manager_activity',a],['dashboard_summary',{}],
+           ['target_rnp',{startDate:a.startDate,endDate:a.endDate}],
+           ['stock_summary',{history:true}],['warehouse_coverage',{source:'warehouse'}],['warehouse_coverage',{source:'boutique'}],
+           ['finance_summary',a],['profit_and_models',a],['product_demand',a],['manager_plans',a]
+          ]
+          assert.equal(analystTools.length,17)
+          for(const [name,args] of checks){
+            await check(name+(args.source?' '+args.source:''),async()=>{
+              const data=await readAnalystReport(db,name,args)
+              assert(data&&data.ok!==false,'Unavailable '+name)
+              const encoded=JSON.stringify(data)
+              assert(!/"(?:customerPhone|customerName|customer_id|customer_phone|customer|client_key|client|email|token_hash|password|comment|reviewOrders|periodUnknownReturns)"/i.test(encoded),'Private fields')
+              if(name==='weekly_business_report'){
+                assert.equal(data.periods.week.startDate,'2026-11-23')
+                for(const p of data.comparison){eq(p.sales[0].totalSales,p.sales[1].totalSales+p.sales[2].totalSales,'Channel sales');eq(p.sales[0].netReceipts,p.sales[1].netReceipts+p.sales[2].netReceipts,'Channel net')}
+              }
+              if(name==='dds_summary'){eq(data.spent,sum(data.categories,r=>Number(r.amount)),'DDS articles');eq(data.closingBalance,data.openingBalance+data.added-data.spent+data.adjusted,'DDS balance')}
+              if(name==='warehouse_stock')eq(data.totals.quantity,data.bySource.warehouse.quantity+data.bySource.boutique.quantity,'Stock sources')
+              if(name==='warehouse_coverage')eq(data.positions.totalRows,Object.values(data.riskCounts).reduce((a,b)=>a+b,0),'Coverage counts')
+              if(name==='stock_summary'){assert(data.detail.models.length>0);eq(data.totals.quantity,sum(data.detail.risks,r=>r.quantity),'Risk quantity')}
+              if(name==='workshop_summary')assert(data.settlements&&data.counts)
+              if(name==='target_rnp')assert.equal(data.days.length,7)
+              console.log('EXPANDED_MCP_REPORT_PASS',JSON.stringify({name,source:args.source,bytes:encoded.length}))
+            })
+          }
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
