@@ -85,6 +85,7 @@ jobs:
           cfg=json.loads(raw)
           assert cfg['name']==os.environ['RELEASE_NAME']
           assert cfg['main']=='worker/index.ts' and not cfg.get('env')
+          assert '/mcp' in cfg['assets']['run_worker_first']
           assert cfg['d1_databases']==[{'binding':'DB','database_name':os.environ['RELEASE_DB_NAME'],'database_id':os.environ['RELEASE_DB']}]
           assert cfg['vars']['RETURN_V2_ENABLED']=='true'
           cfg['vars']['WHOLESALE_ENABLED']='true'
@@ -165,7 +166,7 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 59ccc8ae09bde50c6c4c4aadfccc2dc720d34cb6 265285978220c6c3eaac828e3170b7a9435d3c88 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 081db2438a70c3fc3917733bbd03b9953a9fcaed fb44ab2c899aa7ef2a661fd2ffeccd8eb93c694d orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           export TEST_DB
           node --input-type=module <<'NODE'
           import assert from 'node:assert/strict'
