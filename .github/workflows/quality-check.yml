@@ -143,3 +143,6 @@ jobs:
 
       - name: Build application
         run: npm run build
+
+      - name: Verify dark theme build, contrast, switching and print isolation
+        run: node scripts/test-dark-theme-20261206.mjs

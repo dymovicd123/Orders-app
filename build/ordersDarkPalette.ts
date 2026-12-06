@@ -67,7 +67,7 @@ function kindFor(prop: string): Kind | null {
   if (p === 'fill' || p === 'stroke') return 'accent'
   return null
 }
-const colorPattern = /url\([^)]*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[\da-f]{8}\b|#[\da-f]{6}\b|#[\da-f]{4}\b|#[\da-f]{3}\b|rgba?\([^)]*\)|\b(?:white|black)\b/gi
+const colorPattern = /url\([^)]*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[\da-f]{8}\b|#[\da-f]{6}\b|#[\da-f]{4}\b|#[\da-f]{3}\b|rgba?\([^)]*\)|(?<![\w-])(?:white|black)(?![\w-])/gi
 
 export function ordersDarkPalette(): Plugin {
   return {
