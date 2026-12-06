@@ -108,9 +108,11 @@ jobs:
             git fetch --no-tags origin "refs/heads/$branch"
             test "$(git rev-parse FETCH_HEAD)" = "$commit"
             # Only the new independent table is created; existing tables are untouched.
-            npx --no-install wrangler d1 execute "$dbname" --config .order-cohort-release.jsonc --remote --file migrations/0153_target_wholesale_daily_metrics.sql --json >/tmp/"$name"-target-ddl.json
-            jq -e 'type=="array" and length>0 and all(.[]; .success==true)' /tmp/"$name"-target-ddl.json >/dev/null
-            npx --no-install wrangler d1 execute "$dbname" --config .order-cohort-release.jsonc --remote --command "SELECT COUNT(*) AS n, SUM(CASE WHEN pk>0 THEN 1 ELSE 0 END) AS keys FROM pragma_table_info('target_wholesale_daily_metrics') WHERE name IN ('business_date','campaign_type','budget_kzt_minor','budget_usd_minor','impressions','all_clicks','link_clicks','whatsapp','revision','updated_at','updated_by')" --json | jq -e '.[0].results[0].n==11 and .[0].results[0].keys==2'
+            d1query() {
+              jq -n --arg sql "$1" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query"
+            }
+            d1query "$(cat migrations/0153_target_wholesale_daily_metrics.sql)" | jq -e '.success==true and (.result|length)>0 and all(.result[];.success==true)' >/dev/null
+            d1query "SELECT COUNT(*) AS n, SUM(CASE WHEN pk>0 THEN 1 ELSE 0 END) AS keys FROM pragma_table_info('target_wholesale_daily_metrics') WHERE name IN ('business_date','campaign_type','budget_kzt_minor','budget_usd_minor','impressions','all_clicks','link_clicks','whatsapp','revision','updated_at','updated_by')" | jq -e '.success==true and .result[0].results[0].n==11 and .result[0].results[0].keys==2'
             echo "WHOLESALE_TARGET_SCHEMA_VERIFIED $name"
             verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
             verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
