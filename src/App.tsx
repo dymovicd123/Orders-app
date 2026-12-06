@@ -50,6 +50,7 @@ import { createReportExportActions } from './features/export/reportExportActions
 import { createReferenceActions } from './features/references/referenceActions'
 import { loadManagedAuthUsers, saveManagedAuthUser, disableManagedAuthUser } from './features/auth/managedAccountActions'
 import { AuthGate } from './features/auth/AuthGate'
+import { AnalystIntegrationModal } from './features/auth/AnalystIntegrationModal'
 import { ArchiveMonthModal } from './features/orders/ArchiveMonthModal'
 import { useWorkshopReads } from './features/workshop/useWorkshopReads'
 import { createWorkshopTaskActions } from './features/workshop/workshopTaskActions'
@@ -221,6 +222,7 @@ function App() {
   const [passwordChangeBusy, setPasswordChangeBusy] = useState(false)
   const [passwordChangeDraft, setPasswordChangeDraft] = useState({ currentPassword: '', newPassword: '' })
   const [authUsersOpen, setAuthUsersOpen] = useState(false)
+  const [analystIntegrationOpen,setAnalystIntegrationOpen]=useState(false)
   const [authUsersBusy, setAuthUsersBusy] = useState(false)
   const [authUsers, setAuthUsers] = useState<ManagedAuthUser[]>([])
   const [authUserDraft, setAuthUserDraft] = useState({ id: 0, login: '', password: '', role: 'manager' as AccessRole, managerId: 0, displayName: '', isActive: true, mustChangePassword: true })
@@ -3627,6 +3629,7 @@ function removeDebtPayment(index: number) {
                   <button className="secondary compact" type="button" onClick={() => { setAuthUsersOpen(true); void loadAuthUsers() }}>
                     Аккаунты
                   </button>
+                  <button className="secondary compact" type="button" onClick={()=>setAnalystIntegrationOpen(true)}>Интеграции</button>
                 </>
               ) : null}
               <button className="secondary compact" type="button" onClick={() => setPasswordChangeOpen(true)}>
@@ -3895,6 +3898,7 @@ function removeDebtPayment(index: number) {
         </div>
       ) : null}
 
+      {analystIntegrationOpen && isAdmin && <AnalystIntegrationModal onClose={()=>setAnalystIntegrationOpen(false)}/>}
       {authUsersOpen && isAdmin ? (
         <div className="modal-backdrop" role="presentation">
           <section className="modal-card auth-users-modal" role="dialog" aria-modal="true" aria-label="Пользователи">
