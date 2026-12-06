@@ -27,6 +27,11 @@ export function matchExchangePaymentLineage(
   );
 }
 
+export const productDayDistinctOrdersSql = `SELECT o.order_date AS date, COUNT(DISTINCT o.id) AS order_count
+ FROM orders o JOIN order_items oi ON oi.order_id=o.id
+ WHERE o.order_date BETWEEN ? AND ? AND o.order_status<>'deleted' AND oi.quantity>0
+ GROUP BY o.order_date`;
+
 export async function listFinanceReports(db: D1Database, url: URL) {
   const runD1Bounded = async (tasks: Array<() => Promise<any>>) => {
     const results: any[] = [];
@@ -99,7 +104,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        FROM order_items oi
        JOIN orders o ON o.id = oi.order_id
        WHERE o.order_date BETWEEN ? AND ?
-         AND o.order_status <> 'deleted'
+         AND o.order_status <> 'deleted' AND oi.quantity>0
        GROUP BY oi.product_name_snapshot
        ORDER BY quantity DESC, order_count DESC, product ASC
        LIMIT 250`
@@ -269,7 +274,7 @@ export async function listFinanceReports(db: D1Database, url: URL) {
   ]);
 
 
-  const [paymentByDayRows, paymentOperationRows, beforeOrderOutsidePeriodRows, managerOrderDayRows, managerPaymentDayRows, managerReturnDayRows, productDayRows, cityDayRows, cityCashDayRows, returnsDetailRows, closedDebtDetailRows, paymentEventRows] = await runD1Bounded([
+  const [paymentByDayRows, paymentOperationRows, beforeOrderOutsidePeriodRows, managerOrderDayRows, managerPaymentDayRows, managerReturnDayRows, productDayRows, productDayCountRows, cityDayRows, cityCashDayRows, returnsDetailRows, closedDebtDetailRows, paymentEventRows] = await runD1Bounded([
     () => financeWorkspaceOnly || reportType === 'payments' ? emptyRowsResult() : !needsReport('payments') ? emptyRowsResult() : prepare(
       `SELECT p.payment_date AS date, p.method AS method, COALESCE(SUM(p.amount), 0) AS total
        FROM payments p
@@ -487,10 +492,12 @@ export async function listFinanceReports(db: D1Database, url: URL) {
        FROM order_items oi
        JOIN orders o ON o.id = oi.order_id
        WHERE o.order_date BETWEEN ? AND ?
-         AND o.order_status <> 'deleted'
+         AND o.order_status <> 'deleted' AND oi.quantity>0
        GROUP BY o.order_date, product
        ORDER BY o.order_date ASC, quantity DESC, order_count DESC, product ASC`
     ).bind(startDate, endDate).all<any>(),
+
+    () => financeWorkspaceOnly || !needsReport('products') ? emptyRowsResult() : prepare(productDayDistinctOrdersSql).bind(startDate, endDate).all<any>(),
 
     () => financeWorkspaceOnly ? emptyRowsResult() : !needsReport('cities') ? emptyRowsResult() : prepare(
       `SELECT o.order_date AS date,
@@ -1228,14 +1235,14 @@ export async function listFinanceReports(db: D1Database, url: URL) {
       })
     : rawProductRows;
 
+  const productDayCounts = new Map<string, number>(mapSqlRows(productDayCountRows).map((row: any) => [cleanText(row.date), Number(row.order_count || 0)]));
   const productDaysMap = new Map<string, any>();
   for (const row of mapSqlRows(productDayRows) as any[]) {
     const date = cleanText(row.date);
-    if (!productDaysMap.has(date)) productDaysMap.set(date, { date, quantity: 0, orderCount: 0, products: [] });
+    if (!productDaysMap.has(date)) productDaysMap.set(date, { date, quantity: 0, orderCount: productDayCounts.get(date) || 0, products: [] });
     const bucket = productDaysMap.get(date);
     const productRow = { product: cleanText(row.product) || '—', quantity: Number(row.quantity || 0), order_count: Number(row.order_count || 0) };
     bucket.quantity += productRow.quantity;
-    bucket.orderCount += productRow.order_count;
     bucket.products.push(productRow);
   }
 

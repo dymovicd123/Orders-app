@@ -143,13 +143,13 @@ export function FinanceReportContentRenderer(ctx: RendererContext) {
       <>
         {renderHeader('Товары из заказов с бизнес-датой заказа в выбранном периоде. Товары расположены по количеству проданных единиц. Средняя цена считается по продажам, где цена товара была сохранена отдельно. Старые заказы без цены по позиции в расчёт не входят.')}
         {renderStatsTable([
-          { label: 'Всего единиц', value: financeReport.reports.products.reduce((sum, row) => sum + Number(row.quantity || 0), 0) },
+          { label: 'Единиц в заказах', value: productDays.reduce((sum, day) => sum + Number(day.quantity || 0), 0) },
           { label: 'Товаров', value: financeReport.reports.products.length },
-          { label: 'Заказов', value: financeReport.overview.orderCount },
+          { label: 'Заказов с товарами', value: productDays.reduce((sum, day) => sum + Number(day.orderCount || 0), 0) },
           { label: 'Лидер продаж', value: financeReport.reports.products[0]?.product || '—' },
           
         ])}
-        <section className="report-table-card"><div className="strict-section-head"><h3>Самые продаваемые товары</h3><span className="soft-badge">по количеству за период</span></div><div className="table-shell"><table className="data-table strict-report-table"><thead><tr><th>Товар</th><th className="num">Продано</th><th className="num">Заказов</th><th className="num">Средняя цена продажи</th><th>Данные для средней цены</th></tr></thead><tbody>
+        <section className="report-table-card"><div className="strict-section-head"><h3>Самые востребованные товары</h3><span className="soft-badge">по текущему составу заказов периода</span></div><div className="table-shell"><table className="data-table strict-report-table"><thead><tr><th>Товар</th><th className="num">В заказах</th><th className="num">Заказов</th><th className="num">Средняя цена продажи</th><th>Данные для средней цены</th></tr></thead><tbody>
           {financeReport.reports.products.map((row) => {
             const exactQuantity = Math.max(0, Number(row.itemized_quantity || 0))
             const totalQuantity = Math.max(0, Number(row.quantity || 0))
