@@ -41,9 +41,9 @@ export async function handleAnalystKey(db:D1Database,request:Request,user:AuthUs
 export function analystReadDb(db:D1Database):D1Database{
  const wrap=(s:D1PreparedStatement):D1PreparedStatement=>({
   bind:(...args:unknown[])=>wrap(s.bind(...args)),
-  first:(...args:any[])=>s.first(...args),
+  first:(column?:string)=>column===undefined?s.first():s.first(column),
   all:()=>s.all(),
-  raw:(...args:any[])=>s.raw(...args),
+  raw:(options?:{columnNames?:boolean})=>options?.columnNames?s.raw({columnNames:true}):s.raw(),
  } as D1PreparedStatement)
  return {prepare:(sql:string)=>{
   if(!/^\s*(SELECT|WITH)\b/i.test(sql)||/;|\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX)\b/i.test(sql.replace(/'(?:''|[^'])*'/g,"''")))throw Error('Read-only report')
@@ -105,9 +105,9 @@ export async function readAnalystReport(db:D1Database,name:string,a:Args):Promis
  }
  if(name==='product_demand'){
   const p=await listWarehouseDemand(ro,url)
-  if(!p.ok||p.mode!=='summary')return {ok:false,message:'Отчёт недоступен.'}
+  if(!p.ok||!('mode' in p)||p.mode!=='summary'||!('rows' in p)||!Array.isArray(p.rows))return {ok:false,message:'Отчёт недоступен.'}
   const {rows,...meta}=p
-  return {...meta,products:paginate(rows,a)}
+  return {...meta,products:paginate<unknown>(rows,a)}
  }
  if(name==='manager_plans'){
   const p=await listPlans(ro,url)
