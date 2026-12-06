@@ -111,6 +111,37 @@ WITH keys AS (
 ), completed_sales AS (
  SELECT variant_id,SUM(CASE WHEN movement_type='sale' AND delta<0 THEN -delta ELSE 0 END) AS units
  FROM recent WHERE day<=?2 GROUP BY variant_id
+), legacy_order_groups AS (
+ SELECT o.id AS order_id,o.external_id,oi.variant_id,COALESCE(NULLIF(oi.source_type,''),'warehouse') AS source,
+ SUBSTR(o.shipping_date,1,10) AS day,SUM(oi.quantity) AS units
+ FROM order_items oi JOIN orders o ON o.id=oi.order_id
+ WHERE o.order_status<>'deleted' AND o.shipping_status='sent'
+ AND SUBSTR(o.shipping_date,1,10) BETWEEN ?1 AND ?2
+ AND o.external_id IS NOT NULL AND o.external_id<>''
+ AND (SELECT COUNT(*) FROM orders other WHERE other.external_id=o.external_id)=1
+ AND COALESCE(oi.is_workshop,0)=0 AND COALESCE(NULLIF(oi.source_type,''),'warehouse') IN ('warehouse','boutique')
+ AND oi.variant_id IS NOT NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
+ GROUP BY o.id,o.external_id,oi.variant_id,source,day
+), legacy_movement_groups AS (
+ SELECT m.reference_id,m.variant_id,m.inventory_source AS source,date(m.created_at,'+5 hours') AS day,SUM(-m.quantity_delta) AS units
+ FROM inventory_movements m
+ WHERE m.reference_type='order' AND m.movement_type='sale' AND m.quantity_delta<0
+ AND m.inventory_source IN ('warehouse','boutique') AND m.variant_id IS NOT NULL
+ AND date(m.created_at,'+5 hours') BETWEEN ?1 AND ?2
+ AND NOT EXISTS(SELECT 1 FROM order_dispatch_items di WHERE di.movement_id=m.id)
+ GROUP BY m.reference_id,m.variant_id,m.inventory_source,date(m.created_at,'+5 hours')
+), verified_legacy AS (
+ SELECT g.order_id,g.variant_id,g.source,g.units
+ FROM legacy_order_groups g JOIN legacy_movement_groups m ON m.reference_id=g.external_id AND m.variant_id=g.variant_id AND m.source=g.source AND m.day=g.day AND m.units=g.units
+ WHERE NOT EXISTS(SELECT 1 FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+ WHERE d.order_id=g.order_id AND di.variant_id=g.variant_id AND di.source_type=g.source)
+ AND NOT EXISTS(SELECT 1 FROM inventory_movements other
+ WHERE other.reference_id=g.external_id AND other.variant_id=g.variant_id AND other.inventory_source=g.source
+ AND other.reference_type='order' AND other.movement_type='sale'
+ AND (date(other.created_at,'+5 hours') IS NOT g.day OR other.quantity_delta IS NULL OR other.quantity_delta>=0
+ OR EXISTS(SELECT 1 FROM order_dispatch_items di WHERE di.movement_id=other.id)))
+), legacy_issued AS (
+ SELECT variant_id,SUM(units) AS units FROM verified_legacy GROUP BY variant_id
 ), legacy_checks AS (
  SELECT oi.variant_id,COUNT(*) AS n
  FROM order_items oi JOIN orders o ON o.id=oi.order_id
@@ -119,6 +150,7 @@ WITH keys AS (
  AND COALESCE(oi.is_workshop,0)=0 AND COALESCE(NULLIF(oi.source_type,''),'warehouse') IN ('warehouse','boutique')
  AND oi.variant_id IS NOT NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
  AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
+ AND NOT EXISTS(SELECT 1 FROM verified_legacy v WHERE v.order_id=o.id AND v.variant_id=oi.variant_id AND v.source=COALESCE(NULLIF(oi.source_type,''),'warehouse'))
  AND COALESCE((SELECT SUM(di.quantity-di.cancelled_quantity) FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
  WHERE d.order_id=o.id AND di.order_item_id=oi.id AND di.variant_id=oi.variant_id AND di.source_type=COALESCE(NULLIF(oi.source_type,''),'warehouse')
  AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity),0)<>oi.quantity
@@ -132,11 +164,11 @@ SELECT b.variant_id AS variantId,v.product_id AS productId,COALESCE(p.name,'Бе
  COALESCE(m.external_additions,0) AS additions,COALESCE(m.sale_movement_units,0) AS movementSales,
  COALESCE(j.units,0) AS journalIssued,COALESCE(l.units,0) AS legacyUnits,
  m.last_movement AS lastMovement,j.last_dispatch AS lastDispatch,
- COALESCE(dc.units,0) AS periodIssued,COALESCE(dc.errors,0)+COALESCE(lc.n,0)+CASE WHEN COALESCE(dc.units,0)<>COALESCE(cs.units,0) THEN 1 ELSE 0 END AS turnoverErrors
+ COALESCE(dc.units,0)+COALESCE(li.units,0) AS periodIssued,COALESCE(dc.errors,0)+COALESCE(lc.n,0)+CASE WHEN COALESCE(dc.units,0)+COALESCE(li.units,0)<>COALESCE(cs.units,0) THEN 1 ELSE 0 END AS turnoverErrors
 FROM balance_summary b LEFT JOIN catalog_variants v ON v.id=b.variant_id LEFT JOIN catalog_products p ON p.id=v.product_id LEFT JOIN exposure x ON x.variant_id=b.variant_id LEFT JOIN movement_summary m ON m.variant_id=b.variant_id
  LEFT JOIN transfer_errors t ON t.variant_id=b.variant_id LEFT JOIN daily_min d ON d.variant_id=b.variant_id
  LEFT JOIN invalid_dates i ON i.variant_id=b.variant_id LEFT JOIN dispatch j ON j.variant_id=b.variant_id
- LEFT JOIN legacy l ON l.variant_id=b.variant_id LEFT JOIN dispatch_checks dc ON dc.variant_id=b.variant_id LEFT JOIN completed_sales cs ON cs.variant_id=b.variant_id LEFT JOIN legacy_checks lc ON lc.variant_id=b.variant_id
+ LEFT JOIN legacy l ON l.variant_id=b.variant_id LEFT JOIN dispatch_checks dc ON dc.variant_id=b.variant_id LEFT JOIN completed_sales cs ON cs.variant_id=b.variant_id LEFT JOIN legacy_checks lc ON lc.variant_id=b.variant_id LEFT JOIN legacy_issued li ON li.variant_id=b.variant_id
 LIMIT 20001
 `
 export const capitalHistoryQualitySql=String.raw`
