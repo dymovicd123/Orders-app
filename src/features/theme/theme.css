@@ -1,0 +1,14 @@
+.orders-theme-toggle{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+.orders-theme-toggle svg{flex:none}
+.auth-card>.orders-theme-toggle{justify-self:end;width:auto}
+@media screen{
+ :root[data-orders-theme="dark"]{color-scheme:dark}
+ :root[data-orders-theme="dark"] input,
+ :root[data-orders-theme="dark"] select,
+ :root[data-orders-theme="dark"] textarea{color-scheme:dark}
+ :root[data-orders-theme="dark"] .sku-barcode-label-preview{color-scheme:light;background:#fff;color:#111}
+ :root[data-orders-theme="dark"] .sku-barcode-label-preview *{color:#111}
+}
+@media print{
+ :root[data-orders-theme="dark"]{color-scheme:light}
+}
