@@ -3,6 +3,8 @@
 .auth-card>.orders-theme-toggle{justify-self:end;width:auto}
 @media screen{
  :root[data-orders-theme="dark"]{color-scheme:dark}
+ :root[data-orders-theme="dark"] input::placeholder,
+ :root[data-orders-theme="dark"] textarea::placeholder{color:hsl(220 8% 70%);opacity:1}
  :root[data-orders-theme="dark"] input,
  :root[data-orders-theme="dark"] select,
  :root[data-orders-theme="dark"] textarea{color-scheme:dark}
