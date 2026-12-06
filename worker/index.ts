@@ -1,3 +1,4 @@
+import {handleAnalystMcp,handleAnalystKey} from './domains/analyst-mcp.ts'
 import {restrictWholesaleAccess} from './domains/wholesale-access-guard.ts'
 import {canAccessWholesale} from '../shared/wholesaleAccess.ts'
 import { readOrderDeliveryExpenses, updateOrderDeliveryExpenses } from './domains/delivery-expenses.ts'
@@ -130,6 +131,7 @@ export default {
     const url = new URL(request.url);
 
     try {
+      if(url.pathname==='/mcp')return handleAnalystMcp(env.DB,request);
       if (url.pathname === '/api/auth/status' && request.method === 'GET') {
         return handleAuthStatus(env.DB, request);
       }
@@ -167,6 +169,7 @@ export default {
         }
       }
 
+      if(url.pathname==='/api/analyst-mcp')return handleAnalystKey(env.DB,request,authUser);
       if(url.pathname.startsWith('/api/wholesale/'))return handleWholesaleRead(env.DB,request,authUser,env.WHOLESALE_ENABLED === 'true');
       if(url.pathname.startsWith('/api/target/')){
         const result=await handleTargetRoute(env.DB,request,authUser);if(result)return result;

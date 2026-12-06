@@ -1,0 +1,24 @@
+name: Analyst MCP security acceptance
+on:
+  pull_request:
+    branches: [main, branch2]
+    paths:
+      - 'worker/domains/analyst-mcp.ts'
+      - 'worker/index.ts'
+      - 'migrations/0152_analyst_mcp_keys.sql'
+      - 'scripts/test-analyst-mcp-20261206.mjs'
+      - '.github/workflows/ci-analyst-mcp-20261206.yml'
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-analyst-mcp-20261206.mjs
+      - run: npm run typecheck
