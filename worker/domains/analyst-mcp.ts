@@ -6,8 +6,8 @@ import {readBusinessPerformance} from './business-performance.ts'
 import {readWarehouseCapital} from './warehouse-capital.ts'
 import {listWarehouseDemand} from './warehouse-demand.ts'
 import {listPlans} from './team.ts'
-import {readTargetBusiness} from './target.ts'
-import {monthDates,validDate,summarize,type Daily} from '../../shared/targetMetrics.ts'
+import {readTargetBusiness,readTargetCampaignRows} from './target.ts'
+import {monthDates,validDate,summarize,campaigns} from '../../shared/targetMetrics.ts'
 
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
 const respond=(data:unknown,status=200,extra:Record<string,string>={})=>Response.json(data,{status,headers:{...headers,...extra}})
@@ -67,7 +67,7 @@ export const analystTools=[
  tool('stock_summary','Текущие физические остатки, резерв, оценка по каталогу. По желанию история оборачиваемости за 90 завершённых дней, детальные риски и оборачиваемость моделей.',schema({history:{type:'boolean',default:false},product:{type:'string'},...page})),
  tool('product_demand','Агрегированный спрос по товарам, цветам и размерам; текущий состав заказов по дате оформления. Не список заказов.',schema({...range,...page},['startDate','endDate'])),
  tool('manager_plans','Планы и фактические розничные поступления за вычетом возвратов, без зарплат и комментариев.',schema({startDate:range.startDate,endDate:range.endDate},['startDate','endDate'])),
- tool('target_rnp','Месячная рекламная сводка, лиды, новые покупатели и цена привлечения по совпадающим дням. Бюджеты в тиынах, цены в тенге.',schema({month:{type:'string',description:'YYYY-MM'},startDate:range.startDate,endDate:range.endDate})),
+ tool('target_rnp','Розничная и оптовая рекламная сводка отдельно, розничные лиды, новые покупатели и цена привлечения по совпадающим дням. Оптовые квалифицированные лиды не определяются из розничных записей. Бюджеты в тиынах, цены в тенге.',schema({month:{type:'string',description:'YYYY-MM'},startDate:range.startDate,endDate:range.endDate})),
  ...expandedTools,
 ]
 type Args=Record<string,unknown>
@@ -97,11 +97,13 @@ export async function readAnalystReport(db:D1Database,name:string,a:Args):Promis
   if(month&&(a.startDate!==undefined||a.endDate!==undefined))throw Error('Укажите месяц или даты, не оба.')
   const period=month?null:dateRange(a)
   const dates=month?monthDates(month):reportDays(period!.startDate,period!.endDate),end=dates.at(-1)!
-  const [business,campaigns]=await Promise.all([
+  const [business,wholesale,campaignRows]=await Promise.all([
    readTargetBusiness(ro,dates,today()),
-   ro.prepare("SELECT campaign_type AS type,business_date AS date,budget_kzt_minor AS budgetKzt,budget_usd_minor AS budgetUsd,impressions,all_clicks AS allClicks,link_clicks AS linkClicks,whatsapp,revision FROM target_daily_metrics WHERE business_date BETWEEN ? AND ? ORDER BY business_date").bind(dates[0],end).all<Daily&{type:string}>()
+   readTargetBusiness(ro,dates,today(),'wholesale'),
+   readTargetCampaignRows(ro,dates[0],end)
   ])
-  return {ok:true,startDate:dates[0],endDate:end,...business,campaigns:['messages','traffic'].map(type=>({type,...summarize((campaigns.results||[]).filter(r=>r.type===type))}))}
+  const known=[business.budget,wholesale.budget].filter((v):v is number=>v!==null)
+  return {ok:true,startDate:dates[0],endDate:end,...business,wholesale,totalBudget:known.length?known.reduce((a,b)=>a+b,0):null,campaigns:campaigns.map(type=>({type,...summarize(campaignRows.filter(r=>r.type===type))}))}
  }
  const url=reportUrl(a)
  if(name==='sales_summary')return listOrdersFinanceSummary(ro,url)

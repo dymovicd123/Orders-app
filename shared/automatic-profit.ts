@@ -5,7 +5,7 @@ import {DDS_CATEGORIES} from './dds-categories.ts'
 export type ExpenseGroup='payroll'|'premises'|'packaging'|'services'|'marketing'|'delivery'|'returnLogistics'|'commissions'|'tax'|'stock'|'refunds'|'unclassified'
 export type ExpenseLine={category:string;article:string;amount:number;group:ExpenseGroup;included:boolean;reviewReason?:string}
 export type AutoProfitEvidence={delivery:number|null;partialOrders:number;returnsCount:number;exchangeCount:number;fees?:FeeEstimate}
-export type AdvertisingExpense={targetKzt:number|null;ddsKzt:number|null;includedKzt:number;source:'target'|'dds'|'none';differenceKzt:number|null;usdWithoutKztDays:number}
+export type AdvertisingExpense={retailKzt?:number|null;wholesaleKzt?:number|null;targetKzt:number|null;ddsKzt:number|null;includedKzt:number;source:'target'|'dds'|'none';differenceKzt:number|null;usdWithoutKztDays:number}
 export type AutomaticProfit={fees?:FeeEstimate;expenseExcluded?:number;stockPurchases?:number;unclassifiedExpenses?:number;commissionDeferred?:number;coveredRevenue:number;knownCost:number;gross:number;missingRevenue:number;expenseTotal:number;tax:number;result:number;net:number|null;margin:number|null;expenseLines:ExpenseLine[];expenseGroups:{group:ExpenseGroup;amount:number}[];issues:string[];estimated:boolean;delivery:number|null;workshop:number;adBudgetKzt:number|null;advertising?:AdvertisingExpense}
 const norm=(s:string)=>s.trim().toLocaleLowerCase('ru')
 export function profitDisplay(data:PerformanceSnapshot){
@@ -62,13 +62,16 @@ export function automaticProfit(data:PerformanceSnapshot,e:AutoProfitEvidence):A
  const kzt=ads.filter(r=>r.kztMinor!==null)
  const targetMinor=kzt.length?kzt.reduce((n,r)=>n+(r.kztMinor??0),0):null
  const adBudgetKzt=targetMinor===null?null:targetMinor/100
+ const channelBudget=(wholesale:boolean)=>{const rows=kzt.filter(r=>(r.type==='wholesale')===wholesale);return rows.length?rows.reduce((n,r)=>n+(r.kztMinor??0),0)/100:null}
+ const retailKzt=channelBudget(false),wholesaleKzt=channelBudget(true)
  const ddsAds=expenseLines.filter(r=>r.group==='marketing'&&norm(r.article)==='таргет (рекламный бюджет)')
  const ddsKzt=ddsAds.length?ddsAds.reduce((n,r)=>n+r.amount,0):null
  const usdWithoutKztDays=ads.reduce((n,r)=>n+(r.usdWithoutKztDays??((r.usdMinor??0)>0&&(r.kztMinor===null||r.kztMinor===0)?1:0)),0)
- const advertising:AdvertisingExpense={targetKzt:adBudgetKzt,ddsKzt,includedKzt:adBudgetKzt??ddsKzt??0,source:targetMinor!==null?'target':ddsKzt!==null?'dds':'none',differenceKzt:targetMinor!==null&&ddsKzt!==null?(targetMinor-Math.round(ddsKzt*100))/100:null,usdWithoutKztDays}
+ const advertising:AdvertisingExpense={retailKzt,wholesaleKzt,targetKzt:adBudgetKzt,ddsKzt,includedKzt:adBudgetKzt??ddsKzt??0,source:targetMinor!==null?'target':ddsKzt!==null?'dds':'none',differenceKzt:targetMinor!==null&&ddsKzt!==null?(targetMinor-Math.round(ddsKzt*100))/100:null,usdWithoutKztDays}
  if(targetMinor!==null){
   for(const r of ddsAds)r.included=false
-  expenseLines.push({category:'Маркетинг и контент',article:'Таргет · расходы из рекламной статистики',amount:adBudgetKzt!,group:'marketing',included:true})
+  if(retailKzt!==null)expenseLines.push({category:'Маркетинг и контент',article:'Таргет · розничная реклама',amount:retailKzt,group:'marketing',included:true})
+  if(wholesaleKzt!==null)expenseLines.push({category:'Маркетинг и контент',article:'Таргет · оптовая реклама',amount:wholesaleKzt,group:'marketing',included:true})
  }
  const groups=new Map<ExpenseGroup,number>()
  for(const r of expenseLines)if(r.included)groups.set(r.group,Math.round(((groups.get(r.group)||0)+r.amount)*100)/100)
