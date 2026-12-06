@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 83ed43dc842e2010b72803acc4052146b74f6b79
+          ref: d8163e9699dbd70921d144410f84d77d78aeb591
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -56,7 +56,6 @@ jobs:
           const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
           const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
           async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
-          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
           import {profitGroups,profitGroupEvidence} from './shared/realized-profit.ts'
           for(const [start,end] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-06']]){
             const d=await readBusinessPerformance(db,url({startDate:start,endDate:end,salesChannel:'all'}),'order',true)
