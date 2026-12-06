@@ -15,7 +15,7 @@ export function profitDisplay(data:PerformanceSnapshot){
  const coverage=data.orderRevenue>0?Math.max(0,Math.min(100,a.coveredRevenue/data.orderRevenue*100)):null
  return {value:a.net!==null?a.net:hasKnown||data.orderRevenue===0?a.result:null,label:a.net!==null?'Расчётная чистая прибыль':'Прибыль по учтённым данным',partial:a.net===null,coverage}
 }
-export const expenseGroupLabels:Record<ExpenseGroup,string>={payroll:'Зарплата',premises:'Помещение',packaging:'Упаковка',services:'Сервисы и связь',marketing:'Реклама и контент',delivery:'Доставка',returnLogistics:'Обратная доставка',commissions:'Комиссии',tax:'Налоги',stock:'Закуп и поставка товара',refunds:'Возвраты',unclassified:'Прочие / не распределены'}
+export const expenseGroupLabels:Record<ExpenseGroup,string>={payroll:'Зарплата',premises:'Помещение',packaging:'Упаковка',services:'Сервисы и связь',marketing:'Реклама и контент',delivery:'Доставка',returnLogistics:'Входящая и обратная доставка',commissions:'Комиссии',tax:'Налоги',stock:'Закуп и поставка товара',refunds:'Возвраты',unclassified:'Прочие расходы'}
 const approved=new Map(DDS_CATEGORIES.map(c=>[norm(c.name),new Set(c.articles.map(norm))]))
 export function expenseGroup(category:string,article:string):ExpenseGroup{
  const c=norm(category),a=norm(article)
@@ -24,12 +24,15 @@ export function expenseGroup(category:string,article:string):ExpenseGroup{
  if(c==='упаковка'&&a)return 'packaging'
  if(c==='сервисы и связь'&&a)return 'services'
  if(c==='маркетинг и контент'&&a)return 'marketing'
- if(c==='помещение'&&['охрана','вода'].includes(a))return 'premises'
+ if(c==='помещение')return 'premises'
  if(c==='доставка к нам'&&a==='возврат казпочта')return 'returnLogistics'
  if(c==='доставка к нам'&&a.includes('упаковка'))return 'packaging'
  if(c==='закуп товара'&&['закуп - пакет','закуп — пакет'].includes(a))return 'packaging'
  if(c==='закуп товара'&&['закуп - каспий','закуп-магазин'].includes(a))return 'stock'
  if(c==='доставка к нам'&&a==='курьер-товар')return 'stock'
+ if(c==='доставка к нам'&&!approved.get(c)?.has(a))return 'returnLogistics'
+ if(c==='закуп товара')return 'stock'
+ if(c==='налоги и комиссии')return a==='налоги'?'tax':'commissions'
  if(!approved.get(c)?.has(a))return 'unclassified'
  if(c==='закуп товара'||c==='доставка к нам')return 'stock'
  if(c==='доставка клиенту')return 'delivery'
@@ -38,7 +41,7 @@ export function expenseGroup(category:string,article:string):ExpenseGroup{
  if(c==='упаковка')return 'packaging'
  if(c==='сервисы и связь')return 'services'
  if(c==='маркетинг и контент')return 'marketing'
- if(c==='помещение')return a==='ремонт и оборудование'?'unclassified':'premises'
+ if(c==='помещение')return 'premises'
  if(c==='налоги и комиссии')return a==='налоги'?'tax':'commissions'
  return 'unclassified'
 }
@@ -46,11 +49,11 @@ export function automaticProfit(data:PerformanceSnapshot,e:AutoProfitEvidence):A
  const parts=[data.historical,data.retailHistorical,data.estimated].filter(p=>p!==undefined)
  const coveredRevenue=parts.reduce((n,p)=>n+p.revenue,0),knownCost=parts.reduce((n,p)=>n+p.cost,0)
  const gross=coveredRevenue-knownCost,missingRevenue=Math.abs(data.orderRevenue-coveredRevenue)
- const expenseLines:ExpenseLine[]=data.expenses.dds.map(r=>({...r,group:expenseGroup(r.category,r.article),included:false,reviewReason:norm(r.category)==='помещение'&&norm(r.article)==='ремонт и оборудование'?'Ремонт — текущий расход; оборудование может быть активом. Нужно разделить сумму.':norm(r.category)==='доставка к нам'&&norm(r.article)==='курьер астана'?'Не указано, доставляли товар, упаковку или что-то другое. Нужно определить назначение.':undefined}))
+ const expenseLines:ExpenseLine[]=data.expenses.dds.map(r=>({...r,group:expenseGroup(r.category,r.article),included:false}))
  const ddsDelivery=expenseLines.filter(r=>r.group==='delivery')
  const orderDelivery=e.delivery
  const bothDelivery=orderDelivery!==null&&orderDelivery!==0&&ddsDelivery.some(r=>r.amount!==0)
- for(const r of expenseLines)r.included=!(data.orderCohort&&(r.group==='commissions'||(e.fees&&r.group==='tax')))&&!['stock','refunds','unclassified'].includes(r.group)&&(r.group!=='delivery'||orderDelivery===0)
+ for(const r of expenseLines)r.included=!(data.orderCohort&&(r.group==='commissions'||(e.fees&&r.group==='tax')))&&!['stock','refunds'].includes(r.group)&&(r.group!=='delivery'||orderDelivery===0)
  if(orderDelivery!==null&&orderDelivery!==0)expenseLines.push({category:'Доставка',article:'Расходы из заказов',amount:orderDelivery,group:'delivery',included:true})
  if(data.orderCohort&&e.fees){
   expenseLines.push({category:'Расчёт по ставкам',article:'Комиссия по известным способам оплаты',amount:e.fees.commission,group:'commissions',included:true},{category:'Расчёт по ставкам',article:'Налог 3% от текущих сумм заказов',amount:e.fees.tax,group:'tax',included:true})
@@ -92,11 +95,10 @@ export function automaticProfit(data:PerformanceSnapshot,e:AutoProfitEvidence):A
  if(expenseLines.some(r=>r.group==='refunds'&&r.amount!==0))issues.push('Возвраты в ДДС требуют сверки')
  if(orderDelivery===null)issues.push('Расходы на доставку недоступны')
  if(bothDelivery)issues.push('Доставка есть в заказах и ДДС')
- if(expenseLines.some(r=>r.group==='unclassified'&&r.amount!==0))issues.push('Есть нераспределённые расходы ДДС')
  if(data.orderCohort&&e.fees){if(e.fees.unknownPaymentAmount>0)issues.push('Не определена ставка комиссии для части оплат');if(e.fees.vatExcluded)issues.push('НДС на комиссию кредита / Red не учтён');if(expenseLines.some(r=>!r.included&&['tax','commissions'].includes(r.group)&&r.amount!==0))issues.push('Фактические налоги и комиссии ДДС требуют сверки с расчётными')}
  if(data.expenses.workshop.unpriced)issues.push('Есть работы цеха без цены')
  if(advertising.differenceKzt!==null&&advertising.differenceKzt!==0)issues.push('Расходы на таргет отличаются от ДДС')
  if(usdWithoutKztDays>0)issues.push('Есть рекламные расходы без суммы в тенге')
  const net=issues.length?null:result
- return {fees:e.fees,expenseExcluded:expenseLines.filter(r=>!r.included).reduce((n,r)=>n+r.amount,0),stockPurchases:expenseLines.filter(r=>r.group==='stock').reduce((n,r)=>n+r.amount,0),unclassifiedExpenses:expenseLines.filter(r=>r.group==='unclassified').reduce((n,r)=>n+r.amount,0),commissionDeferred:data.orderCohort?expenseLines.filter(r=>r.group==='commissions'&&!r.included).reduce((n,r)=>n+r.amount,0):0,coveredRevenue,knownCost,gross,missingRevenue,expenseTotal,tax,result,net,margin:net!==null&&data.orderRevenue>0?net/data.orderRevenue*100:null,expenseLines,expenseGroups,issues,estimated:data.realization?data.realization.estimatedEvents>0:data.estimated.quantity>0,delivery:orderDelivery,workshop:data.expenses.workshop.charged,adBudgetKzt,advertising}
+ return {fees:e.fees,expenseExcluded:expenseLines.filter(r=>!r.included).reduce((n,r)=>n+r.amount,0),stockPurchases:expenseLines.filter(r=>r.group==='stock').reduce((n,r)=>n+r.amount,0),unclassifiedExpenses:expenseLines.filter(r=>r.group==='unclassified'&&!r.included).reduce((n,r)=>n+r.amount,0),commissionDeferred:data.orderCohort?expenseLines.filter(r=>r.group==='commissions'&&!r.included).reduce((n,r)=>n+r.amount,0):0,coveredRevenue,knownCost,gross,missingRevenue,expenseTotal,tax,result,net,margin:net!==null&&data.orderRevenue>0?net/data.orderRevenue*100:null,expenseLines,expenseGroups,issues,estimated:data.realization?data.realization.estimatedEvents>0:data.estimated.quantity>0,delivery:orderDelivery,workshop:data.expenses.workshop.charged,adBudgetKzt,advertising}
 }
