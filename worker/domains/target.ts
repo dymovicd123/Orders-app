@@ -110,7 +110,15 @@ export async function handleTargetRoute(db:D1Database,request:Request,user:AuthU
    // Only daily/monthly aggregate counts and entered advertising spend leave this route.
    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
    const business=await readTargetBusiness(db,dates,today,type==='wholesale'?'wholesale':'retail')
-   return json({ok:true,month,type,rows,summary:summarize(rows),business,ready})
+   let wholesaleOverview
+   if(type!=='wholesale'&&url.searchParams.get('overview')==='1'&&await wholesaleTargetReady(db)){
+    const [wholesaleBusiness,wholesaleRows]=await Promise.all([
+     readTargetBusiness(db,dates,today,'wholesale'),
+     db.prepare(`SELECT ${selection} FROM ${wholesaleTargetTable} WHERE business_date BETWEEN ? AND ? ORDER BY business_date`).bind(dates[0],dates.at(-1)).all<Daily>()
+    ])
+    wholesaleOverview={business:wholesaleBusiness,summary:summarize(wholesaleRows.results||[])}
+   }
+   return json({ok:true,month,type,rows,summary:summarize(rows),business,ready,wholesaleOverview})
   }
   if(url.pathname==='/api/target/day'&&request.method==='PUT'){
    const input=await request.json() as Record<string,unknown>,type=campaign(input.type),date=String(input.date||''),rev=input.revision
