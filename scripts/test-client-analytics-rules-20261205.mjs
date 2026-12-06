@@ -9,7 +9,7 @@ assert.equal(expenseGroup('Зарплата — остальные','Прогр�
 assert.equal(expenseGroup('Упаковка','Пакет'),'packaging')
 assert.equal(expenseGroup('Закуп товара','Закуп - пакет'),'packaging')
 assert.equal(expenseGroup('Помещение','Охрана'),'premises')
-assert.equal(expenseGroup('Помещение','Ремонт и оборудование'),'unclassified')
+assert.equal(expenseGroup('Помещение','Ремонт и оборудование'),'premises')
 const r={active:1,stockRows:1,physical:2,reserved:0,activeReserved:0,issued:4,regularRetailIssued:4,regularRetailDays:2,regularRetailOrders:2}
 assert.equal(unifiedCoverageMetrics(r,true,true).hitWarning,true)
 assert.equal(unifiedCoverageMetrics({...r,physical:3},true,true).hitWarning,undefined)
