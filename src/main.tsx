@@ -1,7 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './features/theme/theme.css'
 import App from './App.tsx'
+import { initializeTheme } from './features/theme/ThemeToggle'
+
+initializeTheme()
 
 const CHUNK_RELOAD_KEY = 'orders-app:vite-preload-reload-at'
 

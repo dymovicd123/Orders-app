@@ -49,6 +49,7 @@ import { createPlanActions } from './features/plans/planActions'
 import { createReportExportActions } from './features/export/reportExportActions'
 import { createReferenceActions } from './features/references/referenceActions'
 import { loadManagedAuthUsers, saveManagedAuthUser, disableManagedAuthUser } from './features/auth/managedAccountActions'
+import { ThemeToggle } from './features/theme/ThemeToggle'
 import { AuthGate } from './features/auth/AuthGate'
 import { AnalystIntegrationModal } from './features/auth/AnalystIntegrationModal'
 import { ArchiveMonthModal } from './features/orders/ArchiveMonthModal'
@@ -3539,6 +3540,7 @@ function removeDebtPayment(index: number) {
   }
 
   const authGateProps = {
+    themeToggle: <ThemeToggle/>,
     authUser,
     authHasUsers,
     authLogin,
@@ -3567,7 +3569,7 @@ function removeDebtPayment(index: number) {
   if (authUser.mustChangePassword) return <AuthGate stage="change-password" {...authGateProps} />
 
   if(isTargetOnly&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
-  if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch}/></main>
+  if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch}/></main>
   if (!canOpenWorkspaceSector(accessRole, activeSector)) {
     return <main className="auth-shell" role="status">Открываем раздел «Заказы»…</main>
   }
@@ -3621,6 +3623,7 @@ function removeDebtPayment(index: number) {
               <em>{isAdmin ? 'Администратор' : authUser?.employeeRole === 'Завсклад' ? 'Завсклад' : authUser?.employeeRole === 'Упаковщик' ? 'Упаковщик' : 'Менеджер'}</em>
             </div>
             <div className="access-role-actions">
+              <ThemeToggle/>
               {isAdmin ? (
                 <>
                   <button className="secondary compact" type="button" onClick={storageMaintenance.openPanel}>
