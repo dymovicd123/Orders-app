@@ -35,3 +35,15 @@ const {clientDebtOutsideCardsSql}=await import('../worker/domains/clients.ts')
 db.exec("INSERT INTO customers VALUES(2,'inactive','inactive','',0);INSERT INTO orders VALUES(5,NULL,'2026-12-01',320,0,320,0,'active','',NULL,'','retail'),(6,2,'2026-12-01',50,0,50,0,'active','',NULL,'','wholesale'),(7,NULL,'2026-12-01',900,0,900,0,'deleted','',NULL,'','retail')")
 assert.deepEqual({...db.prepare(clientDebtOutsideCardsSql(false)).get()},{n:2,amount:370})
 assert.deepEqual({...db.prepare(clientDebtOutsideCardsSql(true)).get()},{n:1,amount:320})
+
+const {productDayDistinctOrdersSql}=await import('../worker/domains/finance-reports.ts')
+const {prepareChannelFinanceRead}=await import('../worker/domains/finance-channel.ts')
+db.exec("CREATE TABLE order_items(id INTEGER,order_id INTEGER,quantity INTEGER);INSERT INTO order_items VALUES(1,1,1),(2,1,2),(3,2,1),(4,2,1),(5,5,0),(6,7,4)")
+for(const [scope,expected] of [['all',2],['retail',1],['wholesale',1]]){
+ const result=await prepareChannelFinanceRead(adapter,scope,productDayDistinctOrdersSql).bind('2026-12-01','2026-12-31').first()
+ assert.equal(result.order_count,expected)
+}
+const productStub={prepare(sql){const bind=()=>({bind,first:async()=>null,all:async()=>({results:sql.includes("COUNT(DISTINCT o.id) AS order_count")?[{date:'2026-12-01',order_count:1}]:sql.includes("GROUP BY o.order_date, product")?[{date:'2026-12-01',product:'A',quantity:2,order_count:1},{date:'2026-12-01',product:'B',quantity:1,order_count:1}]:[]})});return bind()}}
+const productReport=await listFinanceReports(productStub,new URL('https://example.invalid/?startDate=2026-12-01&endDate=2026-12-31&reportType=products&salesChannel=all'))
+assert.deepEqual(productReport.reports.productDays.map(r=>[r.orderCount,r.quantity]),[[1,3]])
+console.log('PRODUCT_DAILY_DISTINCT_ORDERS_PASS')
