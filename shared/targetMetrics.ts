@@ -1,7 +1,9 @@
 export const metricKeys=['budgetKzt','budgetUsd','impressions','allClicks','linkClicks','whatsapp'] as const
 export type MetricKey=typeof metricKeys[number]
 export type Metrics=Record<MetricKey,number|null>
-export type Campaign='messages'|'traffic'
+export const campaigns=['messages','traffic','wholesale'] as const
+export type Campaign=typeof campaigns[number]
+export const campaignLabel=(type:string)=>type==='messages'?'Розница · обычный таргет':type==='traffic'?'Розница · переход':type==='wholesale'?'Оптовка':type
 export type Daily=Metrics&{date:string;revision:number}
 export const blankMetrics=():Metrics=>({budgetKzt:null,budgetUsd:null,impressions:null,allClicks:null,linkClicks:null,whatsapp:null})
 const ratio=(n:number|null,d:number|null,m=1)=>n===null||d===null||d===0?null:n/d*m
