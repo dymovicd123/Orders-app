@@ -6,7 +6,7 @@ import {performanceChannelLabel,marginBasisLabel,performanceNote,missingCostDesc
 import type {PerformanceSnapshot} from '../../../../shared/business-performance.ts'
 import {modelTrends,trendChannelLabel,trendScopeLabel,trendNote,trendQualityText} from '../../../../shared/warehouse-model-trends.ts'
 import type {TrendResponse,TrendChoice} from '../../../../shared/warehouse-model-trends.ts'
-import {modelsWithoutSales,capitalAnalysis,capitalRiskLabels,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
+import {modelsWithoutSales,capitalAnalysis,capitalRiskLabels,capitalRiskDescriptions,capitalRiskOrder,capitalHistoryNote,capitalTurnover,turnoverNote} from '../../../../shared/warehouse-capital-analysis.ts'
 import { coverageReportData, totalsFor, variantGroups, groupColors, sizeTitle, variantState, tone, fmt } from './stockCoverageReportData.ts'
 import type { CoverageReportArgs, Row } from './stockCoverageReportData.ts'
 import {
@@ -382,11 +382,11 @@ export async function buildWarehouseCapitalDocx(args:{
     }),[48,26,26]))
   }
   if(capital.historyPeriod){
-    lines.push(...sectionBanner('Замороженные средства и капитал',capital.historyPeriod.days+' дней · склад и бутик'),paragraph('Потенциальная оптовая выручка: '+(analysis.wholesaleQty?moneyRu(analysis.wholesaleValue):'не оценена')+' — альтернативный сценарий, не прибавляется к розничной.'),table(['Состояние','Свободно, шт.','С ценой, шт.','Стоимость, ₸'],capitalRiskOrder.map(state=>{const g=analysis.groups[state];return [capitalRiskLabels[state],integerRu(g.quantity),integerRu(g.priced),g.priced?moneyRu(g.cost):'Не оценена']}),[43,17,17,23]),paragraph(capitalHistoryNote,{size:16,color:palette.muted,after:100}))
-    lines.push(heading('Модели с капиталом в залежавшихся вариантах'))
+    lines.push(...sectionBanner('Замороженные средства и капитал',capital.historyPeriod.days+' дней · склад и бутик'),paragraph('Потенциальная оптовая выручка: '+(analysis.wholesaleQty?moneyRu(analysis.wholesaleValue):'не оценена')+' — альтернативный сценарий, не прибавляется к розничной.'),table(['Состояние','Свободно, шт.','С себестоимостью, шт.','Стоимость, ₸'],capitalRiskOrder.map(state=>{const g=analysis.groups[state];return [capitalRiskLabels[state]+' — '+capitalRiskDescriptions[state],integerRu(g.quantity),integerRu(g.priced),g.priced?moneyRu(g.cost):'Не оценена']}),[43,17,17,23]),paragraph(capitalHistoryNote,{size:16,color:palette.muted,after:100}))
+    lines.push(heading('Модели с запасами, которые давно не выдавались'))
     const idleModels=models.map(m=>({name:m.name,analysis:capitalAnalysis(m.items)})).filter(m=>m.analysis.idle.quantity>0).sort((a,b)=>b.analysis.idle.cost-a.analysis.idle.cost)
     if(idleModels.length)lines.push(table(['Модель','Свободно, шт.','Стоимость'],idleModels.map(m=>[m.name,integerRu(m.analysis.idle.quantity),m.analysis.idle.priced?moneyRu(m.analysis.idle.cost):'Не оценена']),[52,20,28]))
-    else lines.push(paragraph('Подтверждённых залежавшихся вариантов нет.'))
+    else lines.push(paragraph('Подтверждённых запасов без выдач нет.'))
     if(capital.modelSalesQuality){lines.push(heading('Модели без заказов по доступной истории'),table(['Модель','Свободно, шт.','Стоимость','Длительное наличие, шт.'],modelsWithoutSales(rows).map(m=>[m.name,integerRu(m.quantity),m.priced?moneyRu(m.cost):'—',integerRu(m.agedQuantity)]),[40,20,24,16]),paragraph('Часть истории может отражать текущий состав заказов. Длительное наличие требует подтверждённой складской истории.'))}
   }
   if(capital.turnover&&choice.source==='all'){
