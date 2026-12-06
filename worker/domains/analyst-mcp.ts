@@ -1,3 +1,4 @@
+import {expandedTools,readExpandedReport,capitalDetail,warehouseAttention,dateRange,reportDays} from './analyst-reports.ts'
 import type {AuthUser} from '../core/types.ts'
 import {listOrdersFinanceSummary} from './activity.ts'
 import {listFinanceReports} from './finance-reports.ts'
@@ -46,7 +47,7 @@ export function analystReadDb(db:D1Database):D1Database{
   raw:(options?:{columnNames?:boolean})=>options?.columnNames?s.raw({columnNames:true}):s.raw(),
  } as D1PreparedStatement)
  return {prepare:(sql:string)=>{
-  if(!/^\s*(SELECT|WITH)\b/i.test(sql)||/;|\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX)\b/i.test(sql.replace(/'(?:''|[^'])*'/g,"''")))throw Error('Read-only report')
+  if(!/^\s*PRAGMA table_info\([a-zA-Z0-9_]+\)\s*$/i.test(sql)&&(!/^\s*(SELECT|WITH)\b/i.test(sql)||/;|\b(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX)\b/i.test(sql.replace(/'(?:''|[^'])*'/g,"''"))))throw Error('Read-only report')
   return wrap(db.prepare(sql))
  }} as D1Database
 }
@@ -59,10 +60,11 @@ export const analystTools=[
  tool('sales_summary','Продажи, поступления, возвраты и текущий долг (долг на дату запроса, не на конец периода).',schema(range,['startDate','endDate'])),
  tool('finance_summary','Финансовый отчёт, агрегаты способов оплаты и сверка. Не включает данные отдельных клиентов.',schema(range,['startDate','endDate'])),
  tool('profit_and_models','Прибыль и модели по дате оформления заказа. Сохраняет ограничения себестоимости и расходов; net=null означает неполный расчёт. Расходы и чистая прибыль только для all. Страница моделей не является итогом.',schema({...range,...page},['startDate','endDate'])),
- tool('stock_summary','Текущие физические остатки, резерв, оценка по каталогу. По желанию история оборачиваемости за 90 завершённых дней, один тяжёлый запрос в день.',schema({history:{type:'boolean',default:false}})),
+ tool('stock_summary','Текущие физические остатки, резерв, оценка по каталогу. По желанию история оборачиваемости за 90 завершённых дней, детальные риски и оборачиваемость моделей.',schema({history:{type:'boolean',default:false},product:{type:'string'},...page})),
  tool('product_demand','Агрегированный спрос по товарам, цветам и размерам; текущий состав заказов по дате оформления. Не список заказов.',schema({...range,...page},['startDate','endDate'])),
  tool('manager_plans','Планы и фактические розничные поступления за вычетом возвратов, без зарплат и комментариев.',schema({startDate:range.startDate,endDate:range.endDate},['startDate','endDate'])),
- tool('target_rnp','Месячная рекламная сводка, лиды, новые покупатели и цена привлечения по совпадающим дням. Бюджеты в тиынах, цены в тенге.',schema({month:{type:'string',description:'YYYY-MM'}},['month'])),
+ tool('target_rnp','Месячная рекламная сводка, лиды, новые покупатели и цена привлечения по совпадающим дням. Бюджеты в тиынах, цены в тенге.',schema({month:{type:'string',description:'YYYY-MM'},startDate:range.startDate,endDate:range.endDate})),
+ ...expandedTools,
 ]
 type Args=Record<string,unknown>
 const isObject=(v:unknown):v is Args=>!!v&&typeof v==='object'&&!Array.isArray(v)
@@ -78,27 +80,31 @@ const paginate=<T>(rows:T[],a:Args)=>{
 }
 export async function readAnalystReport(db:D1Database,name:string,a:Args):Promise<unknown>{
  const ro=analystReadDb(db)
+ if(expandedTools.some(t=>t.name===name))return readExpandedReport(ro,name,a,(n,b)=>readAnalystReport(db,n,b))
  if(name==='stock_summary'){
   if(a.history!==undefined&&typeof a.history!=='boolean')throw Error('history должен быть true или false.')
   const s=await readWarehouseCapital(ro,a.history===true?90:undefined)
-  return {capturedAt:s.capturedAt,pricesAvailable:s.pricesAvailable,totals:s.totals,bySource:s.bySource,historyPeriod:s.historyPeriod,turnover:s.turnover?{variants:s.turnover.length,verifiedVariants:s.turnover.filter(r=>r.issued!==null&&r.averageQuantity!==null).length,verifiedStock:s.turnover.filter(r=>r.issued!==null&&r.averageQuantity!==null).reduce((n,r)=>n+r.currentQuantity,0),verifiedIssued:s.turnover.reduce((n,r)=>n+(r.issued??0),0)}:undefined,note:'Оценка запасов по текущему каталогу. Неизвестная себестоимость и неподтверждённая история не равны нулю.'}
+  const attention=await warehouseAttention(ro)
+  return {ok:true,attention,...(a.history===true?{detail:capitalDetail(s,a)}:{}),capturedAt:s.capturedAt,pricesAvailable:s.pricesAvailable,totals:s.totals,bySource:s.bySource,historyPeriod:s.historyPeriod,turnover:s.turnover?{variants:s.turnover.length,verifiedVariants:s.turnover.filter(r=>r.issued!==null&&r.averageQuantity!==null).length,verifiedStock:s.turnover.filter(r=>r.issued!==null&&r.averageQuantity!==null).reduce((n,r)=>n+r.currentQuantity,0),verifiedIssued:s.turnover.reduce((n,r)=>n+(r.issued??0),0)}:undefined,note:'Оценка запасов по текущему каталогу. Неизвестная себестоимость и неподтверждённая история не равны нулю.'}
  }
  if(name==='target_rnp'){
   const month=String(a.month??'')
-  if(month>today().slice(0,7))throw Error('Будущий месяц недоступен.')
-  const dates=monthDates(month),end=dates.at(-1)!
+  if(month&&month>today().slice(0,7))throw Error('Будущий месяц недоступен.')
+  if(month&&(a.startDate!==undefined||a.endDate!==undefined))throw Error('Укажите месяц или даты, не оба.')
+  const period=month?null:dateRange(a)
+  const dates=month?monthDates(month):reportDays(period!.startDate,period!.endDate),end=dates.at(-1)!
   const [business,campaigns]=await Promise.all([
    readTargetBusiness(ro,dates,today()),
    ro.prepare("SELECT campaign_type AS type,business_date AS date,budget_kzt_minor AS budgetKzt,budget_usd_minor AS budgetUsd,impressions,all_clicks AS allClicks,link_clicks AS linkClicks,whatsapp,revision FROM target_daily_metrics WHERE business_date BETWEEN ? AND ? ORDER BY business_date").bind(dates[0],end).all<Daily&{type:string}>()
   ])
-  return {...business,campaigns:['messages','traffic'].map(type=>({type,...summarize((campaigns.results||[]).filter(r=>r.type===type))}))}
+  return {ok:true,startDate:dates[0],endDate:end,...business,campaigns:['messages','traffic'].map(type=>({type,...summarize((campaigns.results||[]).filter(r=>r.type===type))}))}
  }
  const url=reportUrl(a)
  if(name==='sales_summary')return listOrdersFinanceSummary(ro,url)
  if(name==='finance_summary'){
   url.searchParams.set('scope','finance')
   const f=await listFinanceReports(ro,url)
-  return {startDate:url.searchParams.get('startDate'),endDate:url.searchParams.get('endDate'),salesChannel:url.searchParams.get('salesChannel'),overview:f.overview,paymentMethods:f.reports.paymentMethods,paymentKinds:f.reports.paymentKinds,consistency:f.reports.consistency}
+  return {startDate:url.searchParams.get('startDate'),endDate:url.searchParams.get('endDate'),salesChannel:url.searchParams.get('salesChannel'),overview:f.overview,paymentMethods:f.reports.paymentMethods,paymentKinds:f.reports.paymentKinds,consistency:f.reports.consistency,paymentMethodReconciliation:f.reports.paymentMethodReconciliation,paymentReconciliationByDay:f.reports.paymentReconciliationByDay}
  }
  if(name==='profit_and_models'){
   const p=await readBusinessPerformance(ro,url,'order',true)
@@ -143,7 +149,7 @@ export async function handleAnalystMcp(db:D1Database,request:Request){
  const fail=(code:number,message:string)=>respond({jsonrpc:'2.0',id:id??null,error:{code,message}})
  if(id===undefined)return new Response(null,{status:202,headers})
  const params=isObject(msg.params)?msg.params:{}
- if(msg.method==='initialize')return ok({protocolVersion:versions.includes(String(params.protocolVersion))?params.protocolVersion:versions[0],capabilities:{tools:{}},serverInfo:{name:'orders-app-analyst',version:'1.0.0'},instructions:'Только чтение агрегированных отчётов Orders-app. Не считать неизвестные значения нулём; указывать период, канал и ограничения достоверности.'})
+ if(msg.method==='initialize')return ok({protocolVersion:versions.includes(String(params.protocolVersion))?params.protocolVersion:versions[0],capabilities:{tools:{}},serverInfo:{name:'orders-app-analyst',version:'1.1.0'},instructions:'Только чтение агрегированных отчётов Orders-app. Для еженедельного отчёта вызвать weekly_business_report overview и все разделы, warehouse_coverage для склада и бутика, manager_activity и model_trends. Сравнивать предыдущую неделю и месяц по необходимости. Не считать неизвестные значения нулём; ограничения достоверности кратко в конце, не скрывать.'})
  if(msg.method==='ping')return ok({})
  if(msg.method==='tools/list')return ok({tools:analystTools})
  if(msg.method!=='tools/call')return fail(-32601,'Method not found')
@@ -152,8 +158,8 @@ export async function handleAnalystMcp(db:D1Database,request:Request){
  if(!spec||!isObject(args))return fail(-32602,'Unknown tool or invalid arguments')
  const properties=(spec.inputSchema as {properties:Record<string,unknown>}).properties
  if(Object.keys(args).some(k=>!(k in properties)))return fail(-32602,'Unknown argument')
- const heavy=name==='stock_summary'&&args.history===true,day=today()
- const used=await db.prepare("UPDATE analyst_mcp_keys SET usage_day=?,calls=CASE WHEN usage_day=? THEN calls+1 ELSE 1 END,history_calls=CASE WHEN usage_day=? THEN history_calls+? ELSE ? END WHERE id=1 AND token_hash=? AND expires_at>? AND (usage_day<>? OR (calls<24 AND (?=0 OR history_calls<1))) RETURNING id").bind(day,day,day,heavy?1:0,heavy?1:0,digest,now,day,heavy?1:0).first()
+ const heavy=name==='stock_summary'&&args.history===true||name==='warehouse_coverage'||name==='weekly_business_report'&&args.section==='warehouse',day=today()
+ const used=await db.prepare("UPDATE analyst_mcp_keys SET usage_day=?,calls=CASE WHEN usage_day=? THEN calls+1 ELSE 1 END,history_calls=CASE WHEN usage_day=? THEN history_calls+? ELSE ? END WHERE id=1 AND token_hash=? AND expires_at>? AND (usage_day<>? OR (calls<24 AND (?=0 OR history_calls<3))) RETURNING id").bind(day,day,day,heavy?1:0,heavy?1:0,digest,now,day,heavy?1:0).first()
  if(!used)return ok({isError:true,content:[{type:'text',text:'Дневной лимит запросов достигнут или ключ отозван.'}]})
  try{
   const data=await readAnalystReport(db,name,args)
