@@ -6,7 +6,7 @@ import {readWarehouseCapital} from './warehouse-capital.ts'
 import {listWarehouseDemand} from './warehouse-demand.ts'
 import {listPlans} from './team.ts'
 import {readTargetBusiness} from './target.ts'
-import {monthDates,validDate} from '../../shared/targetMetrics.ts'
+import {monthDates,validDate,summarize,type Daily} from '../../shared/targetMetrics.ts'
 
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
 const respond=(data:unknown,status=200,extra:Record<string,string>={})=>Response.json(data,{status,headers:{...headers,...extra}})
@@ -86,7 +86,12 @@ export async function readAnalystReport(db:D1Database,name:string,a:Args):Promis
  if(name==='target_rnp'){
   const month=String(a.month??'')
   if(month>today().slice(0,7))throw Error('Будущий месяц недоступен.')
-  return readTargetBusiness(ro,monthDates(month),today())
+  const dates=monthDates(month),end=dates.at(-1)!
+  const [business,campaigns]=await Promise.all([
+   readTargetBusiness(ro,dates,today()),
+   ro.prepare("SELECT campaign_type AS type,business_date AS date,budget_kzt_minor AS budgetKzt,budget_usd_minor AS budgetUsd,impressions,all_clicks AS allClicks,link_clicks AS linkClicks,whatsapp,revision FROM target_daily_metrics WHERE business_date BETWEEN ? AND ? ORDER BY business_date").bind(dates[0],end).all<Daily&{type:string}>()
+  ])
+  return {...business,campaigns:['messages','traffic'].map(type=>({type,...summarize((campaigns.results||[]).filter(r=>r.type===type))}))}
  }
  const url=reportUrl(a)
  if(name==='sales_summary')return listOrdersFinanceSummary(ro,url)
@@ -125,6 +130,8 @@ export async function handleAnalystMcp(db:D1Database,request:Request){
  const active=await db.prepare("SELECT k.id FROM analyst_mcp_keys k JOIN app_users u ON u.id=k.issued_by WHERE k.id=1 AND k.token_hash=? AND k.expires_at>? AND u.is_active=1 AND u.role='admin' AND COALESCE(u.must_change_password,0)=0").bind(digest,now).first()
  if(!active)return unauthorized()
  if(request.method!=='POST')return respond({error:'Method not allowed'},405,{Allow:'POST'})
+ const length=Number(request.headers.get('Content-Length')||0)
+ if(length>16384)return respond({error:'Request too large'},413)
  const bytes=await request.text()
  if(bytes.length>16384)return respond({error:'Request too large'},413)
  let msg:unknown
