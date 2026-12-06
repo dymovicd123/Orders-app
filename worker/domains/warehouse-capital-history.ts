@@ -2,7 +2,7 @@ import {coverageWindow} from './warehouse-stock-coverage.ts'
 import type {CapitalHistory,CapitalRiskState,CapitalTurnoverRow} from '../../shared/warehouse-capital-types.ts'
 
 export const capitalHistorySql=String.raw`
-WITH keys AS (
+WITH keys AS MATERIALIZED (
  SELECT variant_id FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique') AND variant_id IS NOT NULL AND (quantity<>0 OR reserved_quantity<>0)
  UNION SELECT variant_id FROM inventory_movements WHERE inventory_source IN ('warehouse','boutique') AND variant_id IS NOT NULL AND (date(created_at,'+5 hours')>=?1 OR datetime(created_at) IS NULL)
  UNION SELECT di.variant_id FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id WHERE di.source_type IN ('warehouse','boutique') AND di.variant_id IS NOT NULL AND d.dispatch_date>=?1 AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity
@@ -16,19 +16,19 @@ WITH keys AS (
   SUM(CASE WHEN quantity IS NULL OR reserved_quantity IS NULL OR quantity<0 OR reserved_quantity<0 OR reserved_quantity>quantity THEN 1 ELSE 0 END) AS invalid
  FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique') AND variant_id IN (SELECT variant_id FROM keys)
  GROUP BY variant_id,inventory_source
-), history AS (
+), history AS MATERIALIZED (
  SELECT m.variant_id,m.inventory_source AS source,m.id,m.quantity_delta AS delta,m.quantity_after AS after_qty,
   m.movement_type,m.reference_type,m.reference_id,datetime(m.created_at) AS stamp,date(m.created_at,'+5 hours') AS day
  FROM inventory_movements m JOIN keys k ON k.variant_id=m.variant_id WHERE m.inventory_source IN ('warehouse','boutique')
-), anchors AS (
+), anchors AS MATERIALIZED (
  SELECT *,ROW_NUMBER() OVER(PARTITION BY variant_id,source ORDER BY stamp DESC,id DESC) AS rn
  FROM history WHERE day<?1
-), recent AS (
+), recent AS MATERIALIZED (
  SELECT *,LAG(after_qty) OVER(PARTITION BY variant_id,source ORDER BY stamp,id) AS previous,
   ROW_NUMBER() OVER(PARTITION BY variant_id,source ORDER BY stamp DESC,id DESC) AS latest,
   ROW_NUMBER() OVER(PARTITION BY variant_id,source ORDER BY stamp,id) AS earliest
  FROM history WHERE day>=?1
-), balances AS (
+), balances AS MATERIALIZED (
  SELECT k.variant_id,p.source,COALESCE(s.qty,0) AS current_qty,
    COALESCE(a.after_qty,CASE WHEN first.id IS NOT NULL AND first.after_qty-first.delta=0 THEN 0
     WHEN first.id IS NULL AND COALESCE(s.qty,0)=0 THEN 0 ELSE NULL END) AS opening,
@@ -39,7 +39,7 @@ WITH keys AS (
  LEFT JOIN anchors a ON a.variant_id=k.variant_id AND a.source=p.source AND a.rn=1
  LEFT JOIN recent first ON first.variant_id=k.variant_id AND first.source=p.source AND first.earliest=1
  LEFT JOIN recent last ON last.variant_id=k.variant_id AND last.source=p.source AND last.latest=1
-), balance_summary AS (
+), balance_summary AS MATERIALIZED (
  SELECT variant_id,SUM(opening) AS opening,SUM(current_qty) AS current_qty,
   SUM(CASE WHEN opening IS NULL OR opening<0 OR closing IS NULL OR closing<>current_qty OR stock_error>0 THEN 1 ELSE 0 END) AS errors
  FROM balances GROUP BY variant_id
@@ -95,6 +95,21 @@ WITH keys AS (
   AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
   AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
  GROUP BY oi.variant_id
+), dispatch_usage AS MATERIALIZED (
+ SELECT movement_id,COUNT(*) AS n FROM order_dispatch_items WHERE movement_id IS NOT NULL GROUP BY movement_id
+), dispatch_active_usage AS MATERIALIZED (
+ SELECT di.movement_id,COUNT(*) AS n FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+ WHERE di.movement_id IS NOT NULL AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity GROUP BY di.movement_id
+), dispatch_groups AS MATERIALIZED (
+ SELECT d.order_id,di.variant_id,di.source_type FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+ GROUP BY d.order_id,di.variant_id,di.source_type
+), dispatch_item_quantities AS MATERIALIZED (
+ SELECT d.order_id,di.order_item_id,di.variant_id,di.source_type,SUM(di.quantity-di.cancelled_quantity) AS units
+ FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+ WHERE d.status<>'cancelled' AND di.quantity>di.cancelled_quantity
+ GROUP BY d.order_id,di.order_item_id,di.variant_id,di.source_type
+), unique_order_refs AS MATERIALIZED (
+ SELECT external_id FROM orders WHERE external_id IS NOT NULL AND external_id<>'' GROUP BY external_id HAVING COUNT(*)=1
 ), period_dispatch AS (
  SELECT di.variant_id,di.movement_id,di.source_type,di.quantity-di.cancelled_quantity AS units,d.dispatch_date AS day
  FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
@@ -104,42 +119,38 @@ WITH keys AS (
  SELECT d.variant_id,SUM(d.units) AS units,
  SUM(CASE WHEN m.id IS NULL OR m.variant_id IS NOT d.variant_id OR m.inventory_source<>d.source_type OR m.movement_type<>'sale'
  OR m.quantity_delta IS NULL OR m.quantity_delta<>-d.units OR date(m.created_at,'+5 hours') IS NOT d.day
- OR (SELECT COUNT(*) FROM order_dispatch_items other JOIN order_dispatches od ON od.id=other.dispatch_id
-     WHERE other.movement_id=d.movement_id AND od.status<>'cancelled' AND other.quantity>other.cancelled_quantity)<>1
+ OR COALESCE(au.n,0)<>1
  THEN 1 ELSE 0 END) AS errors
- FROM period_dispatch d LEFT JOIN inventory_movements m ON m.id=d.movement_id GROUP BY d.variant_id
+ FROM period_dispatch d LEFT JOIN inventory_movements m ON m.id=d.movement_id LEFT JOIN dispatch_active_usage au ON au.movement_id=d.movement_id GROUP BY d.variant_id
 ), completed_sales AS (
  SELECT variant_id,SUM(CASE WHEN movement_type='sale' AND delta<0 THEN -delta ELSE 0 END) AS units
  FROM recent WHERE day<=?2 GROUP BY variant_id
-), legacy_order_groups AS (
+), legacy_order_groups AS MATERIALIZED (
  SELECT o.id AS order_id,o.external_id,oi.variant_id,COALESCE(NULLIF(oi.source_type,''),'warehouse') AS source,
  SUBSTR(o.shipping_date,1,10) AS day,SUM(oi.quantity) AS units
  FROM order_items oi JOIN orders o ON o.id=oi.order_id
  WHERE o.order_status<>'deleted' AND o.shipping_status='sent'
  AND SUBSTR(o.shipping_date,1,10) BETWEEN ?1 AND ?2
  AND o.external_id IS NOT NULL AND o.external_id<>''
- AND (SELECT COUNT(*) FROM orders other WHERE other.external_id=o.external_id)=1
+ AND o.external_id IN (SELECT external_id FROM unique_order_refs)
  AND COALESCE(oi.is_workshop,0)=0 AND COALESCE(NULLIF(oi.source_type,''),'warehouse') IN ('warehouse','boutique')
  AND oi.variant_id IS NOT NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
  GROUP BY o.id,o.external_id,oi.variant_id,source,day
-), legacy_movement_groups AS (
- SELECT m.reference_id,m.variant_id,m.inventory_source AS source,date(m.created_at,'+5 hours') AS day,SUM(-m.quantity_delta) AS units
- FROM inventory_movements m
- WHERE m.reference_type='order' AND m.movement_type='sale' AND m.quantity_delta<0
+), legacy_movement_groups AS MATERIALIZED (
+ SELECT m.reference_id,m.variant_id,m.inventory_source AS source,MIN(date(m.created_at,'+5 hours')) AS day,SUM(-m.quantity_delta) AS units
+ FROM inventory_movements m LEFT JOIN dispatch_usage du ON du.movement_id=m.id
+ WHERE m.reference_type='order' AND m.movement_type='sale'
  AND m.inventory_source IN ('warehouse','boutique') AND m.variant_id IS NOT NULL
- AND date(m.created_at,'+5 hours') BETWEEN ?1 AND ?2
- AND NOT EXISTS(SELECT 1 FROM order_dispatch_items di WHERE di.movement_id=m.id)
- GROUP BY m.reference_id,m.variant_id,m.inventory_source,date(m.created_at,'+5 hours')
-), verified_legacy AS (
+ GROUP BY m.reference_id,m.variant_id,m.inventory_source
+ HAVING COUNT(*)=COUNT(date(m.created_at,'+5 hours'))
+ AND MIN(date(m.created_at,'+5 hours'))=MAX(date(m.created_at,'+5 hours'))
+ AND MIN(date(m.created_at,'+5 hours')) BETWEEN ?1 AND ?2
+ AND SUM(CASE WHEN m.quantity_delta IS NULL OR m.quantity_delta>=0 OR du.n IS NOT NULL THEN 1 ELSE 0 END)=0
+), verified_legacy AS MATERIALIZED (
  SELECT g.order_id,g.variant_id,g.source,g.units
  FROM legacy_order_groups g JOIN legacy_movement_groups m ON m.reference_id=g.external_id AND m.variant_id=g.variant_id AND m.source=g.source AND m.day=g.day AND m.units=g.units
- WHERE NOT EXISTS(SELECT 1 FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
- WHERE d.order_id=g.order_id AND di.variant_id=g.variant_id AND di.source_type=g.source)
- AND NOT EXISTS(SELECT 1 FROM inventory_movements other
- WHERE other.reference_id=g.external_id AND other.variant_id=g.variant_id AND other.inventory_source=g.source
- AND other.reference_type='order' AND other.movement_type='sale'
- AND (date(other.created_at,'+5 hours') IS NOT g.day OR other.quantity_delta IS NULL OR other.quantity_delta>=0
- OR EXISTS(SELECT 1 FROM order_dispatch_items di WHERE di.movement_id=other.id)))
+ LEFT JOIN dispatch_groups d ON d.order_id=g.order_id AND d.variant_id=g.variant_id AND d.source_type=g.source
+ WHERE d.order_id IS NULL
 ), legacy_issued AS (
  SELECT variant_id,SUM(units) AS units FROM verified_legacy GROUP BY variant_id
 ), legacy_checks AS (
@@ -151,9 +162,7 @@ WITH keys AS (
  AND oi.variant_id IS NOT NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
  AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
  AND NOT EXISTS(SELECT 1 FROM verified_legacy v WHERE v.order_id=o.id AND v.variant_id=oi.variant_id AND v.source=COALESCE(NULLIF(oi.source_type,''),'warehouse'))
- AND COALESCE((SELECT SUM(di.quantity-di.cancelled_quantity) FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
- WHERE d.order_id=o.id AND di.order_item_id=oi.id AND di.variant_id=oi.variant_id AND di.source_type=COALESCE(NULLIF(oi.source_type,''),'warehouse')
- AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity),0)<>oi.quantity
+ AND COALESCE((SELECT q.units FROM dispatch_item_quantities q WHERE q.order_id=o.id AND q.order_item_id=oi.id AND q.variant_id=oi.variant_id AND q.source_type=COALESCE(NULLIF(oi.source_type,''),'warehouse')),0)<>oi.quantity
  GROUP BY oi.variant_id
 )
 SELECT b.variant_id AS variantId,v.product_id AS productId,COALESCE(p.name,'Без привязки к модели') AS product,v.category AS category,b.opening,b.current_qty AS currentQuantity,
