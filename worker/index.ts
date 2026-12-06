@@ -138,7 +138,7 @@ export default {
     const url = new URL(request.url);
 
     try {
-      if(url.pathname==='/mcp')return handleAnalystMcp(env.DB,request);
+      if(url.pathname==='/mcp'||url.pathname==='/api/mcp')return handleAnalystMcp(env.DB,request);
       if (url.pathname === '/api/auth/status' && request.method === 'GET') {
         return handleAuthStatus(env.DB, request);
       }
