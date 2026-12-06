@@ -1,0 +1,69 @@
+name: Main stale debt closure preflight
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/stale-debt-preflight-20261206.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/stale-debt-preflight-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 022cf2fc023017e2fc08dad83c688e930b404388
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance,performanceDdsSql} from './worker/domains/business-performance.ts'
+          import {orderProfitOrdersSql} from './worker/domains/order-profit-cohort.ts'
+          import {originalContractSql,contractReturnSql,contractExchangeSql,exchangeContractDelta} from './worker/domains/order-revenue-bridge.ts'
+          import {expenseGroup} from './shared/automatic-profit.ts'
+          import {listOrdersFinanceSummary} from './worker/domains/activity.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const orders=await all("SELECT o.id,o.external_id,o.order_date,o.sales_channel,o.order_status,o.shipping_status,o.pricing_mode,o.total_amount,o.received_amount,o.return_amount,o.debt_amount,o.updated_at,(SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.order_id=o.id AND p.amount>0) paid,(SELECT COALESCE(SUM(r.amount),0) FROM returns r WHERE r.order_id=o.id AND COALESCE(r.status,'completed')<>'cancelled') refunded,(SELECT COUNT(*) FROM returns r WHERE r.order_id=o.id AND COALESCE(r.status,'completed')<>'cancelled') returns_count,(SELECT COUNT(*) FROM exchanges e WHERE e.order_id=o.id AND COALESCE(e.status,'completed')<>'cancelled') exchange_count,(SELECT COUNT(*) FROM return_v2_unified_postings u WHERE u.order_id=o.id) unified,(SELECT COUNT(*) FROM return_v2_postings v WHERE v.order_id=o.id) v2,(SELECT COALESCE(SUM(oi.line_total),0) FROM order_items oi WHERE oi.order_id=o.id AND oi.quantity>0) item_total,(SELECT COUNT(*) FROM inventory_reservations ir WHERE ir.order_id=o.id AND ir.status IN ('active','unresolved')) reservations,(SELECT COUNT(*) FROM workshop_tasks w WHERE w.order_id=o.id AND w.status IN ('active','invoice','ready')) workshop_open FROM orders o WHERE o.order_status<>'deleted' AND o.debt_amount>0 ORDER BY o.order_date,o.id")
+          console.log('OPEN_DEBT',JSON.stringify(orders))
+          const ids=JSON.stringify(orders.filter(o=>o.order_date<'2026-12-01').map(o=>o.id))
+          const returns=await all("SELECT r.id,r.order_id,r.return_date,r.amount,r.status,(SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id) items,(SELECT COALESCE(SUM(ri.quantity),0) FROM return_items ri WHERE ri.return_id=r.id) qty,(SELECT COALESCE(SUM(ri.amount),0) FROM return_items ri WHERE ri.return_id=r.id) item_amount,(SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id AND (ri.restocked=1 OR ri.physical_received_at IS NOT NULL)) received_items FROM returns r WHERE r.order_id IN (SELECT value FROM json_each(?))",ids)
+          console.log('OLD_RETURN_EVIDENCE',JSON.stringify(returns))
+          const events=await all("SELECT order_id,event_type,related_type,COUNT(*) n,SUM(amount_delta) amount FROM financial_events WHERE order_id IN (SELECT value FROM json_each(?)) GROUP BY 1,2,3",ids)
+          console.log('OLD_MONEY_EVENTS',JSON.stringify(events))
+          const retained=await all("SELECT COUNT(*) n,COALESCE(SUM(s.debt_amount),0) amount FROM retained_order_summaries s WHERE s.debt_amount>0 AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)")
+          console.log('ARCHIVED_DEBT',JSON.stringify(retained))
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          NODE
