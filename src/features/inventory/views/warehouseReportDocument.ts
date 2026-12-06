@@ -561,7 +561,7 @@ export async function buildBusinessPerformanceDocx(data:PerformanceSnapshot,mode
  ...sectionBanner('Расходы всей компании','ДДС, цех и рекламный бюджет.'),
  table(['Категория ДДС','Статья','Расход'],data.expenses.dds.map(r=>[r.category,r.article,v(r.amount)]),[36,39,25]),
  paragraph('Цех: начислено за работу '+v(data.expenses.workshop.charged)+'; выплачено за вычетом отмен '+v(data.expenses.workshop.paid)+'; записей готовности без цены: '+data.expenses.workshop.unpriced+'.'),
- ...data.expenses.target.map(r=>paragraph('Бюджет рекламы · '+(r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type)+': '+(r.kztMinor===null?'—':v(r.kztMinor/100))+(r.usdMinor===null?'':' · '+fmt(r.usdMinor/100,2)+' USD')+'; дней с заполненным бюджетом в тенге: '+r.days+'.')),
+ ...data.expenses.target.map(r=>paragraph('Бюджет рекламы · '+(r.type==='messages'?'Розница · обычный таргет':r.type==='traffic'?'Розница · переход':r.type==='wholesale'?'Оптовка':r.type)+': '+(r.kztMinor===null?'—':v(r.kztMinor/100))+(r.usdMinor===null?'':' · '+fmt(r.usdMinor/100,2)+' USD')+'; дней с заполненным бюджетом в тенге: '+r.days+'.')),
  paragraph(performanceNote,{size:16,color:palette.muted,after:100})]
  return Packer.toBlob(document(lines,'Прибыльность и расходы'))
 }

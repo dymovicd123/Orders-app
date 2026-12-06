@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
 import {indicators,summarize,blankMetrics,monthDates,validateMetrics} from '../shared/targetMetrics.ts'
-import {handleTargetRoute,targetAccessDenied,readTargetBusiness} from '../worker/domains/target.ts'
+import {handleTargetRoute,targetAccessDenied,readTargetBusiness,readTargetCampaignRows} from '../worker/domains/target.ts'
 import {normalizeEmployeeRole} from '../worker/core/text.ts'
 const day={budgetKzt:8639200,budgetUsd:19077,impressions:39665,allClicks:990,linkClicks:472,whatsapp:134}
 const d=indicators(day)
@@ -86,6 +86,43 @@ assert.equal(inconsistent.buyerLeadRatio,null)
 const noFuture=await readTargetBusiness(db,monthDates('2099-01'),'2026-11-01')
 assert.equal(noFuture.days.length,0);assert.equal(noFuture.costPerCustomer,null)
 assert(!JSON.stringify(m.data.business).includes('customer_id'))
+
+const wholesalePayload={...payload,type:'wholesale',date:'2026-11-02',metrics:{...day,budgetKzt:120000,budgetUsd:null,whatsapp:8}}
+assert.equal((await request('/api/target/day','PUT',target,wholesalePayload)).status,503)
+const beforeRetail=sqlite.prepare("SELECT * FROM target_daily_metrics ORDER BY campaign_type,business_date").all()
+sqlite.exec(readFileSync('migrations/0153_target_wholesale_daily_metrics.sql','utf8'))
+sqlite.exec(readFileSync('migrations/0153_target_wholesale_daily_metrics.sql','utf8'))
+assert.equal((await request('/api/target/day','PUT',manager,wholesalePayload)).status,403)
+assert.equal((await request('/api/target/day','PUT',target,wholesalePayload)).status,200)
+assert.equal((await request('/api/target/day','PUT',target,wholesalePayload)).status,409)
+const wholesale=await request('/api/target/month?month='+month+'&type=wholesale','GET',admin)
+assert.equal(wholesale.status,200)
+assert.equal(wholesale.data.ready,true)
+assert.equal(wholesale.data.rows.length,1)
+assert.equal(wholesale.data.rows[0].whatsapp,8)
+assert.equal(wholesale.data.summary.indicators.cpl,150)
+assert.equal(wholesale.data.business.channel,'wholesale')
+assert.equal(wholesale.data.business.budget,120000)
+assert.equal(wholesale.data.business.sales.newCustomers,2)
+assert.equal(wholesale.data.business.sales.orders,2)
+assert.equal(wholesale.data.business.costPerCustomer,600)
+assert.equal(wholesale.data.business.costPerQualified,null)
+assert.equal(wholesale.data.business.lead.records,0)
+assert.equal(wholesale.data.business.buyerLeadRatio,null)
+assert.equal(wholesale.data.business.expectedBudgets,30)
+assert.deepEqual(sqlite.prepare("SELECT * FROM target_daily_metrics ORDER BY campaign_type,business_date").all(),beforeRetail)
+const retailAgain=await request('/api/target/month?month='+month+'&type=messages&overview=1','GET',target)
+assert.equal(retailAgain.data.wholesaleOverview.business.budget,120000)
+assert.equal(retailAgain.data.wholesaleOverview.summary.sums.whatsapp,8)
+assert.equal(retailAgain.data.business.sales.newCustomers,4)
+assert.equal(retailAgain.data.business.sales.orders,7)
+assert.equal(retailAgain.data.business.budget,2*day.budgetKzt+900000)
+assert.equal((await readTargetCampaignRows(db,'2026-11-01','2026-11-30')).filter(r=>r.type==='wholesale').length,1)
+assert.equal((await request('/api/target/day','PUT',target,{...wholesalePayload,revision:1,metrics:{...wholesalePayload.metrics,budgetKzt:0}})).status,200)
+assert.equal((await request('/api/target/day','PUT',target,{...wholesalePayload,revision:1})).status,409)
+assert.equal((await request('/api/target/month?month='+month+'&type=wholesale','GET',target)).data.business.budget,0)
+console.log('WHOLESALE_TARGET_ISOLATION_AND_BUDGET_PASS')
+
 const source=readFileSync('worker/index.ts','utf8')
 assert(source.indexOf('targetAccessDenied(authUser,url.pathname,request.method)')<source.indexOf('withAuthenticatedHeaders(request, authUser)'))
 assert(source.includes('if(targetDenied)return targetDenied'))
