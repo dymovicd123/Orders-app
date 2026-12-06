@@ -79,11 +79,11 @@ export function ordersDarkPalette(): Plugin {
       root.walkDecls(decl => {
         const kind = kindFor(decl.prop)
         if (!kind) return
-        let parent = decl.parent
+        let parent: typeof decl.parent | import('postcss').Document = decl.parent
         while (parent) {
           if (parent.type === 'atrule' && parent.name === 'media' && /\bprint\b/.test(parent.params)) return
           if (parent.type === 'rule' && /sku-barcode-label-preview|sku-barcode-graphic|barcode-print-paper|theme-paper-preview/.test(parent.selector)) return
-          parent = parent.parent
+          parent = parent.type === 'document' ? undefined : parent.parent
         }
         decl.value = decl.value.replace(colorPattern, value => {
           if (/^url\(|^["']/.test(value) || /[\w-](?:white|black)$/i.test(value)) return value

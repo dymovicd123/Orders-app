@@ -3540,6 +3540,7 @@ function removeDebtPayment(index: number) {
   }
 
   const authGateProps = {
+    themeToggle: <ThemeToggle/>,
     authUser,
     authHasUsers,
     authLogin,

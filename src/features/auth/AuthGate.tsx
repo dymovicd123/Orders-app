@@ -1,10 +1,10 @@
-import { ThemeToggle } from '../theme/ThemeToggle'
-import type { Dispatch, FormEvent, SetStateAction } from 'react'
+import type { Dispatch, FormEvent, SetStateAction, ReactNode } from 'react'
 import type { AuthUser } from '../../app/types'
 
 // Presentation only. Session checks, login/setup race recovery, logout and
 // forced password change continue to be owned by the existing App controller.
 type AuthGateProps = {
+  themeToggle?: ReactNode
   stage: 'checking' | 'login' | 'change-password'
   authUser: AuthUser | null
   authHasUsers: boolean
@@ -30,6 +30,7 @@ type AuthGateProps = {
 }
 
 export function AuthGate({
+  themeToggle,
   stage,
   authUser,
   authHasUsers,
@@ -74,7 +75,7 @@ export function AuthGate({
     return (
       <main className="auth-shell">
         <form className="auth-card" onSubmit={submitAuth} method="post" action={authHasUsers ? '/api/auth/login' : '/api/auth/setup'} autoComplete="on">
-          <ThemeToggle/>
+          {themeToggle}
           <div className="erp-brand auth-brand">
             <div className="erp-brand-mark">S</div>
             <div>
@@ -127,7 +128,7 @@ export function AuthGate({
     return (
       <main className="auth-shell">
         <form className="auth-card" onSubmit={submitPasswordChange} method="post" action="/api/auth/change-password" autoComplete="on">
-          <ThemeToggle/>
+          {themeToggle}
           <div className="erp-brand auth-brand">
             <div className="erp-brand-mark">S</div>
             <div>
