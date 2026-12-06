@@ -1,5 +1,4 @@
 import {useEffect,useState} from 'react'
-import './theme.css'
 
 type Theme='light'|'dark'
 const storageKey='orders-app:theme'
