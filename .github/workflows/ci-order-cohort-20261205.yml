@@ -8,6 +8,7 @@ on:
       - 'src/features/finance/BusinessPerformanceWorkspace.tsx'
       - 'worker/domains/activity.ts'
       - 'worker/domains/finance-reports.ts'
+      - 'src/features/renderers/FinanceReportContentRenderer.tsx'
       - 'scripts/test-client-channel-archive-20261206.mjs'
       - 'worker/domains/order-revenue-bridge.ts'
       - 'scripts/test-order-revenue-bridge-20261205.mjs'
