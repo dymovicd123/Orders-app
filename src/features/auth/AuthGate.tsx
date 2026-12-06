@@ -1,3 +1,4 @@
+import { ThemeToggle } from '../theme/ThemeToggle'
 import type { Dispatch, FormEvent, SetStateAction } from 'react'
 import type { AuthUser } from '../../app/types'
 
@@ -73,6 +74,7 @@ export function AuthGate({
     return (
       <main className="auth-shell">
         <form className="auth-card" onSubmit={submitAuth} method="post" action={authHasUsers ? '/api/auth/login' : '/api/auth/setup'} autoComplete="on">
+          <ThemeToggle/>
           <div className="erp-brand auth-brand">
             <div className="erp-brand-mark">S</div>
             <div>
@@ -125,6 +127,7 @@ export function AuthGate({
     return (
       <main className="auth-shell">
         <form className="auth-card" onSubmit={submitPasswordChange} method="post" action="/api/auth/change-password" autoComplete="on">
+          <ThemeToggle/>
           <div className="erp-brand auth-brand">
             <div className="erp-brand-mark">S</div>
             <div>
