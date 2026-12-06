@@ -151,6 +151,28 @@ WITH keys AS MATERIALIZED (
  FROM legacy_order_groups g JOIN legacy_movement_groups m ON m.reference_id=g.external_id AND m.variant_id=g.variant_id AND m.source=g.source AND m.day=g.day AND m.units=g.units
  LEFT JOIN dispatch_groups d ON d.order_id=g.order_id AND d.variant_id=g.variant_id AND d.source_type=g.source
  WHERE d.order_id IS NULL
+), exchange_candidates AS MATERIALIZED (
+ SELECT m.id AS movement_id,oi.id AS item_id,oi.variant_id,oi.quantity AS units
+ FROM inventory_movements m
+ JOIN exchanges e ON CAST(e.id AS TEXT)=m.reference_id AND e.status='completed'
+ JOIN orders o ON o.id=e.order_id AND o.order_status<>'deleted'
+ JOIN order_items oi ON oi.order_id=o.id AND oi.variant_id=m.variant_id
+ AND COALESCE(NULLIF(oi.source_type,''),'warehouse')=m.inventory_source
+ LEFT JOIN dispatch_usage du ON du.movement_id=m.id
+ WHERE m.reference_type='exchange_new' AND m.movement_type='sale' AND m.quantity_delta<0
+ AND m.inventory_source IN ('warehouse','boutique') AND date(m.created_at,'+5 hours') BETWEEN ?1 AND ?2
+ AND du.n IS NULL AND COALESCE(oi.is_workshop,0)=0 AND oi.created_at=m.created_at AND oi.quantity=-m.quantity_delta
+ AND oi.stock_writeoff_status IN ('written_off','fulfilled','negative','retired_physically_issued')
+ AND oi.stock_quantity_before-oi.stock_quantity_after=-m.quantity_delta AND oi.stock_quantity_after=m.quantity_after
+ AND (e.new_order_item_id=oi.id OR EXISTS(SELECT 1 FROM exchange_items ei WHERE ei.exchange_id=e.id AND ei.role='new' AND ei.order_item_id=oi.id AND ei.quantity=oi.quantity AND ei.inventory_source=m.inventory_source))
+ AND NOT EXISTS(SELECT 1 FROM order_dispatch_items di WHERE di.order_item_id=oi.id)
+ AND NOT EXISTS(SELECT 1 FROM verified_legacy v WHERE v.order_id=o.id AND v.variant_id=oi.variant_id AND v.source=m.inventory_source)
+), verified_exchange AS MATERIALIZED (
+ SELECT c.* FROM exchange_candidates c
+ JOIN (SELECT movement_id FROM exchange_candidates GROUP BY movement_id HAVING COUNT(*)=1) m ON m.movement_id=c.movement_id
+ JOIN (SELECT item_id FROM exchange_candidates GROUP BY item_id HAVING COUNT(*)=1) i ON i.item_id=c.item_id
+), exchange_issued AS (
+ SELECT variant_id,SUM(units) AS units FROM verified_exchange GROUP BY variant_id
 ), legacy_issued AS (
  SELECT variant_id,SUM(units) AS units FROM verified_legacy GROUP BY variant_id
 ), legacy_checks AS (
@@ -161,6 +183,7 @@ WITH keys AS MATERIALIZED (
  AND COALESCE(oi.is_workshop,0)=0 AND COALESCE(NULLIF(oi.source_type,''),'warehouse') IN ('warehouse','boutique')
  AND oi.variant_id IS NOT NULL AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
  AND (o.shipping_status='sent' OR oi.stock_writeoff_status IN ('fulfilled','written_off','negative','retired_physically_issued'))
+ AND NOT EXISTS(SELECT 1 FROM verified_exchange x WHERE x.item_id=oi.id)
  AND NOT EXISTS(SELECT 1 FROM verified_legacy v WHERE v.order_id=o.id AND v.variant_id=oi.variant_id AND v.source=COALESCE(NULLIF(oi.source_type,''),'warehouse'))
  AND COALESCE((SELECT q.units FROM dispatch_item_quantities q WHERE q.order_id=o.id AND q.order_item_id=oi.id AND q.variant_id=oi.variant_id AND q.source_type=COALESCE(NULLIF(oi.source_type,''),'warehouse')),0)<>oi.quantity
  GROUP BY oi.variant_id
@@ -173,11 +196,11 @@ SELECT b.variant_id AS variantId,v.product_id AS productId,COALESCE(p.name,'Бе
  COALESCE(m.external_additions,0) AS additions,COALESCE(m.sale_movement_units,0) AS movementSales,
  COALESCE(j.units,0) AS journalIssued,COALESCE(l.units,0) AS legacyUnits,
  m.last_movement AS lastMovement,j.last_dispatch AS lastDispatch,
- COALESCE(dc.units,0)+COALESCE(li.units,0) AS periodIssued,COALESCE(dc.errors,0)+COALESCE(lc.n,0)+CASE WHEN COALESCE(dc.units,0)+COALESCE(li.units,0)<>COALESCE(cs.units,0) THEN 1 ELSE 0 END AS turnoverErrors
+ COALESCE(dc.units,0)+COALESCE(li.units,0)+COALESCE(ei.units,0) AS periodIssued,COALESCE(dc.errors,0)+COALESCE(lc.n,0)+CASE WHEN COALESCE(dc.units,0)+COALESCE(li.units,0)+COALESCE(ei.units,0)<>COALESCE(cs.units,0) THEN 1 ELSE 0 END AS turnoverErrors
 FROM balance_summary b LEFT JOIN catalog_variants v ON v.id=b.variant_id LEFT JOIN catalog_products p ON p.id=v.product_id LEFT JOIN exposure x ON x.variant_id=b.variant_id LEFT JOIN movement_summary m ON m.variant_id=b.variant_id
  LEFT JOIN transfer_errors t ON t.variant_id=b.variant_id LEFT JOIN daily_min d ON d.variant_id=b.variant_id
  LEFT JOIN invalid_dates i ON i.variant_id=b.variant_id LEFT JOIN dispatch j ON j.variant_id=b.variant_id
- LEFT JOIN legacy l ON l.variant_id=b.variant_id LEFT JOIN dispatch_checks dc ON dc.variant_id=b.variant_id LEFT JOIN completed_sales cs ON cs.variant_id=b.variant_id LEFT JOIN legacy_checks lc ON lc.variant_id=b.variant_id LEFT JOIN legacy_issued li ON li.variant_id=b.variant_id
+ LEFT JOIN legacy l ON l.variant_id=b.variant_id LEFT JOIN dispatch_checks dc ON dc.variant_id=b.variant_id LEFT JOIN completed_sales cs ON cs.variant_id=b.variant_id LEFT JOIN legacy_checks lc ON lc.variant_id=b.variant_id LEFT JOIN legacy_issued li ON li.variant_id=b.variant_id LEFT JOIN exchange_issued ei ON ei.variant_id=b.variant_id
 LIMIT 20001
 `
 export const capitalHistoryQualitySql=String.raw`
