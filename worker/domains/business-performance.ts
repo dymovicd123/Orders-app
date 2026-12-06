@@ -1,3 +1,4 @@
+import {wholesaleTargetReady,wholesaleTargetTable} from './target.ts'
 import {estimateBusinessFees,type FeePayment} from '../../shared/business-fees.ts'
 import {orderProfitOrdersSql,orderProfitItemsSql,orderProfitItemsWithSnapshotsSql,summarizeOrderProfit,type CohortItem,type ArchivedSales} from './order-profit-cohort.ts'
 import {readOrderRevenueBridge} from './order-revenue-bridge.ts'
@@ -73,6 +74,12 @@ SELECT campaign_type AS type,SUM(budget_kzt_minor) AS kztMinor,SUM(budget_usd_mi
  SUM(CASE WHEN COALESCE(budget_usd_minor,0)>0 AND COALESCE(budget_kzt_minor,0)=0 THEN 1 ELSE 0 END) AS usdWithoutKztDays
  FROM target_daily_metrics WHERE business_date BETWEEN ?1 AND ?2 GROUP BY campaign_type
 `;
+type TargetExpense={type:string;kztMinor:number|null;usdMinor:number|null;days:number;usdWithoutKztDays:number}
+async function readPerformanceTarget(db:D1Database,start:string,end:string){
+ const [retail,ready]=await Promise.all([db.prepare(performanceTargetSql).bind(start,end).all<TargetExpense>(),wholesaleTargetReady(db)])
+ const wholesale=ready?await db.prepare(performanceTargetSql.replace('target_daily_metrics',wholesaleTargetTable)).bind(start,end).all<TargetExpense>():null
+ return {results:[...(retail.results||[]),...(wholesale?.results||[])]}
+}
 export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order'|'shipment'='order',includeAutomatic=false):Promise<PerformanceSnapshot|{ok:false;message:string}>{
  const {startDate,endDate}=parseReportDateRange(url),channel=readFinanceChannel(url)
  if(Date.parse(endDate)-Date.parse(startDate)>366*86400000)return {ok:false,message:'Выберите период не более года.'}
@@ -86,7 +93,7 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
    db.prepare("SELECT sales_channel AS channel,COUNT(*) n,COALESCE(SUM(total_amount),0) revenue FROM retained_sales_finance_only WHERE order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3) GROUP BY sales_channel").bind(startDate,endDate,channel).all<ArchivedSales>(),
    db.prepare(performanceDdsSql).bind(startDate,endDate).all<{category:string;article:string;amount:number}>(),
    db.prepare(performanceWorkshopSql).bind(startDate,endDate).first<{charged:number;paid:number;unpriced:number}>(),
-   db.prepare(performanceTargetSql).bind(startDate,endDate).all<{type:string;kztMinor:number|null;usdMinor:number|null;days:number;usdWithoutKztDays:number}>(),
+   readPerformanceTarget(db,startDate,endDate),
    db.prepare(`SELECT (SELECT COUNT(*) FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.return_date BETWEEN ?1 AND ?2 AND COALESCE(r.status,'completed')<>'cancelled' AND o.order_status<>'deleted' AND (?3='all' OR o.sales_channel=?3)) AS returnsCount,
     (SELECT COUNT(*) FROM exchanges e JOIN orders o ON o.id=e.order_id WHERE e.exchange_date BETWEEN ?1 AND ?2 AND COALESCE(e.status,'completed')<>'cancelled' AND o.order_status<>'deleted' AND (?3='all' OR o.sales_channel=?3)) AS exchangeCount,
     (SELECT COALESCE(SUM(r.amount),0) FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.return_date BETWEEN ?1 AND ?2 AND COALESCE(r.status,'completed')<>'cancelled' AND o.order_status<>'deleted' AND (?3='all' OR o.sales_channel=?3)) AS cashRefunds`).bind(startDate,endDate,channel).first<{returnsCount:number;exchangeCount:number;cashRefunds:number}>(),
@@ -111,7 +118,7 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
    db.prepare("SELECT COUNT(*) n,COALESCE(SUM(total_amount),0) revenue FROM retained_sales_finance_only WHERE order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3)").bind(startDate,endDate,channel).first<{n:number;revenue:number}>(),
    db.prepare(performanceDdsSql).bind(startDate,endDate).all<{category:string;article:string;amount:number}>(),
    db.prepare(performanceWorkshopSql).bind(startDate,endDate).first<{charged:number;paid:number;unpriced:number}>(),
-   db.prepare(performanceTargetSql).bind(startDate,endDate).all<{type:string;kztMinor:number|null;usdMinor:number|null;days:number;usdWithoutKztDays:number}>(),
+   readPerformanceTarget(db,startDate,endDate),
    channel==='all'?deliveryExpenseSchemaAvailable(db):Promise.resolve(false)
   ])
   const snapshot:PerformanceSnapshot={ok:true,startDate,endDate,channel,basis,...realized.summary,retainedOrders:retained?.n??0,retainedRevenue:retained?.revenue??0,expenses:{dds:(dds.results||[]).map(r=>({category:r.category||'Не указана',article:r.article||'Не указана',amount:r.amount})),workshop:workshop??{charged:0,paid:0,unpriced:0},target:target.results||[]}}
@@ -130,7 +137,7 @@ export async function readBusinessPerformance(db:D1Database,url:URL,basis:'order
   db.prepare("SELECT COUNT(*) n,COALESCE(SUM(total_amount),0) revenue FROM retained_sales_finance_only WHERE order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3)").bind(startDate,endDate,channel).first<{n:number;revenue:number}>(),
   db.prepare(performanceDdsSql).bind(startDate,endDate).all<{category:string;article:string;amount:number}>(),
   db.prepare(performanceWorkshopSql).bind(startDate,endDate).first<{charged:number;paid:number;unpriced:number}>(),
-  db.prepare(performanceTargetSql).bind(startDate,endDate).all<{type:string;kztMinor:number|null;usdMinor:number|null;days:number;usdWithoutKztDays:number}>()
+  readPerformanceTarget(db,startDate,endDate)
  ])
  const lines=lineResult.results||[]
  if(lines.length>12000)return {ok:false,message:'Для полной оценки выберите более короткий период (до 12 000 позиций).'}

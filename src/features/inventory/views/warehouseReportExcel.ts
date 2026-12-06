@@ -625,7 +625,7 @@ export function buildBusinessPerformanceXlsx(data:PerformanceSnapshot,mode:'summ
  reportSheet('ДДС','РАСХОДЫ ДДС · ВСЯ КОМПАНИЯ',sub,['Категория','Статья','Сумма, ₸'],data.expenses.dds.map(r=>[T(r.category),T(r.article),v(r.amount)]),[35,40,23]),
  reportSheet('Цех и реклама','ОТДЕЛЬНЫЕ ИСТОЧНИКИ · ВСЯ КОМПАНИЯ',sub,['Источник','Показатель','Тенге','Доллары США','Количество'],[
  [T('Цех'),T('Начислено за работу'),v(data.expenses.workshop.charged),T('—'),T('—')],[T('Цех'),T('Выплачено за вычетом отмен'),v(data.expenses.workshop.paid),T('—'),T('—')],[T('Цех'),T('Записи готовности без цены за период'),T('—'),T('—'),N(data.expenses.workshop.unpriced)],
- ...data.expenses.target.map(r=>[T('Реклама'),T(r.type==='messages'?'Основная':r.type==='traffic'?'Переход':r.type),r.kztMinor===null?T('—'):N(r.kztMinor/100),r.usdMinor===null?T('—'):N(r.usdMinor/100),N(r.days)])],[22,43,23,23,19]),
+ ...data.expenses.target.map(r=>[T('Реклама'),T(r.type==='messages'?'Розница · обычный таргет':r.type==='traffic'?'Розница · переход':r.type==='wholesale'?'Оптовка':r.type),r.kztMinor===null?T('—'):N(r.kztMinor/100),r.usdMinor===null?T('—'):N(r.usdMinor/100),N(r.days)])],[22,43,23,23,19]),
  reportSheet('Методика','ОГРАНИЧЕНИЯ',sub,['Описание'],[[T(performanceNote)]],[115])
  ])
 }

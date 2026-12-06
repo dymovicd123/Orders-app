@@ -14,7 +14,16 @@ export function targetAccessDenied(user:AuthUser|null,path:string,method:string)
  return null
 }
 const selection=`business_date AS date,budget_kzt_minor AS budgetKzt,budget_usd_minor AS budgetUsd,impressions,all_clicks AS allClicks,link_clicks AS linkClicks,whatsapp,revision`
-const campaign=(v:unknown):Campaign=>{if(v!=='messages'&&v!=='traffic')throw Error('Выберите направление рекламы.');return v}
+const campaign=(v:unknown):Campaign=>{if(v!=='messages'&&v!=='traffic'&&v!=='wholesale')throw Error('Выберите направление рекламы.');return v}
+export const wholesaleTargetTable='target_wholesale_daily_metrics'
+export const wholesaleTargetReady=async(db:D1Database)=>!!(await db.prepare("SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='target_wholesale_daily_metrics'").first())
+const targetTable=(type:Campaign)=>type==='wholesale'?wholesaleTargetTable:'target_daily_metrics'
+export async function readTargetCampaignRows(db:D1Database,start:string,end:string){
+ const sql=(table:string)=>db.prepare(`SELECT campaign_type AS type,${selection} FROM ${table} WHERE business_date BETWEEN ? AND ? ORDER BY business_date`).bind(start,end).all<Daily&{type:Campaign}>()
+ const [retail,ready]=await Promise.all([sql('target_daily_metrics'),wholesaleTargetReady(db)])
+ const wholesale=ready?await sql(wholesaleTargetTable):null
+ return [...(retail.results||[]),...(wholesale?.results||[])].sort((a,b)=>a.date.localeCompare(b.date)||a.type.localeCompare(b.type))
+}
 export const targetPurchaseDaysSql=`WITH history AS (
  SELECT customer_id,order_date FROM orders
  WHERE sales_channel='retail' AND order_status<>'deleted' AND total_amount>0 AND received_amount>return_amount
@@ -36,32 +45,33 @@ export const targetPurchaseDaysSql=`WITH history AS (
  SELECT k.date,COALESCE(s.orders,0) AS orders,COALESCE(s.anonymousOrders,0) AS anonymousOrders,
  COALESCE(n.newCustomers,0) AS newCustomers FROM keys k
  LEFT JOIN sales s ON s.date=k.date LEFT JOIN new_buyers n ON n.date=k.date`
-export async function readTargetBusiness(db:D1Database,dates:string[],today:string){
+type LeadRow={date:string;records:number;accepted:number;bad:number;qualified:number;invalid:number}
+export async function readTargetBusiness(db:D1Database,dates:string[],today:string,channel:'retail'|'wholesale'='retail'){
+ const wholesale=channel==='wholesale'
  const start=dates[0],end=dates.at(-1)!
  const eligible=dates.filter(date=>date<=today)
  const [leadRows,salesRows,adRows]=await Promise.all([
-  db.prepare(`SELECT lead_date AS date,COUNT(*) AS records,SUM(accepted_count) AS accepted,
+  wholesale?Promise.resolve({results:[] as LeadRow[]}):db.prepare(`SELECT lead_date AS date,COUNT(*) AS records,SUM(accepted_count) AS accepted,
    SUM(bad_count) AS bad,SUM(MAX(0,accepted_count-bad_count)) AS qualified,
    SUM(CASE WHEN bad_count>accepted_count THEN 1 ELSE 0 END) AS invalid
    FROM lead_records WHERE lead_date BETWEEN ? AND ? GROUP BY lead_date`).bind(start,end).all<{date:string;records:number;accepted:number;bad:number;qualified:number;invalid:number}>(),
-  db.prepare(targetPurchaseDaysSql).bind(start,end).all<{date:string;orders:number;anonymousOrders:number;newCustomers:number}>(),
-  db.prepare(`SELECT campaign_type AS type,business_date AS date,budget_kzt_minor AS amount,whatsapp
-   FROM target_daily_metrics WHERE business_date BETWEEN ? AND ?`).bind(start,end).all<{type:Campaign;date:string;amount:number|null;whatsapp:number|null}>(),
+  db.prepare(wholesale?targetPurchaseDaysSql.replaceAll("'retail'","'wholesale'"):targetPurchaseDaysSql).bind(start,end).all<{date:string;orders:number;anonymousOrders:number;newCustomers:number}>(),
+  readTargetCampaignRows(db,start,end),
  ])
  const days=eligible.map(date=>{
   const lead=leadRows.results?.find(r=>r.date===date),sales=salesRows.results?.find(r=>r.date===date)
-  const messages=adRows.results?.find(r=>r.date===date&&r.type==='messages')
-  const traffic=adRows.results?.find(r=>r.date===date&&r.type==='traffic')
-  const values=[messages?.amount??null,traffic?.amount??null]
+  const messages=adRows.find(r=>r.date===date&&r.type===(wholesale?'wholesale':'messages'))
+  const traffic=wholesale?undefined:adRows.find(r=>r.date===date&&r.type==='traffic')
+  const values=[messages?.budgetKzt??null,traffic?.budgetKzt??null]
   const known=values.filter((v):v is number=>v!==null)
   const budget=known.length?known.reduce((a,b)=>a+b,0):null
-  const complete=known.length===2
+  const complete=known.length===(wholesale?1:2)
   return {date,budget,complete,knownBudgets:known.length,messagesBudget:values[0],trafficBudget:values[1],
     whatsappMessages:messages?.whatsapp??null,whatsappTraffic:traffic?.whatsapp??null,
     lead:lead||null,orders:sales?.orders||0,newCustomers:sales?.newCustomers||0,anonymousOrders:sales?.anonymousOrders||0}
  })
  const sum=(fn:(d:typeof days[number])=>number)=>days.reduce((a,d)=>a+fn(d),0)
- const knownBudgets=sum(d=>d.knownBudgets),expectedBudgets=days.length*2
+ const knownBudgets=sum(d=>d.knownBudgets),expectedBudgets=days.length*(wholesale?1:2)
  const budget=knownBudgets?sum(d=>d.budget??0):null
  const complete=expectedBudgets>0&&knownBudgets===expectedBudgets
  const leadRecords=sum(d=>d.lead?.records||0),accepted=sum(d=>d.lead?.accepted||0),bad=sum(d=>d.lead?.bad||0),qualified=sum(d=>d.lead?.qualified||0),invalid=sum(d=>d.lead?.invalid||0)
@@ -77,7 +87,7 @@ export async function readTargetBusiness(db:D1Database,dates:string[],today:stri
  const customerCost=calculateCost(false),qualifiedCost=calculateCost(true)
  const alignedLeadDays=days.filter(d=>d.lead!==null&&d.lead.invalid===0)
  const alignedBuyers=alignedLeadDays.reduce((n,d)=>n+d.newCustomers,0),alignedQualified=alignedLeadDays.reduce((n,d)=>n+(d.lead?.qualified??0),0)
- return {days,lead:{records:leadRecords,accepted,bad,qualified,invalid,reportedDays:days.filter(d=>d.lead).length},
+ return {channel,days,lead:{records:leadRecords,accepted,bad,qualified,invalid,reportedDays:days.filter(d=>d.lead).length},
    sales:{orders:sum(d=>d.orders),newCustomers,anonymousOrders},
    budget,complete,knownBudgets,expectedBudgets,
    messagesBudget:days.some(d=>d.messagesBudget!==null)?sum(d=>d.messagesBudget??0):null,
@@ -94,21 +104,31 @@ export async function handleTargetRoute(db:D1Database,request:Request,user:AuthU
  try{
   if(url.pathname==='/api/target/month'&&request.method==='GET'){
    const type=campaign(url.searchParams.get('type')),month=url.searchParams.get('month')||'',dates=monthDates(month)
-   const result=await db.prepare(`SELECT ${selection} FROM target_daily_metrics WHERE campaign_type=? AND business_date BETWEEN ? AND ? ORDER BY business_date`).bind(type,dates[0],dates.at(-1)).all<Daily>()
-   const rows=result.results||[]
+   const ready=type!=='wholesale'||await wholesaleTargetReady(db)
+   const result=ready?await db.prepare(`SELECT ${selection} FROM ${targetTable(type)} WHERE campaign_type=? AND business_date BETWEEN ? AND ? ORDER BY business_date`).bind(type,dates[0],dates.at(-1)).all<Daily>():null
+   const rows=result?.results||[]
    // Only daily/monthly aggregate counts and entered advertising spend leave this route.
    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
-   const business=await readTargetBusiness(db,dates,today)
-   return json({ok:true,month,type,rows,summary:summarize(rows),business})
+   const business=await readTargetBusiness(db,dates,today,type==='wholesale'?'wholesale':'retail')
+   let wholesaleOverview
+   if(type!=='wholesale'&&url.searchParams.get('overview')==='1'&&await wholesaleTargetReady(db)){
+    const [wholesaleBusiness,wholesaleRows]=await Promise.all([
+     readTargetBusiness(db,dates,today,'wholesale'),
+     db.prepare(`SELECT ${selection} FROM ${wholesaleTargetTable} WHERE business_date BETWEEN ? AND ? ORDER BY business_date`).bind(dates[0],dates.at(-1)).all<Daily>()
+    ])
+    wholesaleOverview={business:wholesaleBusiness,summary:summarize(wholesaleRows.results||[])}
+   }
+   return json({ok:true,month,type,rows,summary:summarize(rows),business,ready,wholesaleOverview})
   }
   if(url.pathname==='/api/target/day'&&request.method==='PUT'){
    const input=await request.json() as Record<string,unknown>,type=campaign(input.type),date=String(input.date||''),rev=input.revision
    if(!validDate(date)||typeof rev!=='number'||!Number.isSafeInteger(rev)||rev<0)throw Error('Некорректная дата или версия записи.')
    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
    if(date>today)throw Error('Нельзя вносить фактические расходы за будущую дату.')
+   if(type==='wholesale'&&!await wholesaleTargetReady(db))return json({ok:false,message:'Хранилище оптовой рекламы ещё не обновлено.'},{status:503})
    const metrics=validateMetrics(input.metrics),values=metricKeys.map(k=>metrics[k]),stamp=new Date().toISOString()
-   const saved=rev===0?await db.prepare(`INSERT INTO target_daily_metrics(campaign_type,business_date,budget_kzt_minor,budget_usd_minor,impressions,all_clicks,link_clicks,whatsapp,revision,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(campaign_type,business_date) DO NOTHING`).bind(type,date,...values,stamp,user.id).run():
-    await db.prepare(`UPDATE target_daily_metrics SET budget_kzt_minor=?,budget_usd_minor=?,impressions=?,all_clicks=?,link_clicks=?,whatsapp=?,revision=revision+1,updated_at=?,updated_by=? WHERE campaign_type=? AND business_date=? AND revision=?`).bind(...values,stamp,user.id,type,date,rev).run()
+   const saved=rev===0?await db.prepare(`INSERT INTO ${targetTable(type)}(campaign_type,business_date,budget_kzt_minor,budget_usd_minor,impressions,all_clicks,link_clicks,whatsapp,revision,updated_at,updated_by) VALUES(?,?,?,?,?,?,?,?,1,?,?) ON CONFLICT(campaign_type,business_date) DO NOTHING`).bind(type,date,...values,stamp,user.id).run():
+    await db.prepare(`UPDATE ${targetTable(type)} SET budget_kzt_minor=?,budget_usd_minor=?,impressions=?,all_clicks=?,link_clicks=?,whatsapp=?,revision=revision+1,updated_at=?,updated_by=? WHERE campaign_type=? AND business_date=? AND revision=?`).bind(...values,stamp,user.id,type,date,rev).run()
    if(saved.meta?.changes!==1)return json({ok:false,message:'Данные уже изменились. Обновите месяц перед повторным сохранением.'},{status:409})
    return json({ok:true,row:{date,...metrics,revision:rev+1}})
   }
