@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 6ac3a0fc49b02fa7f9c37952f3da519506245064
+          ref: bd313f80ec9e96ed954b1f462953d3e219c3fe1e
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -72,7 +72,7 @@ jobs:
             if(name==='stock_summary'){assert(result.totals.quantity>=0);if(args.history)assert(result.turnover.verifiedVariants>0)}
             if(name==='product_demand')assert(result.products.totalRows>0)
             if(name==='manager_plans')assert(result.managerPlans.length>0)
-            if(name==='target_rnp')eq(result.lead.qualified,503,'Qualified leads')
+            if(name==='target_rnp'){eq(result.lead.qualified,503,'Qualified leads');eq(result.campaigns[0].indicators.cpc,165.25689935064938,'CPC');assert(result.campaigns[1].indicators.cpc===null)}
             const encoded=JSON.stringify(result)
             assert(!/"(?:customerPhone|customerName|customer_id|customer_phone|email|token_hash|password|comment|reviewOrders|periodUnknownReturns)"/i.test(encoded),'Private fields')
             console.log('MCP_REPORT_PASS',JSON.stringify({name,history:args.history??false,bytes:encoded.length}))
