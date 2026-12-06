@@ -1,0 +1,104 @@
+name: Main independent cross-report reconciliation
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/final-cross-report-audit-20261206.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/final-cross-report-audit-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 022cf2fc023017e2fc08dad83c688e930b404388
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance,performanceDdsSql} from './worker/domains/business-performance.ts'
+          import {orderProfitOrdersSql} from './worker/domains/order-profit-cohort.ts'
+          import {originalContractSql,contractReturnSql,contractExchangeSql,exchangeContractDelta} from './worker/domains/order-revenue-bridge.ts'
+          import {expenseGroup} from './shared/automatic-profit.ts'
+          import {listOrdersFinanceSummary} from './worker/domains/activity.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          import {listFinanceReports} from './worker/domains/finance-reports.ts'
+          import {listClients} from './worker/domains/clients.ts'
+          import {listPlans} from './worker/domains/team.ts'
+          import {readTargetBusiness} from './worker/domains/target.ts'
+          import {readWarehouseCapital} from './worker/domains/warehouse-capital.ts'
+          import {listWarehouseDemand} from './worker/domains/warehouse-demand.ts'
+          for(const [start,end] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-06']]){
+            for(const scope of ['all','retail','wholesale']){
+              const params={startDate:start,endDate:end,salesChannel:scope}
+              const source=await one("SELECT COUNT(*) n,COALESCE(SUM(total_amount),0) sales,COALESCE(SUM(received_amount),0) cohortPaid,COALESCE(SUM(debt_amount),0) cohortDebt FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ?1 AND ?2 AND (?3='all' OR sales_channel=?3)",start,end,scope)
+              const payment=await one("SELECT COALESCE(SUM(p.amount),0) paid FROM payments p JOIN orders o ON p.order_id=o.id WHERE o.order_status<>'deleted' AND p.payment_date BETWEEN ?1 AND ?2 AND (?3='all' OR o.sales_channel=?3)",start,end,scope)
+              const refund=await one("SELECT COALESCE(SUM(r.amount),0) refunded FROM returns r JOIN orders o ON r.order_id=o.id WHERE o.order_status<>'deleted' AND COALESCE(r.status,'completed')<>'cancelled' AND r.return_date BETWEEN ?1 AND ?2 AND (?3='all' OR o.sales_channel=?3)",start,end,scope)
+              const debt=await one("SELECT COUNT(*) n,COALESCE(SUM(debt_amount),0) amount FROM orders WHERE order_status<>'deleted' AND debt_amount>0 AND (?1='all' OR sales_channel=?1)",scope)
+              const s=(await listOrdersFinanceSummary(db,url(params))).overview
+              const f=await listFinanceReports(db,url({...params,scope:'finance'}))
+              const o=f.overview
+              console.log('FINANCE_COMPARE',JSON.stringify({start,end,scope,source,payment,refund,debt,summary:s,finance:{orders:o.orderCount,sales:o.totalSales,paid:o.grossReceived,refunded:o.totalReturned,debt:o.currentDebt,debtOrders:o.currentDebtOrders,net:o.netCash,delivery:o.deliveryExpensesTotal,periodDebt:o.periodDebt,consistency:f.reports.consistency},diff:{sales:o.totalSales-source.sales,pay:o.grossReceived-payment.paid,refund:o.totalReturned-refund.refunded,debt:o.currentDebt-debt.amount}}))
+              await check('summary '+start+' '+scope,()=>{eq(s.orderCount,source.n,'orders');eq(s.totalSales,source.sales,'sales');eq(s.grossReceived,payment.paid,'paid');eq(s.totalReturned,refund.refunded,'returns');eq(s.currentDebt,debt.amount,'debt')})
+              await check('finance '+start+' '+scope,()=>{eq(o.orderCount,source.n,'orders');eq(o.totalSales,source.sales,'sales');eq(o.grossReceived,payment.paid,'paid');eq(o.totalReturned,refund.refunded,'returns');eq(o.currentDebt,debt.amount,'debt');eq(o.netCash,o.grossReceived-o.totalReturned-o.deliveryExpensesTotal,'cash');assert(f.reports.consistency.ok)})
+            }
+            await check('manager plans '+start,async()=>{
+              const p=await listPlans(db,url({startDate:start,endDate:end}))
+              const rows=await all("SELECT p.id,MAX(0,COALESCE((SELECT SUM(pay.amount) FROM payments pay JOIN orders o ON o.id=pay.order_id WHERE o.order_status<>'deleted' AND o.sales_channel='retail' AND o.manager_id=p.manager_id AND pay.payment_date BETWEEN p.period_start AND p.period_end),0)-COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id=r.order_id WHERE o.order_status<>'deleted' AND o.sales_channel='retail' AND COALESCE(r.status,'completed')<>'cancelled' AND COALESCE(r.manager_id,o.manager_id)=p.manager_id AND r.return_date BETWEEN p.period_start AND p.period_end),0)) fact FROM plans p JOIN managers m ON m.id=p.manager_id WHERE p.period_end>=? AND p.period_start<=?",start,end)
+              eq(p.managerPlans.length,rows.length,'count');for(const r of rows)eq(p.managerPlans.find(x=>x.id===r.id)?.factAmount,r.fact,'plan '+r.id)
+              console.log('KPI_COMPARE',JSON.stringify({start,plans:rows.length,fact:sum(rows,r=>r.fact),department:p.departmentPlans.map(x=>({id:x.id,fact:x.factAmount}))}))
+            })
+            await check('target '+start,async()=>{
+              const dates=[];for(let d=Date.parse(start);d<=Date.parse(end);d+=86400000)dates.push(new Date(d).toISOString().slice(0,10))
+              const t=await readTargetBusiness(db,dates,end)
+              const leads=await one("SELECT COALESCE(SUM(accepted_count),0) accepted,COALESCE(SUM(bad_count),0) bad,COALESCE(SUM(MAX(0,accepted_count-bad_count)),0) qualified FROM lead_records WHERE lead_date BETWEEN ? AND ?",start,end)
+              const a=await one("SELECT SUM(budget_kzt_minor) budget FROM target_daily_metrics WHERE business_date BETWEEN ? AND ?",start,end)
+              eq(t.lead.accepted,leads.accepted,'accepted');eq(t.lead.bad,leads.bad,'bad');eq(t.lead.qualified,leads.qualified,'qualified');eq(t.budget??0,a.budget??0,'budget')
+              console.log('TARGET_COMPARE',JSON.stringify({start,lead:t.lead,sales:t.sales,budget:t.budget,knownBudgets:t.knownBudgets,expectedBudgets:t.expectedBudgets,customerCost:t.customerCost,qualifiedCost:t.qualifiedCost}))
+            })
+          }
+          await check('clients current debt',async()=>{const c=await listClients(db,url({salesChannel:'all',limit:'10'}));const d=await one("SELECT COALESCE(SUM(debt_amount),0) amount FROM orders WHERE order_status<>'deleted' AND debt_amount>0");eq(c.summary.totalDebt+c.summary.debtOutsideCards,d.amount,'client debt');console.log('CLIENT_DEBT_PASS',JSON.stringify({cards:c.summary.totalDebt,outside:c.summary.debtOutsideCards,total:d.amount}))})
+          await check('warehouse physical stock',async()=>{
+            const c=await readWarehouseCapital(db);const rows=await all("SELECT inventory_source source,COUNT(*) n,SUM(quantity) quantity,SUM(MIN(quantity,MAX(0,reserved_quantity))) reserved FROM inventory_stock WHERE inventory_source IN ('warehouse','boutique') AND quantity>0 GROUP BY inventory_source")
+            for(const r of rows){const a=c.bySource[r.source];eq(a.quantity,r.quantity,'physical');eq(a.reserved,r.reserved,'reserved');eq(a.free,r.quantity-r.reserved,'free');eq(a.stockRows,r.n,'rows')}
+            console.log('WAREHOUSE_COMPARE',JSON.stringify({source:rows,totals:c.totals,bySource:c.bySource}))
+          })
+          await check('warehouse demand counts',async()=>{
+            const a=await listWarehouseDemand(db,url({start:'2026-11-01',end:'2026-11-30',channel:'all',scope:'orders'}));assert(a.ok&&!a.truncated);const b=await one("SELECT COUNT(*) n,SUM(CASE WHEN shipping_status='sent' THEN 1 ELSE 0 END) sent FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN '2026-11-01' AND '2026-11-30'");eq(a.periodOrderCount,b.n,'orders');eq(a.periodShippedOrderCount,b.sent,'sent');console.log('DEMAND_COMPARE',JSON.stringify({orders:a.periodOrderCount,sent:a.periodShippedOrderCount,rows:a.rows.length,units:sum(a.rows,r=>r.net),revenue:sum(a.rows,r=>r.knownRevenue)}))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          NODE
