@@ -74,7 +74,6 @@ export function capitalDetail(s:WarehouseCapitalSnapshot,a:Args){
  const riskPositions=['idle','slow','excess','unknown','new','replenished','other'].map(state=>({state,...reportPage(rows.filter(r=>r.history?.state===state),{offset:a.offset,limit:a.limit??30})}))
  return {risks:[...risks.values()],modelSalesQuality:s.modelSalesQuality,models:models.sort((x,y)=>y.currentQuantity-x.currentQuantity),riskPositions,note:'Оборачиваемость моделей рассчитана только при подтверждённой истории всех вариантов; частично проверенные количества выделены. Риск idle/slow/excess не является прогнозом дефицита.'}
 }
-const cashFields=(x:Record<string,unknown>,keys:string[])=>Object.fromEntries(keys.map(k=>[k,x[k]]))
 function groupCounts<T>(rows:T[],key:(r:T)=>string,value:(r:T)=>number){
  const m=new Map<string,{key:string;count:number;amount:number}>()
  for(const r of rows){const k=key(r),x=m.get(k)||{key:k,count:0,amount:0};x.count++;x.amount+=value(r);m.set(k,x)}
@@ -130,7 +129,7 @@ export async function readExpandedReport(db:D1Database,name:string,a:Args,read:R
  }
  if(name==='dashboard_summary'){
   const d=await getDashboardInsights(db)
-  return {ok:true,generatedAt:d.generatedAt,summary:d.summary,pace:d.pace,daily:d.daily,workshopWarnings:d.workshopWarnings.map(({productName,gender,color,size,material,length,quantity,urgent,dueDate,waitingDays,overdueDays,status})=>({productName,gender,color,size,material,length,quantity,urgent,dueDate,waitingDays,overdueDays,status})),note:'Складские показатели брать из warehouse_stock, warehouse_coverage и stock_summary, не из устаревших нулевых полей дашборда.'}
+  return {ok:true,generatedAt:d.generatedAt,summary:Object.fromEntries(Object.entries(d.summary).filter(([k])=>!['criticalStockCount','negativeStockCount','zeroStockCount','popularLowStockCount','warehouseWarnings','boutiqueWarnings'].includes(k))),pace:d.pace,daily:d.daily,workshopWarnings:d.workshopWarnings.map(({productName,gender,color,size,material,length,quantity,urgent,dueDate,waitingDays,overdueDays,status})=>({productName,gender,color,size,material,length,quantity,urgent,dueDate,waitingDays,overdueDays,status})),note:'Складские показатели брать из warehouse_stock, warehouse_coverage и stock_summary, не из устаревших нулевых полей дашборда.'}
  }
  const dates=dateRange(a),{startDate:start,endDate:end}=dates,salesChannel=String(a.salesChannel??'all')
  if(!['all','retail','wholesale'].includes(salesChannel))throw Error('Некорректный канал.')
