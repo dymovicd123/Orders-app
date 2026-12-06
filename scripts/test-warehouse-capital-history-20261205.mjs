@@ -32,6 +32,7 @@ INSERT INTO order_items VALUES(1,1,2,0,'warehouse',1,'written_off');
 `)
 db.exec(`ALTER TABLE inventory_movements ADD COLUMN product_id INTEGER; ALTER TABLE inventory_movements ADD COLUMN product_name_snapshot TEXT; ALTER TABLE order_items ADD COLUMN product_id INTEGER; ALTER TABLE order_items ADD COLUMN product_name_snapshot TEXT; ALTER TABLE order_dispatch_items ADD COLUMN order_item_id INTEGER; ALTER TABLE order_dispatches ADD COLUMN order_id INTEGER; CREATE TABLE catalog_products(id INTEGER PRIMARY KEY,name TEXT); CREATE TABLE catalog_variants(id INTEGER PRIMARY KEY,product_id INTEGER); INSERT INTO catalog_products VALUES(11,'A'),(22,'B'); INSERT INTO catalog_variants VALUES(1,11),(2,11),(3,22),(4,22),(5,22),(6,22),(7,22),(8,22);`)
 db.exec(`ALTER TABLE catalog_variants ADD COLUMN category TEXT DEFAULT 'adult'; ALTER TABLE order_dispatch_items ADD COLUMN movement_id INTEGER; UPDATE order_dispatch_items SET movement_id=5,order_item_id=1 WHERE dispatch_id=1; UPDATE order_dispatches SET order_id=1 WHERE id=1; UPDATE order_dispatch_items SET movement_id=12 WHERE dispatch_id=2;`)
+db.exec("ALTER TABLE orders ADD COLUMN external_id TEXT")
 const start='2026-09-06',end='2026-12-04',bind={'?1':start}
 const history=db.prepare(capitalHistorySql).all({...bind,'?2':end}),quality=db.prepare(capitalHistoryQualitySql).get(bind)
 const get=(id,physical,free=physical,q=quality)=>classifyCapitalHistory(history.find(r=>r.variantId===id),physical,free,q)
@@ -77,7 +78,7 @@ INSERT INTO catalog_variants VALUES(9,11,'adult'),(10,22,'adult');
 INSERT INTO inventory_movements VALUES(92,9,'warehouse',10,10,'arrival','arrival','soldout','2026-08-01T08:00:00Z',11,'A'),(93,9,'warehouse',-10,0,'sale','order_dispatch','soldout','2026-11-01T08:00:00Z',11,'A');
 INSERT INTO order_dispatches VALUES(9,'2026-11-01','sent',9);
 INSERT INTO order_dispatch_items VALUES(9,9,'warehouse',10,0,9,93);
-INSERT INTO orders VALUES(9,'active','sent','2026-11-01');
+INSERT INTO orders VALUES(9,'active','sent','2026-11-01',NULL);
 INSERT INTO order_items VALUES(9,9,9,0,'warehouse',10,'written_off',11,'A',NULL);
 `)
 const turnoverHistory=db.prepare(capitalHistorySql).all({...bind,'?2':end})
@@ -96,9 +97,25 @@ db.exec("INSERT INTO catalog_products VALUES(33,'A')")
 const duplicate=scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind))
 assert.equal(duplicate.unscoped,1)
 console.log('CAPITAL_SCOPE_EXACT_UNIQUE_NAME_NO_AMBIGUOUS_MATCH_PASS')
-db.exec("DELETE FROM inventory_movements WHERE id=94; INSERT INTO orders VALUES(94,'active','sent','2026-11-15'); INSERT INTO order_items VALUES(94,94,NULL,0,'warehouse',1,'legacy_unknown_gender',11,'«ВЕЛЮР — A»', 'ВЕЛЮР')")
+db.exec("DELETE FROM inventory_movements WHERE id=94; INSERT INTO orders VALUES(94,'active','sent','2026-11-15',NULL); INSERT INTO order_items VALUES(94,94,NULL,0,'warehouse',1,'legacy_unknown_gender',11,'«ВЕЛЮР — A»', 'ВЕЛЮР')")
 const execution=scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind))
 assert.equal(execution.unscoped,0);assert.deepEqual(execution.affectedProductIds,[11])
 db.exec("UPDATE order_items SET material_snapshot='ШЕРСТЬ' WHERE id=94")
 assert.equal(scopeCapitalQuality(db.prepare(capitalHistoryQualitySql).get(bind),db.prepare(capitalHistoryScopeSql).all(bind)).unscoped,1)
 console.log('CAPITAL_LEGACY_EXECUTION_NAME_IDENTITY_PASS')
+
+db.exec(`
+DELETE FROM order_items WHERE id=94;
+INSERT INTO catalog_variants VALUES(12,22,'adult');
+INSERT INTO inventory_stock VALUES(12,'warehouse',7,0);
+INSERT INTO inventory_movements VALUES(100,12,'warehouse',10,10,'arrival','arrival','old','2026-08-01T08:00:00Z',22,'B'),(101,12,'warehouse',-3,7,'sale','order','legacy-12','2026-11-05T08:00:00Z',22,'B');
+INSERT INTO orders VALUES(12,'active','sent','2026-11-05','legacy-12');
+INSERT INTO order_items VALUES(12,12,12,0,'warehouse',1,'written_off',22,'B',NULL),(13,12,12,0,'warehouse',2,'written_off',22,'B',NULL);
+`)
+const legacyRow=()=>capitalTurnoverRow(db.prepare(capitalHistorySql).all({...bind,'?2':end}).find(r=>r.variantId===12),clean)
+assert.equal(legacyRow().issued,3)
+db.exec("UPDATE order_items SET quantity=3 WHERE id=13");assert.equal(legacyRow().issued,null)
+db.exec("UPDATE order_items SET quantity=2 WHERE id=13;UPDATE orders SET shipping_date='2026-11-06' WHERE id=12");assert.equal(legacyRow().issued,null)
+db.exec("UPDATE orders SET shipping_date='2026-11-05' WHERE id=12;INSERT INTO order_dispatches VALUES(12,'2026-11-05','cancelled',12);INSERT INTO order_dispatch_items VALUES(12,12,'warehouse',3,3,12,101)");assert.equal(legacyRow().issued,null)
+db.exec("DELETE FROM order_dispatch_items WHERE dispatch_id=12;DELETE FROM order_dispatches WHERE id=12;INSERT INTO orders VALUES(13,'deleted','sent','2026-11-05','legacy-12')");assert.equal(legacyRow().issued,null)
+console.log('CAPITAL_LEGACY_EXACT_ORDER_MOVEMENT_NO_DOUBLE_COUNT_PASS')
