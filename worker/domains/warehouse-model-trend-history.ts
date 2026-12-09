@@ -1,4 +1,4 @@
-import type {TrendRow,TrendQuality} from '../../shared/warehouse-model-trends.ts'
+import type {TrendRow,TrendQuality,TrendFinance} from '../../shared/warehouse-model-trends.ts'
 
 export const modelTrendHistorySql=String.raw`
 WITH eligible AS (
@@ -100,3 +100,50 @@ export async function readModelTrendHistory(db:D1Database,start:string,end:strin
  const result=await db.prepare(modelTrendHistorySql).bind(start,end,channel).all<Raw>()
  return decodeModelTrendHistory(result.results||[])
 }
+
+ // Financial basis intentionally matches the dashboard's current live order totals.
+ // Do not subtract refunds again, or allocate a disputed order total to arbitrary models.
+ export const modelTrendFinanceSql=String.raw`
+ WITH finance_orders AS (
+ SELECT id,COALESCE(total_amount,0) AS amount
+ FROM orders WHERE order_date BETWEEN ?1 AND ?2 AND order_status<>'deleted'
+ AND (?3='all' OR sales_channel=?3)
+ ), finance_lines AS (
+ SELECT o.id AS order_id,oi.product_id,COALESCE(NULLIF(TRIM(oi.product_name_snapshot),''),'Без названия') AS product,
+ CASE WHEN oi.is_workshop=1 THEN 'workshop' ELSE COALESCE(NULLIF(oi.source_type,''),'warehouse') END AS source,
+ CASE WHEN oi.audience_type IN ('adult','ВЗРОСЛЫЙ','Взрослый') THEN 'adult'
+ WHEN oi.audience_type IN ('child','ДЕТСКИЙ','Детский') THEN 'child' ELSE 'unknown' END AS category,
+ oi.quantity,oi.line_total AS amount
+ FROM finance_orders o JOIN order_items oi ON oi.order_id=o.id
+ WHERE oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
+ ), reconciled AS (
+ SELECT o.id,o.amount,CASE WHEN COALESCE(SUM(l.amount),0)=o.amount
+ AND SUM(CASE WHEN l.order_id IS NOT NULL AND (l.amount IS NULL OR l.amount<0) THEN 1 ELSE 0 END)=0
+ THEN 1 ELSE 0 END AS verified
+ FROM finance_orders o LEFT JOIN finance_lines l ON l.order_id=o.id GROUP BY o.id,o.amount
+ ), allocated AS (
+ SELECT CASE WHEN l.product_id>0 THEN 'product:'||l.product_id ELSE 'name:'||l.product END AS product_key,
+ COALESCE(NULLIF(TRIM(p.name),''),l.product) AS product,l.source,l.category,l.quantity,l.amount
+ FROM finance_lines l JOIN reconciled r ON r.id=l.order_id AND r.verified=1
+ LEFT JOIN catalog_products p ON p.id=l.product_id
+ )
+ SELECT 'total' AS kind,'' AS product_key,'' AS product,'' AS source,'' AS category,0 AS quantity,
+ COALESCE(SUM(amount),0) AS amount,COALESCE(SUM(CASE WHEN verified=0 THEN amount ELSE 0 END),0) AS unallocated,
+ COALESCE(SUM(CASE WHEN verified=0 AND amount<>0 THEN 1 ELSE 0 END),0) AS unallocated_orders
+ FROM reconciled
+ UNION ALL
+ SELECT 'model',product_key,MAX(product),source,category,SUM(quantity),SUM(amount),0,0
+ FROM allocated GROUP BY product_key,source,category LIMIT 6002
+ `
+ type FinanceRaw={kind:string;product_key:string;product:string;source:string;category:string;quantity:number;amount:number;unallocated:number;unallocated_orders:number}
+ export function decodeModelTrendFinance(raw:FinanceRaw[]):TrendFinance{
+ const total=raw.find(r=>r.kind==='total')
+ if(!total||raw.length>6001)throw Error('Не удалось получить полную выборку стоимости заказов.')
+ const rows=raw.filter(r=>r.kind==='model').map(r=>({productKey:r.product_key,product:r.product,source:r.source,category:r.category,quantity:r.quantity,revenue:r.amount}))
+ if(rows.reduce((n,r)=>n+r.revenue,0)+total.unallocated!==total.amount)throw Error('Не удалось сверить стоимость заказов.')
+ return {total:total.amount,unallocated:total.unallocated,unallocatedOrders:total.unallocated_orders,rows}
+ }
+ export async function readModelTrendFinance(db:D1Database,start:string,end:string,channel:string){
+ const result=await db.prepare(modelTrendFinanceSql).bind(start,end,channel).all<FinanceRaw>()
+ return decodeModelTrendFinance(result.results||[])
+ }

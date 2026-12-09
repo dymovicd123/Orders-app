@@ -9,10 +9,14 @@ import {buildModelTrendsXlsx} from '../src/features/inventory/views/warehouseRep
 import {buildModelTrendsDocx} from '../src/features/inventory/views/warehouseReportDocument.ts'
 const row=(product,net,source='warehouse')=>({product,source,category:'adult',sold:net,returned:0,net,pricedQuantity:net,knownRevenue:net*1000})
 const fixture={ok:true,days:30,current:{start:'2026-11-05',end:'2026-12-04'},previous:{start:'2026-10-06',end:'2026-11-04'},scope:'orders',channel:'all',currentRows:[row('ШАПАН',15),row('НОВАЯ',3),row('БУТИК',2,'boutique')],previousRows:[row('ШАПАН',10),row('ТОЛЬКО ПРОШЛЫЙ',5)]}
+fixture.currentFinance={total:27000,unallocated:1000,unallocatedOrders:1,rows:[{productKey:'name:ШАПАН',product:'ШАПАН',source:'warehouse',category:'adult',quantity:15,revenue:21000},{productKey:'name:НОВАЯ',product:'НОВАЯ',source:'warehouse',category:'adult',quantity:3,revenue:3000},{productKey:'name:БУТИК',product:'БУТИК',source:'boutique',category:'adult',quantity:2,revenue:2000}]}
+fixture.previousFinance={total:15000,unallocated:0,unallocatedOrders:0,rows:[{productKey:'name:ШАПАН',product:'ШАПАН',source:'warehouse',category:'adult',quantity:10,revenue:10000},{productKey:'name:ТОЛЬКО ПРОШЛЫЙ',product:'ТОЛЬКО ПРОШЛЫЙ',source:'warehouse',category:'adult',quantity:5,revenue:5000}]}
 const args={data:fixture,choice:{source:'warehouse',category:'all'}}
 const read=(zip,key)=>new TextDecoder().decode(zip[key])
 const excel=unzipSync(buildModelTrendsXlsx(args))
 assert(read(excel,'xl/workbook.xml').includes('Модели'))
+assert(read(excel,'xl/worksheets/sheet1.xml').includes('<v>24000</v>'))
+assert(read(unzipSync(buildModelTrendsXlsx({data:fixture,choice:{source:'all',category:'all'}})),'xl/worksheets/sheet1.xml').includes('<v>27000</v>'))
 const sheet=read(excel,'xl/worksheets/sheet2.xml')
 assert(sheet.includes('ТОЛЬКО ПРОШЛЫЙ')&&sheet.includes('<v>-100</v>')&&sheet.includes('<v>50</v>')&&!sheet.includes('БУТИК'))
 const doc=await buildModelTrendsDocx(args)
@@ -37,6 +41,7 @@ const button=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.t
 ;(async()=>{try{
  await wait(350);await click(button('Динамика моделей'))
  check(window.lastMode==='trends'&&document.querySelectorAll('.trend-model').length===4,'trend view and union')
+ check(document.querySelector('.demand-kpis').textContent.replace(/\\s/g,'').includes('27000'),'dashboard money basis')
  const model=[...document.querySelectorAll('.trend-model-main')].find(b=>b.textContent.includes('ШАПАН'))
  check(model.textContent.includes('+50%'),'relative change')
  await click(model);check(document.querySelector('.trend-detail').textContent.includes('Средняя цена'),'detail')
@@ -44,6 +49,7 @@ const button=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.t
  check(/^\\d{4}-\\d{2}$/.test(window.lastMonth),'default calendar month');await click(button('По дням'));await click(button('60 дней'));check(window.lastDays==='60'&&window.lastMonth===null,'equal-period request');await click(button('По месяцам'));check(window.lastMonth!==null&&!!document.querySelector('.trend-filters input[type=month]'),'calendar restored')
  check(!document.querySelector('.trend-filters select option[value=shipped]'),'no shipment selector'); const source=[...document.querySelectorAll('.trend-filters select')][0];source.value='warehouse';source.dispatchEvent(new Event('change',{bubbles:true}));await wait(100)
  check(document.querySelectorAll('.trend-model').length===3,'source filter')
+ check(document.querySelector('.demand-kpis').textContent.replace(/\\s/g,'').includes('24000'),'filtered money basis')
  check(document.documentElement.scrollWidth<=window.innerWidth+2,'no page overflow')
  await click(button('Спрос и продажи'));check(!document.querySelector('.model-trend-page'),'other view clean')
  document.body.dataset.pass='yes'
