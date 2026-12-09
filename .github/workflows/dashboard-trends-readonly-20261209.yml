@@ -1,0 +1,124 @@
+name: Read-only Main dashboard versus model trends reconciliation
+on:
+  push:
+    branches: [ops/dashboard-trends-readonly-20261209]
+    paths: ['.github/workflows/dashboard-trends-readonly-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    if: github.repository == 'dymovicd123/Orders-app' && github.ref == 'refs/heads/ops/dashboard-trends-readonly-20261209'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read-only reconciliation for December 1 through 9
+        run: |
+          set -euo pipefail
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_name": "orders_db_prod"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          SQL="$(cat <<'SQL'
+          WITH eligible AS (
+           SELECT id,external_id AS ref,sales_channel,order_date,1 AS live
+           FROM orders WHERE order_date BETWEEN ?1 AND ?2 AND order_status NOT IN ('deleted','cancelled')
+           AND (?3='all' OR sales_channel=?3)
+           UNION ALL
+           SELECT r.original_order_id,r.external_id,r.sales_channel,r.order_date,0
+           FROM retained_order_summaries r WHERE r.order_date BETWEEN ?1 AND ?2
+           AND COALESCE(r.order_status,'active') NOT IN ('deleted','cancelled')
+           AND (?3='all' OR r.sales_channel=?3)
+           AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=r.original_order_id OR o.external_id=r.external_id)
+          ), candidates AS (
+           SELECT e.*,co.request_id,CASE WHEN json_valid(co.context_json) THEN co.context_json ELSE '{}' END AS context,
+           COUNT(*) OVER(PARTITION BY e.ref) AS n
+           FROM eligible e JOIN critical_operations co ON co.target_id=e.id
+           WHERE co.target_type='order' AND co.operation_type='order_create' AND co.status='completed'
+          ), plans AS (
+           SELECT *,json_extract(context,'$.plan') AS plan
+           FROM candidates WHERE n=1 AND json_extract(context,'$.recoveredLegacyCreatePlan') IS NOT 1
+           AND json_extract(context,'$.plan.externalId')=ref
+           AND COALESCE(json_extract(context,'$.plan.salesChannel'),'retail')=sales_channel
+           AND json_type(context,'$.plan.normalizedItems')='array'
+           AND json_type(context,'$.plan.preResolvedCatalog')='array'
+           AND json_array_length(context,'$.plan.normalizedItems')>0
+           AND json_array_length(context,'$.plan.normalizedItems')=json_array_length(context,'$.plan.preResolvedCatalog')
+          ), parsed AS (
+           SELECT p.ref,p.plan,j.key,CASE WHEN j.type='object' THEN j.value ELSE '{}' END AS item,
+           CASE WHEN json_type(p.plan,'$.preResolvedCatalog['||j.key||']')='object'
+           THEN json_extract(p.plan,'$.preResolvedCatalog['||j.key||']') ELSE '{}' END AS identity
+           FROM plans p JOIN json_each(p.plan,'$.normalizedItems') j
+          ), valid_plans AS (
+           SELECT ref FROM parsed GROUP BY ref HAVING MIN(CASE
+            WHEN json_type(item,'$.productName')='text' AND LENGTH(TRIM(json_extract(item,'$.productName')))>0
+             AND json_type(item,'$.quantity')='integer' AND json_extract(item,'$.quantity')>0
+             AND json_extract(item,'$.sourceType') IN ('warehouse','boutique','workshop')
+             AND json_extract(item,'$.category') IN ('adult','child')
+            THEN 1 ELSE 0 END)=1
+          ), original_lines AS (
+           SELECT p.ref,CASE WHEN json_type(p.identity,'$.productId')='integer' AND json_extract(p.identity,'$.productId')>0
+            THEN json_extract(p.identity,'$.productId') END AS product_id,
+           TRIM(json_extract(p.item,'$.productName')) AS product,
+           json_extract(p.item,'$.sourceType') AS source,json_extract(p.item,'$.category') AS category,
+           json_extract(p.item,'$.quantity') AS sold,0 AS returned,
+           CASE WHEN json_type(p.item,'$.unitPrice')='integer' AND (json_extract(p.item,'$.unitPrice')>0
+            OR (json_extract(p.plan,'$.pricingMode')='itemized_v1' AND json_extract(p.item,'$.unitPrice')=0))
+           THEN json_extract(p.item,'$.unitPrice') END AS price,0 AS fallback
+           FROM parsed p JOIN valid_plans v ON v.ref=p.ref
+          ), live_items AS (
+           SELECT e.ref,e.id AS order_id,oi.id,oi.product_id,COALESCE(NULLIF(TRIM(oi.product_name_snapshot),''),'Без названия') AS product,
+           CASE WHEN oi.is_workshop=1 THEN 'workshop' ELSE COALESCE(NULLIF(oi.source_type,''),'warehouse') END AS source,
+           CASE WHEN oi.audience_type IN ('adult','ВЗРОСЛЫЙ','Взрослый') THEN 'adult'
+            WHEN oi.audience_type IN ('child','ДЕТСКИЙ','Детский') THEN 'child' ELSE 'unknown' END AS category,
+           oi.quantity,oi.stock_writeoff_status,
+           CASE WHEN oi.unit_price>0 OR (o.pricing_mode='itemized_v1' AND oi.unit_price=0) THEN oi.unit_price END AS price
+           FROM eligible e JOIN orders o ON e.live=1 AND o.id=e.id JOIN order_items oi ON oi.order_id=o.id
+          ), fallback_lines AS (
+           SELECT l.ref,l.product_id,l.product,l.source,l.category,l.quantity AS sold,0 AS returned,l.price,l.quantity AS fallback
+           FROM live_items l WHERE l.quantity>0 AND COALESCE(l.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
+           AND NOT EXISTS(SELECT 1 FROM valid_plans p WHERE p.ref=l.ref)
+          ), return_lines AS (
+           SELECT l.ref,l.product_id,l.product,l.source,l.category,0 AS sold,SUM(ri.quantity) AS returned,NULL AS price,0 AS fallback
+           FROM live_items l JOIN return_items ri ON ri.order_item_id=l.id JOIN returns r ON r.id=ri.return_id AND r.order_id=l.order_id
+           WHERE r.return_date<=?2 AND COALESCE(r.status,'completed')<>'cancelled' AND ri.quantity>0
+           AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')
+           GROUP BY l.ref,l.id,l.product_id,l.product,l.source,l.category
+          ), all_lines AS (
+           SELECT * FROM original_lines UNION ALL SELECT * FROM fallback_lines UNION ALL SELECT * FROM return_lines
+          ),
+           trend AS (
+           SELECT e.id,e.ref,e.live,e.sales_channel,
+           COALESCE(SUM(CASE WHEN l.price IS NOT NULL THEN l.sold*l.price ELSE 0 END),0) AS trend_amount,
+           COALESCE(SUM(l.sold),0) AS units,
+           COALESCE(SUM(CASE WHEN l.price IS NULL THEN l.sold ELSE 0 END),0) AS unpriced_units,
+           CASE WHEN EXISTS(SELECT 1 FROM valid_plans p WHERE p.ref=e.ref) THEN 'original' ELSE 'fallback_or_missing' END AS basis
+           FROM eligible e LEFT JOIN all_lines l ON l.ref=e.ref GROUP BY e.id,e.ref,e.live,e.sales_channel
+           ), dashboard AS (
+           SELECT id,external_id AS ref,sales_channel,order_status,COALESCE(total_amount,0) AS dashboard_amount,return_amount
+           FROM orders WHERE order_date BETWEEN ?1 AND ?2 AND order_status<>'deleted'
+           ), compared AS (
+           SELECT d.id,d.sales_channel,d.order_status,d.dashboard_amount,COALESCE(t.trend_amount,0) AS trend_amount,
+           d.dashboard_amount-COALESCE(t.trend_amount,0) AS delta,t.basis,t.units,t.unpriced_units,d.return_amount,
+           (SELECT COALESCE(SUM(oi.line_total),0) FROM order_items oi WHERE oi.order_id=d.id AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')) AS current_lines,
+           (SELECT COUNT(*) FROM returns r WHERE r.order_id=d.id AND COALESCE(r.status,'completed')<>'cancelled') AS returns_count,
+           (SELECT COUNT(*) FROM exchanges x WHERE x.order_id=d.id AND COALESCE(x.status,'completed')<>'cancelled') AS exchanges_count,
+           (SELECT COUNT(*) FROM critical_operations c WHERE c.target_type='order' AND c.target_id=d.id AND c.operation_type LIKE '%edit%' AND c.status='completed') AS edit_count
+           FROM dashboard d LEFT JOIN trend t ON t.id=d.id AND t.live=1
+           UNION ALL
+           SELECT t.id,t.sales_channel,'retained_or_excluded',0,t.trend_amount,-t.trend_amount,t.basis,t.units,t.unpriced_units,NULL,NULL,NULL,NULL,NULL
+           FROM trend t WHERE t.live=0 OR NOT EXISTS(SELECT 1 FROM dashboard d WHERE d.id=t.id)
+           )
+           SELECT 'total' AS kind,NULL AS id,NULL AS sales_channel,NULL AS order_status,SUM(dashboard_amount) AS dashboard_amount,SUM(trend_amount) AS trend_amount,SUM(delta) AS delta,NULL AS basis,SUM(units) AS units,SUM(unpriced_units) AS unpriced_units,NULL AS return_amount,NULL AS current_lines,NULL AS returns_count,NULL AS exchanges_count,NULL AS edit_count FROM compared
+           UNION ALL SELECT 'difference',id,sales_channel,order_status,dashboard_amount,trend_amount,delta,basis,units,unpriced_units,return_amount,current_lines,returns_count,exchanges_count,edit_count FROM compared WHERE delta<>0
+           ORDER BY kind DESC, id
+          SQL
+          )"
+          test "${SQL:0:4}" = WITH
+          if echo "$SQL" | sed -E "s/'[^']*'//g" | grep -Eiq '\b(UPDATE|DELETE|INSERT|DROP|ALTER|CREATE|REPLACE|ATTACH|DETACH|VACUUM)\b'; then exit 47; fi
+          jq -n --arg sql "$SQL" '{sql:$sql,params:["2026-12-01","2026-12-09","all"]}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query" > /tmp/recon.json
+          jq -e '.success==true and .result[0].success==true' /tmp/recon.json >/dev/null
+          jq -c '.result[0].results[]' /tmp/recon.json
+          echo PRODUCTION_READ_ONLY_RECONCILIATION_PASS
