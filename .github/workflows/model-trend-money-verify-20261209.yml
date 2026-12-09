@@ -1,0 +1,54 @@
+name: Model trend monetary reconciliation and acceptance
+on:
+  push:
+    branches: [ops/model-trend-money-verify-20261209]
+    paths: ['.github/workflows/model-trend-money-verify-20261209.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'dymovicd123/Orders-app' && github.ref == 'refs/heads/ops/model-trend-money-verify-20261209'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Reconcile production totals without any writes
+        run: |
+          set -euo pipefail
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          python3 - <<'PY'
+          import pathlib,re
+          s=pathlib.Path('worker/domains/warehouse-model-trend-history.ts').read_text()
+          sql=s.split('export const modelTrendFinanceSql=String.raw`',1)[1].split('`',1)[0]
+          assert sql.lstrip().startswith('WITH finance_orders')
+          assert not re.search(r'\b(UPDATE|DELETE|INSERT|DROP|ALTER|CREATE|REPLACE|ATTACH|DETACH|VACUUM)\b',re.sub(r"'[^']*'","",sql),re.I)
+          pathlib.Path('/tmp/trend-money.sql').write_text(sql)
+          PY
+          d1query() {
+            jq -n --arg sql "$1" --arg channel "$2" '{sql:$sql,params:["2026-12-01","2026-12-09",$channel]}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query"
+          }
+          for channel in all retail wholesale; do
+            d1query "$(cat /tmp/trend-money.sql)" "$channel" >/tmp/trend.json
+            d1query "SELECT COALESCE(SUM(total_amount),0) AS amount FROM orders WHERE order_date BETWEEN ?1 AND ?2 AND order_status<>'deleted' AND (?3='all' OR sales_channel=?3)" "$channel" >/tmp/dashboard.json
+            jq -e '.success==true and .result[0].success==true' /tmp/dashboard.json >/dev/null
+            jq -e --slurpfile dashboard /tmp/dashboard.json --arg channel "$channel" '
+              .success==true and .result[0].success==true and
+              (.result[0].results as $r | ($r|map(select(.kind=="total"))|.[0]) as $t |
+              ($r|map(select(.kind=="model")|.amount)|add // 0) as $m |
+              $t.amount==$dashboard[0].result[0].results[0].amount and $m+$t.unallocated==$t.amount)
+            ' /tmp/trend.json >/dev/null
+            jq -c --arg channel "$channel" '.result[0].results|map(select(.kind=="total"))|.[0]|{channel:$channel,amount,unallocated,unallocated_orders}' /tmp/trend.json
+          done
+          echo MODEL_TREND_MONEY_PRODUCTION_READ_ONLY_MATCH_PASS
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-model-trend-history-20261205.mjs
+      - run: node scripts/test-warehouse-model-trends-20261205.mjs
+      - run: npm run build
