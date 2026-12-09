@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {modelTrendHistorySql,decodeModelTrendHistory} from '../worker/domains/warehouse-model-trend-history.ts'
+import {modelTrendHistorySql,decodeModelTrendHistory,modelTrendFinanceSql,decodeModelTrendFinance} from '../worker/domains/warehouse-model-trend-history.ts'
 import {modelTrends} from '../shared/warehouse-model-trends.ts'
 const db=new DatabaseSync(':memory:')
 db.exec(`
@@ -32,3 +32,29 @@ assert.equal(a.current.sold,12);assert.equal(a.percent,null);assert.equal(a.curr
 const wholesale=decodeModelTrendHistory(db.prepare(modelTrendHistorySql).all('2026-11-01','2026-11-30','wholesale'))
 assert.equal(wholesale.rows[0].sold,90)
 console.log('MODEL_TRENDS_ORIGINAL_CREATE_PLAN_LEGACY_FALLBACK_ARCHIVE_RETURNS_PASS')
+
+ // Real regression pattern: edited wholesale sale and fully returned retail order.
+ db.exec(`
+ ALTER TABLE orders ADD COLUMN total_amount INTEGER;
+ ALTER TABLE order_items ADD COLUMN line_total INTEGER;
+ INSERT INTO orders VALUES(2627,'W2627','wholesale','2026-12-01','active','itemized_v1',166500),(2643,'R2643','retail','2026-12-09','active','itemized_v1',0),(2644,'R2644','retail','2026-12-09','active','itemized_v1',7000),(2645,'R2645','retail','2026-12-09','deleted','itemized_v1',1000);
+ INSERT INTO order_items VALUES(2627,2627,2,'Замена',0,'warehouse','adult',12,'reserved',13875,166500),(2643,2643,1,'Возврат',0,'warehouse','adult',0,'reserved',15000,0),(2644,2644,1,'Без распределения',0,'boutique','adult',1,'reserved',5000,5000),(2645,2645,1,'Удалён',0,'warehouse','adult',1,'reserved',1000,1000);
+ `)
+ const createPlan=(ref,channel,n,price)=>JSON.stringify({plan:{externalId:ref,salesChannel:channel,pricingMode:'itemized_v1',normalizedItems:[{productName:'Исходная модель',quantity:n,sourceType:'warehouse',category:'adult',unitPrice:price}],preResolvedCatalog:[{productId:1}]}})
+ insert.run('w2627',2627,createPlan('W2627','wholesale',12,13125))
+ insert.run('r2643',2643,createPlan('R2643','retail',1,15000))
+ const fin=(channel)=>decodeModelTrendFinance(db.prepare(modelTrendFinanceSql).all('2026-12-01','2026-12-09',channel))
+ const financial=fin('all')
+ assert.equal(financial.total,173500);assert.equal(financial.unallocated,7000);assert.equal(financial.unallocatedOrders,1)
+ assert.equal(fin('wholesale').total,166500);assert.equal(fin('retail').total,7000)
+ const current=decodeModelTrendHistory(db.prepare(modelTrendHistorySql).all('2026-12-01','2026-12-09','all'))
+ const response={currentRows:current.rows,previousRows:[],currentQuality:current.quality,currentFinance:financial,previousFinance:{total:0,unallocated:0,unallocatedOrders:0,rows:[]}}
+ const full=modelTrends(response,{source:'all',category:'all'})
+ assert.equal(full.current.sold,14);assert.equal(full.current.revenue,173500)
+ assert.equal(full.models.find(m=>m.key==='product:2').current.revenue,166500)
+ assert.equal(full.models.find(m=>m.key==='product:1').current.revenue,0)
+ assert.equal(full.models.reduce((n,m)=>n+m.current.revenue,0)+full.current.unallocated,full.current.revenue)
+ assert.equal(full.previous.moneyKnown,true)
+ assert.equal(modelTrends(response,{source:'warehouse',category:'all'}).current.revenue,166500)
+ assert.equal(modelTrends(response,{source:'boutique',category:'all'}).current.revenue,0)
+ console.log('MODEL_TRENDS_CURRENT_SALES_MATCH_DASHBOARD_EDITS_RETURNS_UNALLOCATED_PASS')
