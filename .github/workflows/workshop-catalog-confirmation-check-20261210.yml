@@ -1,0 +1,22 @@
+name: Workshop catalog confirmation acceptance
+on:
+  push:
+    branches: [ops/workshop-catalog-confirmation-check-20261210]
+    paths: ['.github/workflows/workshop-catalog-confirmation-check-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-workshop-catalog-confirmation-20261210.mjs
+      - run: node scripts/test-order-send-resolver-prepare-20261118.mjs
+      - run: node scripts/test-wholesale-workshop-cost-20261205.mjs
+      - run: npm run build
