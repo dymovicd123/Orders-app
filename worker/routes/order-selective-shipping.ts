@@ -10,6 +10,7 @@ import { dispatchSelectedCompleteOrderLines } from '../domains/order-dispatch.ts
 import { DispatchStockConfirmationRequired } from '../domains/order-dispatch-confirmation.ts'
 import { cancelExactOrderDispatchItem } from '../domains/order-dispatch-cancel.ts'
 import { prepareOrderShippingReservations } from '../domains/order-shipping-prepare.ts'
+import { readWorkshopCatalogConfirmation,confirmWorkshopCatalogVariants } from '../domains/workshop-catalog-confirmation.ts'
 
 /**
  * Return null only when this request does not match one of the modern
@@ -21,6 +22,19 @@ export async function handleOrderSelectiveShippingRoute(
   request: Request,
   pathname: string,
 ): Promise<Response | null> {
+      const workshopCatalogMatch=pathname.match(/^\/api\/orders\/(\d+)\/shipping\/workshop-catalog$/)
+      if(workshopCatalogMatch&&(request.method==='GET'||request.method==='POST')){
+        const role=cleanText(request.headers.get('X-Access-Role')).toLowerCase()
+        if(role!=='admin'&&role!=='manager')return json({ok:false,message:'Нет доступа.'},{status:403})
+        const orderId=toInt(workshopCatalogMatch[1],0)
+        try{
+          if(request.method==='GET')return json({ok:true,items:await readWorkshopCatalogConfirmation(db,orderId)})
+          return json(await confirmWorkshopCatalogVariants(db,orderId,await readJson<{confirmed?:unknown;items?:unknown}>(request)))
+        }catch(error){
+          const e=publicApiError(error)
+          return json({ok:false,message:e.message},{status:e.status})
+        }
+      }
       const orderDispatchesMatch = pathname.match(/^\/api\/orders\/(\d+)\/shipping\/dispatches$/);
       if (orderDispatchesMatch && (request.method === 'GET' || request.method === 'POST')) {
         const orderId = toInt(orderDispatchesMatch[1],0);
@@ -117,11 +131,11 @@ export async function handleOrderSelectiveShippingRoute(
            FROM inventory_reservations WHERE order_id = ? AND status IN ('active','unresolved','fulfilled')
            ORDER BY order_item_id ASC, id ASC`
         ).bind(orderId).all<Record<string,unknown>>();
-        return json(buildOrderShipmentPlan(
+        return json({...buildOrderShipmentPlan(
           order as Parameters<typeof buildOrderShipmentPlan>[0],
           (activeReservations.results || []) as Parameters<typeof buildOrderShipmentPlan>[1],
           await readPriorIssuedItemIds(db, orderId),
-        ));
+        ),workshopCatalogConfirmation:true});
       }
 
   return null;
