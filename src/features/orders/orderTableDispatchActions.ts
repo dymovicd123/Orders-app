@@ -26,6 +26,7 @@ export type OrderTableDispatchPlan = {
   selectedCount?: number
   canConfirmIssuedOnly?: boolean
   needsCatalogResolution?: boolean
+  workshopCatalogConfirmation?: boolean
 }
 
 export type OrderTableDispatchHistoryLine = {
@@ -183,6 +184,30 @@ export function createOrderTableDispatchActions({
     setDispatchDraft(v=>v?{...v,submitting:true,error:''}:v)
     void (async()=>{
       try{
+        let catalogNote=''
+        if(d.plan?.workshopCatalogConfirmation&&(d.plan.lines||[]).some(row=>row.sourceType==='workshop'&&items.some(i=>i.orderItemId===row.orderItemId))){
+          try{
+            type WorkshopCandidate={orderItemId:number;fingerprint:string;state:'new'|'review';reason?:string;facts:{productName:string;gender:string;category:string;material:string;length:string;color:string;size:string}}
+            const endpoint=`/api/orders/${d.order.id}/shipping/workshop-catalog`
+            const preview=await apiFetch(endpoint)
+            const result=await preview.json() as {ok?:boolean;items?:WorkshopCandidate[]}
+            if(!preview.ok||!result.ok)throw Error('Не удалось проверить каталог.')
+            const candidates=(result.items||[]).filter(x=>items.some(i=>i.orderItemId===x.orderItemId))
+            const additions=candidates.filter(x=>x.state==='new')
+            const review=candidates.filter(x=>x.state==='review')
+            if(additions.length){
+              const details=additions.map(x=>[x.facts.productName,x.facts.category==='child'?'Детский':'Взрослый',x.facts.gender,x.facts.material,x.facts.length,x.facts.color,x.facts.size].join(' · ')).join('\n')
+              const yes=await askActionConfirmation('Эти варианты цеха ещё не добавлены в каталог. Подтвердите характеристики:\n\n'+details+'\n\nДобавить варианты без цен и остатков? При отмене отправка продолжится без добавления.')
+              if(yes){
+                const saved=await apiFetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true,items:additions.map(x=>({orderItemId:x.orderItemId,fingerprint:x.fingerprint}))})})
+                const outcome=await saved.json() as {ok?:boolean;created?:number;skipped?:number}
+                if(!saved.ok||!outcome.ok)throw Error('Не удалось добавить варианты.')
+                catalogNote=' Добавлено в каталог: '+Number(outcome.created||0)+'.'+(outcome.skipped?' Часть характеристик изменилась, требуется проверка.':'')
+              }else catalogNote=' Варианты не добавлены в каталог.'
+            }
+            if(review.length)catalogNote+=' У '+review.length+' позиций требуется уточнение характеристик каталога.'
+          }catch{catalogNote=' Каталог не удалось обновить; отправка не заблокирована.'}
+        }
         const submit=async(stockConfirmations?:Array<{source:'warehouse'|'boutique';variantId:number;expectedQuantity:number;operationQuantity:number}>)=>{
           const res=await apiFetch(`/api/orders/${d.order.id}/shipping/dispatches`,{
             method:'POST',headers:{'Content-Type':'application/json'},
@@ -215,7 +240,7 @@ export function createOrderTableDispatchActions({
           }))))
         }
         if(!res.ok||!data.ok)throw new Error(data.message||'Не удалось отправить товары.')
-        await finishCommittedShipment(`Заказ ${d.order.external_id}: отправлено ${data.shippedQuantity||items.reduce((n:number,x:{quantity:number})=>n+x.quantity,0)} шт.`)
+        await finishCommittedShipment(`Заказ ${d.order.external_id}: отправлено ${data.shippedQuantity||items.reduce((n:number,x:{quantity:number})=>n+x.quantity,0)} шт.`+catalogNote)
       }catch(e){
         setDispatchDraft(v=>v?.order.id===d.order.id?{...v,submitting:false,
           error:e instanceof Error?e.message:'Ошибка отправки. Повторите без изменения выбора.'}:v)
