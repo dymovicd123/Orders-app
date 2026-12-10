@@ -1,0 +1,140 @@
+name: Add only confirmed missing workshop catalog variants to Main
+on:
+  push:
+    branches: [ops/catalog-workshop-missing-variants-20261210]
+    paths: ['.github/workflows/catalog-workshop-missing-variants-20261210.yml']
+permissions:
+  contents: read
+concurrency:
+  group: main-catalog-workshop-missing-variants-20261210
+  cancel-in-progress: false
+jobs:
+  catalog:
+    if: github.repository == 'dymovicd123/Orders-app' && github.ref == 'refs/heads/ops/catalog-workshop-missing-variants-20261210'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate exact 13 order snapshots and add only missing catalog records
+        run: |
+          set -euo pipefail
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          cat > /tmp/pre.sql <<'SQL'
+          WITH expected(item_id,order_id,product_id,name,material,length,gender,color,size) AS (VALUES
+          (6179,2654,124,'ТВИД ДВОЙКА','ТВИД','СТАНДАРТ','ЖЕН','ТЕМНО-СИНИЙ','48'),
+          (6200,2660,27,'САРДАР ШАПАН','КАШЕМИР','КОРОТКИЙ','МУЖ','ТЕМНО-СИНИЙ','50'),
+          (6244,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БОРДОВЫЙ','50'),
+          (6245,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','50'),
+          (6246,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БЕЖЕВЫЙ','50'),
+          (6247,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','46'),
+          (6248,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','48'),
+          (6249,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','48'),
+          (6250,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','52'),
+          (6251,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БЕЖЕВЫЙ','56'),
+          (6257,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','48'),
+          (6258,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','50'),
+          (6259,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БОРДОВЫЙ','52')
+          ), valid AS (
+           SELECT e.* FROM expected e JOIN order_items oi ON oi.id=e.item_id AND oi.order_id=e.order_id AND oi.product_id=e.product_id
+           JOIN orders o ON o.id=e.order_id JOIN catalog_products p ON p.id=e.product_id AND p.is_active=1 AND p.name=e.name
+           WHERE oi.product_name_snapshot=e.name AND oi.material_snapshot=e.material AND oi.length_snapshot=e.length AND oi.gender_snapshot=e.gender AND oi.color_snapshot=e.color AND oi.size_snapshot=e.size AND oi.audience_type='ВЗРОСЛЫЙ' AND oi.is_workshop=1 AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'')='workshop' AND o.order_status='active' AND COALESCE(o.archived_at,'')='' AND (p.gender_scope='unisex' OR (p.gender_scope='female' AND e.gender='ЖЕН') OR (p.gender_scope='male' AND e.gender='МУЖ'))
+          ), combos AS (SELECT DISTINCT product_id,material,length,gender,color,size FROM valid), eligible AS (SELECT * FROM combos WHERE (SELECT COUNT(*) FROM valid)=13)
+          SELECT (SELECT COUNT(*) FROM valid) AS valid_lines,(SELECT COUNT(*) FROM combos) AS distinct_variants,(SELECT COUNT(*) FROM (SELECT DISTINCT product_id,material,length FROM combos)) AS executions,
+          (SELECT COUNT(*) FROM combos c JOIN catalog_stock_positions s ON s.product_id=c.product_id AND s.material=c.material AND s.length=c.length WHERE s.is_active=0) AS retired_execution_matches,
+          (SELECT COUNT(*) FROM combos c JOIN catalog_stock_positions s ON s.product_id=c.product_id AND s.material=c.material AND s.length=c.length JOIN catalog_variants v ON v.stock_position_id=s.id AND v.category='adult' AND v.gender=c.gender AND REPLACE(v.color,'-',' ')=REPLACE(c.color,'-',' ') AND v.size_label=c.size WHERE v.is_active=0) AS retired_variant_matches
+          SQL
+          cat > /tmp/execution.sql <<'SQL'
+          WITH expected(item_id,order_id,product_id,name,material,length,gender,color,size) AS (VALUES
+          (6179,2654,124,'ТВИД ДВОЙКА','ТВИД','СТАНДАРТ','ЖЕН','ТЕМНО-СИНИЙ','48'),
+          (6200,2660,27,'САРДАР ШАПАН','КАШЕМИР','КОРОТКИЙ','МУЖ','ТЕМНО-СИНИЙ','50'),
+          (6244,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БОРДОВЫЙ','50'),
+          (6245,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','50'),
+          (6246,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БЕЖЕВЫЙ','50'),
+          (6247,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','46'),
+          (6248,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','48'),
+          (6249,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','48'),
+          (6250,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','52'),
+          (6251,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БЕЖЕВЫЙ','56'),
+          (6257,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','48'),
+          (6258,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','50'),
+          (6259,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БОРДОВЫЙ','52')
+          ), valid AS (
+           SELECT e.* FROM expected e JOIN order_items oi ON oi.id=e.item_id AND oi.order_id=e.order_id AND oi.product_id=e.product_id
+           JOIN orders o ON o.id=e.order_id JOIN catalog_products p ON p.id=e.product_id AND p.is_active=1 AND p.name=e.name
+           WHERE oi.product_name_snapshot=e.name AND oi.material_snapshot=e.material AND oi.length_snapshot=e.length AND oi.gender_snapshot=e.gender AND oi.color_snapshot=e.color AND oi.size_snapshot=e.size AND oi.audience_type='ВЗРОСЛЫЙ' AND oi.is_workshop=1 AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'')='workshop' AND o.order_status='active' AND COALESCE(o.archived_at,'')='' AND (p.gender_scope='unisex' OR (p.gender_scope='female' AND e.gender='ЖЕН') OR (p.gender_scope='male' AND e.gender='МУЖ'))
+          ), combos AS (SELECT DISTINCT product_id,material,length,gender,color,size FROM valid), eligible AS (SELECT * FROM combos WHERE (SELECT COUNT(*) FROM valid)=13)
+          INSERT INTO catalog_stock_positions(product_id,category,gender_scope,material,length,is_default,is_active,sort_order,created_at,updated_at)
+          SELECT DISTINCT c.product_id,'adult','unisex',c.material,c.length,0,1,0,datetime('now'),datetime('now') FROM eligible c
+          WHERE NOT EXISTS(SELECT 1 FROM catalog_stock_positions s WHERE s.product_id=c.product_id AND s.material=c.material AND s.length=c.length)
+          SQL
+          cat > /tmp/variant.sql <<'SQL'
+          WITH expected(item_id,order_id,product_id,name,material,length,gender,color,size) AS (VALUES
+          (6179,2654,124,'ТВИД ДВОЙКА','ТВИД','СТАНДАРТ','ЖЕН','ТЕМНО-СИНИЙ','48'),
+          (6200,2660,27,'САРДАР ШАПАН','КАШЕМИР','КОРОТКИЙ','МУЖ','ТЕМНО-СИНИЙ','50'),
+          (6244,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БОРДОВЫЙ','50'),
+          (6245,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','50'),
+          (6246,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БЕЖЕВЫЙ','50'),
+          (6247,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','46'),
+          (6248,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','48'),
+          (6249,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','48'),
+          (6250,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','52'),
+          (6251,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БЕЖЕВЫЙ','56'),
+          (6257,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','48'),
+          (6258,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','50'),
+          (6259,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БОРДОВЫЙ','52')
+          ), valid AS (
+           SELECT e.* FROM expected e JOIN order_items oi ON oi.id=e.item_id AND oi.order_id=e.order_id AND oi.product_id=e.product_id
+           JOIN orders o ON o.id=e.order_id JOIN catalog_products p ON p.id=e.product_id AND p.is_active=1 AND p.name=e.name
+           WHERE oi.product_name_snapshot=e.name AND oi.material_snapshot=e.material AND oi.length_snapshot=e.length AND oi.gender_snapshot=e.gender AND oi.color_snapshot=e.color AND oi.size_snapshot=e.size AND oi.audience_type='ВЗРОСЛЫЙ' AND oi.is_workshop=1 AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'')='workshop' AND o.order_status='active' AND COALESCE(o.archived_at,'')='' AND (p.gender_scope='unisex' OR (p.gender_scope='female' AND e.gender='ЖЕН') OR (p.gender_scope='male' AND e.gender='МУЖ'))
+          ), combos AS (SELECT DISTINCT product_id,material,length,gender,color,size FROM valid), eligible AS (SELECT * FROM combos WHERE (SELECT COUNT(*) FROM valid)=13)
+          INSERT INTO catalog_variants(product_id,stock_position_id,category,gender,color,material,length,size_label,is_active,sort_order,created_at,updated_at)
+          SELECT c.product_id,s.id,'adult',c.gender,REPLACE(c.color,'-',' '),c.material,c.length,c.size,1,0,datetime('now'),datetime('now')
+          FROM eligible c JOIN catalog_stock_positions s ON s.product_id=c.product_id AND s.material=c.material AND s.length=c.length AND s.is_active=1
+          WHERE NOT EXISTS(SELECT 1 FROM catalog_variants v WHERE v.stock_position_id=s.id AND v.category='adult' AND v.gender=c.gender AND REPLACE(v.color,'-',' ')=REPLACE(c.color,'-',' ') AND v.size_label=c.size)
+          SQL
+          cat > /tmp/verify.sql <<'SQL'
+          WITH expected(item_id,order_id,product_id,name,material,length,gender,color,size) AS (VALUES
+          (6179,2654,124,'ТВИД ДВОЙКА','ТВИД','СТАНДАРТ','ЖЕН','ТЕМНО-СИНИЙ','48'),
+          (6200,2660,27,'САРДАР ШАПАН','КАШЕМИР','КОРОТКИЙ','МУЖ','ТЕМНО-СИНИЙ','50'),
+          (6244,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БОРДОВЫЙ','50'),
+          (6245,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','50'),
+          (6246,2674,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БЕЖЕВЫЙ','50'),
+          (6247,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','46'),
+          (6248,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','48'),
+          (6249,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','48'),
+          (6250,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','52'),
+          (6251,2675,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БЕЖЕВЫЙ','56'),
+          (6257,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ЧЕРНЫЙ','48'),
+          (6258,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','ШОКОЛАД','50'),
+          (6259,2679,121,'ЭТНО ПИДЖАК','ШЕРСТЬ','СТАНДАРТ','ЖЕН','БОРДОВЫЙ','52')
+          ), valid AS (
+           SELECT e.* FROM expected e JOIN order_items oi ON oi.id=e.item_id AND oi.order_id=e.order_id AND oi.product_id=e.product_id
+           JOIN orders o ON o.id=e.order_id JOIN catalog_products p ON p.id=e.product_id AND p.is_active=1 AND p.name=e.name
+           WHERE oi.product_name_snapshot=e.name AND oi.material_snapshot=e.material AND oi.length_snapshot=e.length AND oi.gender_snapshot=e.gender AND oi.color_snapshot=e.color AND oi.size_snapshot=e.size AND oi.audience_type='ВЗРОСЛЫЙ' AND oi.is_workshop=1 AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'')='workshop' AND o.order_status='active' AND COALESCE(o.archived_at,'')='' AND (p.gender_scope='unisex' OR (p.gender_scope='female' AND e.gender='ЖЕН') OR (p.gender_scope='male' AND e.gender='МУЖ'))
+          ), combos AS (SELECT DISTINCT product_id,material,length,gender,color,size FROM valid), eligible AS (SELECT * FROM combos WHERE (SELECT COUNT(*) FROM valid)=13)
+          SELECT c.product_id,c.material,c.length,c.gender,c.color,c.size,s.id AS execution_id,v.id AS variant_id,ep.cost_price,ep.sale_price,ep.wholesale_sale_price,
+          (SELECT COALESCE(SUM(quantity),0) FROM inventory_stock WHERE variant_id=v.id) AS stock
+          FROM eligible c JOIN catalog_stock_positions s ON s.product_id=c.product_id AND s.material=c.material AND s.length=c.length AND s.is_active=1
+          JOIN catalog_variants v ON v.stock_position_id=s.id AND v.category='adult' AND v.gender=c.gender AND REPLACE(v.color,'-',' ')=REPLACE(c.color,'-',' ') AND v.size_label=c.size AND v.is_active=1
+          LEFT JOIN catalog_execution_prices ep ON ep.stock_position_id=s.id AND ep.category='adult' ORDER BY c.product_id,c.color,c.size
+          SQL
+
+          d1() {
+            jq -n --rawfile sql "$1" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query" > "$2"
+            jq -e '.success==true and .result[0].success==true' "$2" >/dev/null
+          }
+          d1 /tmp/pre.sql /tmp/pre.json
+          jq -c '.result[0].results[0]' /tmp/pre.json
+          jq -e '.result[0].results[0] | .valid_lines==13 and .distinct_variants==12 and .executions==3 and .retired_execution_matches==0 and .retired_variant_matches==0' /tmp/pre.json >/dev/null
+          d1 /tmp/execution.sql /tmp/execution.json
+          jq -c '.result[0].meta|{changes}' /tmp/execution.json
+          d1 /tmp/variant.sql /tmp/variant.json
+          jq -c '.result[0].meta|{changes}' /tmp/variant.json
+          d1 /tmp/verify.sql /tmp/verify.json
+          jq -c '.result[0].results[]' /tmp/verify.json
+          jq -e '.result[0].results | length==12 and all(.[]; .cost_price==null and .sale_price==null and .wholesale_sale_price==null and .stock==0)' /tmp/verify.json >/dev/null
+          echo MAIN_CATALOG_VARIANTS_CREATED_NO_PRICES_STOCK_OR_ORDER_WRITES
