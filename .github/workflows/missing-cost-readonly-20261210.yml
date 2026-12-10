@@ -1,0 +1,47 @@
+name: Read-only Main missing cost diagnosis
+on:
+  push:
+    branches: [ops/missing-cost-readonly-20261210]
+    paths: ['.github/workflows/missing-cost-readonly-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.ref == 'refs/heads/ops/missing-cost-readonly-20261210'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read-only selected order cost evidence (no customer data)
+        run: |
+          set -euo pipefail
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          SQL="$(cat <<'SQL'
+          WITH selected AS (
+           SELECT oi.id AS item_id,o.id AS order_id,o.external_id,o.sales_channel,o.order_date,o.shipping_status,
+           oi.product_id,oi.variant_id,oi.product_name_snapshot AS name,oi.material_snapshot AS material,oi.length_snapshot AS length,oi.audience_type AS audience,oi.gender_snapshot AS gender,oi.color_snapshot AS color,oi.size_snapshot AS size,oi.quantity,oi.unit_price,oi.line_total,oi.wholesale_unit_cost_snapshot AS saved_wholesale_cost,oi.is_workshop,oi.stock_writeoff_status,
+           p.name AS catalog_name,cv.product_id AS variant_product,cv.stock_position_id,cv.category AS variant_category,
+           ep.cost_price AS linked_cost,ep.sale_price AS linked_sale,ep.wholesale_sale_price AS linked_wholesale_sale,ep.updated_at AS catalog_price_updated,
+           (SELECT json_group_array(json_object('position',sp2.id,'material',sp2.material,'length',sp2.length,'category',ep2.category,'cost',ep2.cost_price,'sale',ep2.sale_price,'wholesale_sale',ep2.wholesale_sale_price,'updated',ep2.updated_at)) FROM catalog_stock_positions sp2 JOIN catalog_execution_prices ep2 ON ep2.stock_position_id=sp2.id WHERE sp2.product_id=oi.product_id) AS model_prices,
+           (SELECT json_group_array(json_object('cost',s.unit_cost,'qty',s.quantity,'variant',s.variant_id)) FROM retail_dispatch_cost_snapshots s WHERE s.order_id=o.id AND s.order_item_id=oi.id) AS dispatch_costs
+           FROM orders o JOIN order_items oi ON oi.order_id=o.id
+           LEFT JOIN catalog_products p ON p.id=oi.product_id
+           LEFT JOIN catalog_variants cv ON cv.id=oi.variant_id
+           LEFT JOIN catalog_stock_positions sp ON sp.id=cv.stock_position_id AND sp.product_id=cv.product_id
+           LEFT JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id AND ep.category=cv.category
+           WHERE o.id IN (2654,2660,2669,2674,2675,2679,2638,2590,2628) AND oi.quantity>0
+           AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
+           )
+           SELECT * FROM selected ORDER BY order_id,item_id LIMIT 150
+          SQL
+          )"
+          test "${SQL:0:4}" = WITH
+          if echo "$SQL" | sed -E "s/'[^']*'//g" | grep -Eiq '\b(UPDATE|DELETE|INSERT|DROP|ALTER|CREATE|REPLACE|ATTACH|DETACH|VACUUM)\b'; then exit 47; fi
+          jq -n --arg sql "$SQL" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query" >/tmp/cost.json
+          jq -e '.success==true and .result[0].success==true' /tmp/cost.json >/dev/null
+          jq -c '.result[0].results[]' /tmp/cost.json
+          echo MAIN_MISSING_COST_READ_ONLY_PASS
