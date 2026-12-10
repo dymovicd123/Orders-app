@@ -1,0 +1,106 @@
+name: Read-only December missing cost scope audit
+on:
+  push:
+    branches: [ops/missing-cost-scope-audit-20261210]
+    paths: ['.github/workflows/missing-cost-scope-audit-20261210.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.ref == 'refs/heads/ops/missing-cost-scope-audit-20261210'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read only cost coverage by model and cause
+        run: |
+          set -euo pipefail
+          grep -Fq '"name": "orders-app"' wrangler.jsonc
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          SQL="$(cat <<'SQL'
+          WITH selected AS (
+           SELECT id,sales_channel,total_amount,pricing_mode FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN '2026-12-01' AND '2026-12-10'
+          ), items AS (
+          SELECT oi.id AS itemId,oi.order_id AS orderId,o.sales_channel AS channel,
+           oi.product_id AS productId,oi.variant_id AS variantId,
+           COALESCE(NULLIF(TRIM(p.name),''),NULLIF(TRIM(oi.product_name_snapshot),''),'Без названия') AS name,
+           COALESCE(oi.material_snapshot,'') AS material,COALESCE(oi.length_snapshot,'') AS length,
+           COALESCE(oi.gender_snapshot,'') AS gender,COALESCE(oi.audience_type,'') AS category,
+           COALESCE(oi.color_snapshot,'') AS color,COALESCE(oi.size_snapshot,'') AS size,
+           oi.quantity,
+           CASE WHEN o.sales_channel='retail' THEN (
+            SELECT SUM((di.quantity-di.cancelled_quantity)*s.unit_cost)
+            FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id
+            LEFT JOIN retail_dispatch_cost_snapshots s ON s.dispatch_id=di.dispatch_id AND s.order_item_id=di.order_item_id
+            WHERE di.order_item_id=oi.id AND d.order_id=o.id AND d.status<>'cancelled' AND di.quantity>di.cancelled_quantity
+            HAVING SUM(di.quantity-di.cancelled_quantity)=oi.quantity
+             AND SUM(CASE WHEN s.dispatch_id IS NULL OR s.order_id<>o.id OR s.variant_id IS NOT oi.variant_id
+              OR di.variant_id IS NOT oi.variant_id OR s.source_type<>di.source_type OR s.quantity<>di.quantity
+              OR s.unit_price IS NOT oi.unit_price OR s.unit_cost IS NULL OR typeof(s.unit_cost)<>'integer' OR s.unit_cost<0 THEN 1 ELSE 0 END)=0
+           ) ELSE NULL END AS snapshotCostTotal,oi.unit_price AS price,oi.line_total AS lineTotal,oi.stock_writeoff_status AS stockStatus,
+           oi.wholesale_unit_cost_snapshot AS wholesaleCost,
+           (SELECT CASE WHEN COUNT(*)=1 AND typeof(MAX(ep.cost_price))='integer' AND MAX(ep.cost_price)>=0 THEN MAX(ep.cost_price) END
+           FROM catalog_variants cv JOIN catalog_stock_positions sp ON sp.id=cv.stock_position_id AND sp.product_id=cv.product_id
+           JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id AND ep.category=cv.category
+           WHERE cv.id=oi.variant_id AND cv.product_id=oi.product_id AND TRIM(COALESCE(oi.product_name_snapshot,''))=TRIM(p.name)) AS catalogCost, 
+          (SELECT CASE WHEN COUNT(*)=1 AND typeof(MAX(ep.cost_price))='integer' AND MAX(ep.cost_price)>=0 THEN MAX(ep.cost_price) END
+           FROM catalog_stock_positions sp JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id
+           JOIN catalog_products cp ON cp.id=sp.product_id
+           WHERE oi.variant_id IS NULL AND oi.product_id=sp.product_id
+           AND (TRIM(COALESCE(oi.product_name_snapshot,''))=TRIM(cp.name) OR (TRIM(COALESCE(oi.material_snapshot,''))<>'' AND TRIM(TRIM(oi.product_name_snapshot),'«»')=TRIM(oi.material_snapshot)||' — '||TRIM(cp.name)))
+           AND sp.material=COALESCE(NULLIF(TRIM(oi.material_snapshot),''),'СТАНДАРТ')
+           AND sp.length=COALESCE(NULLIF(TRIM(oi.length_snapshot),''),'СТАНДАРТ')
+           AND ep.category=CASE WHEN oi.audience_type IN ('adult','ADULT','ВЗРОСЛЫЙ','Взрослый','ВЗРОСЛАЯ') THEN 'adult'
+           WHEN oi.audience_type IN ('child','CHILD','KID','KIDS','ДЕТСКИЙ','Детский','ДЕТСКАЯ','ДЕТИ') THEN 'child' END)
+           AS executionCost, 
+          CASE WHEN o.sales_channel='retail' AND oi.is_workshop=1 THEN (SELECT CASE WHEN COUNT(*)>0 AND SUM(w.quantity)=oi.quantity AND SUM(CASE WHEN w.unit_cost IS NULL OR typeof(w.unit_cost)<>'integer' OR w.unit_cost<0 OR w.amount_delta IS NOT w.unit_cost*w.quantity
+            OR w.workshop_task_id IS NULL OR wt.id IS NULL OR wt.order_id IS NOT oi.order_id OR wt.order_item_id IS NOT oi.id
+            OR wt.status NOT IN ('done','ready') OR wt.quantity IS NOT w.quantity OR wt.product_id IS NOT oi.product_id OR wt.variant_id IS NOT oi.variant_id
+            OR w.external_order_id IS NOT o.external_id OR w.product_name_snapshot IS NOT oi.product_name_snapshot
+            OR wt.product_name_snapshot IS NOT oi.product_name_snapshot
+            OR CASE WHEN json_valid(w.details_snapshot) THEN
+              COALESCE(json_extract(w.details_snapshot,'$.gender'),'')<>COALESCE(oi.gender_snapshot,'') OR
+              COALESCE(json_extract(w.details_snapshot,'$.color'),'')<>COALESCE(oi.color_snapshot,'') OR
+              COALESCE(json_extract(w.details_snapshot,'$.size'),'')<>COALESCE(oi.size_snapshot,'') OR
+              COALESCE(json_extract(w.details_snapshot,'$.material'),'')<>COALESCE(oi.material_snapshot,'') OR
+              COALESCE(json_extract(w.details_snapshot,'$.length'),'')<>COALESCE(oi.length_snapshot,'')
+             ELSE 1 END
+            OR EXISTS(SELECT 1 FROM workshop_settlement_events a WHERE a.related_event_id=w.id AND a.event_type='price_adjustment')
+            THEN 1 ELSE 0 END)=0 THEN SUM(w.amount_delta) END
+            FROM workshop_settlement_events w LEFT JOIN workshop_tasks wt ON wt.id=w.workshop_task_id
+            WHERE w.order_id=oi.order_id AND w.order_item_id=oi.id AND w.event_type='completion'
+            AND NOT EXISTS(SELECT 1 FROM workshop_settlement_events r WHERE r.related_event_id=w.id AND r.event_type='completion_reversal')) END
+           AS workshopCostTotal,
+           EXISTS(SELECT 1 FROM exchange_order_item_price_corrections ec WHERE ec.order_item_id=oi.id) AS priceCorrected
+          FROM order_items oi JOIN orders o ON o.id=oi.order_id LEFT JOIN catalog_products p ON p.id=oi.product_id
+          WHERE oi.order_id IN (SELECT CAST(value AS INTEGER) FROM json_each((SELECT json_group_array(id) FROM selected))) AND oi.quantity>0 AND COALESCE(oi.stock_writeoff_status,'') NOT IN ('cancelled','replaced_edit','reversed_delete')
+          ), verified AS (
+           SELECT s.id FROM selected s LEFT JOIN items i ON i.orderId=s.id
+           WHERE s.pricing_mode='itemized_v1' AND s.sales_channel IN ('retail','wholesale')
+           GROUP BY s.id,s.total_amount
+           HAVING COALESCE(SUM(i.lineTotal),0)=s.total_amount AND SUM(CASE WHEN i.itemId IS NOT NULL AND (i.quantity<=0 OR i.price IS NULL OR i.price<0 OR i.quantity*i.price IS NOT i.lineTotal) THEN 1 ELSE 0 END)=0
+          ), missing AS (
+           SELECT i.*, CASE
+           WHEN i.productId IS NULL THEN 'unlinked_product'
+           WHEN NOT EXISTS(SELECT 1 FROM catalog_stock_positions sp WHERE sp.product_id=i.productId AND sp.material=COALESCE(NULLIF(TRIM(i.material),''),'СТАНДАРТ') AND sp.length=COALESCE(NULLIF(TRIM(i.length),''),'СТАНДАРТ')) THEN 'missing_execution'
+           WHEN NOT EXISTS(SELECT 1 FROM catalog_stock_positions sp JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id WHERE sp.product_id=i.productId AND sp.material=COALESCE(NULLIF(TRIM(i.material),''),'СТАНДАРТ') AND sp.length=COALESCE(NULLIF(TRIM(i.length),''),'СТАНДАРТ') AND ep.category=CASE WHEN i.category IN ('adult','ADULT','ВЗРОСЛЫЙ','Взрослый','ВЗРОСЛАЯ') THEN 'adult' WHEN i.category IN ('child','CHILD','KID','KIDS','ДЕТСКИЙ','Детский','ДЕТСКАЯ','ДЕТИ') THEN 'child' END AND ep.cost_price IS NOT NULL) THEN 'missing_catalog_cost'
+           WHEN i.channel='wholesale' THEN 'missing_wholesale_snapshot'
+           ELSE 'identity_or_evidence' END AS reason
+           FROM items i JOIN verified v ON v.id=i.orderId
+           WHERE CASE WHEN i.channel='wholesale' THEN i.wholesaleCost IS NULL ELSE COALESCE(i.snapshotCostTotal,i.workshopCostTotal,i.catalogCost,i.executionCost) IS NULL END
+           )
+           SELECT 'total' AS kind,'' AS channel,'' AS reason,'' AS name,'' AS material,'' AS length,'' AS category,COUNT(*) AS lines,COUNT(DISTINCT orderId) AS orders,COALESCE(SUM(quantity),0) AS units,COALESCE(SUM(lineTotal),0) AS revenue FROM missing
+           UNION ALL SELECT 'reason',channel,reason,'','','','',COUNT(*),COUNT(DISTINCT orderId),SUM(quantity),SUM(lineTotal) FROM missing GROUP BY channel,reason
+           UNION ALL SELECT 'model',channel,reason,name,material,length,category,COUNT(*),COUNT(DISTINCT orderId),SUM(quantity),SUM(lineTotal) FROM missing GROUP BY channel,reason,name,material,length,category
+           ORDER BY kind DESC,revenue DESC LIMIT 200
+          SQL
+          )"
+          test "${SQL:0:4}" = WITH
+          if echo "$SQL" | sed -E "s/'[^']*'//g" | grep -Eiq '\b(UPDATE|DELETE|INSERT|DROP|ALTER|CREATE|REPLACE|ATTACH|DETACH|VACUUM)\b'; then exit 47; fi
+          jq -n --arg sql "$SQL" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/query" >/tmp/audit.json
+          jq -e '.success==true and .result[0].success==true' /tmp/audit.json >/dev/null
+          jq -c '.result[0].results[]' /tmp/audit.json
+          echo COST_SCOPE_READ_ONLY_PASS
