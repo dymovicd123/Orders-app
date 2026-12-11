@@ -1,3 +1,4 @@
+import {OrderCreativeCorrection} from '../target/CreativePicker'
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import {useState} from 'react'
 import { projectOrderOperationalState } from '../../app/orderOperationalProjection'
@@ -32,6 +33,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
     renderOrderSourceAvailability,
     saveEditorPayment,
     saveSelectedOrder,
+    apiFetch,
     savingOrder,
     sectorStyle,
     selectedOrder,
@@ -46,6 +48,8 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
 
   const [itemPickerBlocking,setItemPickerBlocking]=useState(false)
   const [editorPickerRevision,setEditorPickerRevision]=useState(0)
+  const [creativePending,setCreativePending]=useState(false)
+  const [creativeBusy,setCreativeBusy]=useState(false)
   const projection = selectedOrder ? projectOrderOperationalState(selectedOrder, { isAdmin }) : null
   const itemizedMode = selectedOrder?.pricing_mode === 'itemized_v1'
   // The server rejects composition edits after any committed shipment, even
@@ -81,7 +85,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                   className="secondary compact back-action"
                   type="button"
                   onClick={closeOrderEditor}
-                  disabled={savingOrder}
+                  disabled={savingOrder||creativeBusy}
                 >
                   {editorReturnSector === 'workshop' ? 'Назад в цех' : 'Назад к таблице'}
                 </button>
@@ -135,6 +139,8 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                     </div>
                   </div>
     
+                  <section className="order-step-card">
+                    <div className="order-step-head"><div className="order-step-index">1</div><div><h3>Клиент и условия заказа</h3></div></div>
                   <div className="form-grid edit-grid">
                     <label>
                       <span>Дата</span>
@@ -154,26 +160,27 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                       />
                     </label>}
                     <label>
+                      <span>Имя клиента</span>
+                      <input
+                        value={editorDraft.customerName}
+                        onChange={(event) => updateEditorDraft('customerName', event.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Телефон клиента</span>
+                      <input type="tel"
+                        value={editorDraft.customerPhone}
+                        onChange={(event) => updateEditorDraft('customerPhone', event.target.value)}
+                      />
+                    </label>
+                    {editorOpen&&isAdmin&&projection?.canEdit&&selectedOrder.sales_channel!=='wholesale'&&<OrderCreativeCorrection key={selectedOrder.id+'-'+editorPickerRevision} apiFetch={apiFetch} orderId={selectedOrder.id} inline disabled={savingOrder} onPendingChange={setCreativePending} onBusyChange={setCreativeBusy}/>}
+                    <label>
                       <span>Город</span>
                       <SmartPickerInput
                         value={editorDraft.city}
                         onChange={(value) => updateEditorDraft('city', value)}
                         placeholder="Город"
                         options={suggestionValues.cities}
-                      />
-                    </label>
-                    <label>
-                      <span>Телефон</span>
-                      <input
-                        value={editorDraft.customerPhone}
-                        onChange={(event) => updateEditorDraft('customerPhone', event.target.value)}
-                      />
-                    </label>
-                    <label>
-                      <span>Имя клиента</span>
-                      <input
-                        value={editorDraft.customerName}
-                        onChange={(event) => updateEditorDraft('customerName', event.target.value)}
                       />
                     </label>
                     <label>
@@ -250,6 +257,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                     </label>
                   </div>
     
+                  </section>
                   {compositionLockedAfterShipping && <section className="mini-panel" role="status">
                     <div className="mini-panel-head"><h3>Состав заказа защищён после отправки</h3></div>
                     <p className="mini-panel-note">
@@ -568,13 +576,13 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                   </div>
     
                   <div className="actions form-bottom-actions">
-                    <button className="primary" type="button" onClick={saveSelectedOrder} disabled={savingOrder||Boolean(itemizedMode&&itemPickerBlocking)}>
+                    <button className="primary" type="button" onClick={saveSelectedOrder} disabled={savingOrder||Boolean(itemizedMode&&itemPickerBlocking)||creativePending}>
                       {savingOrder ? 'Сохраняю...' : 'Сохранить изменения'}
                     </button>
-                    <button className="secondary" type="button" onClick={() => { if(selectedOrder) setEditorDraft(createEditorDraft(selectedOrder));setEditorPickerRevision(v=>v+1);setItemPickerBlocking(false) }} disabled={savingOrder}>
+                    <button className="secondary" type="button" onClick={() => { if(selectedOrder) setEditorDraft(createEditorDraft(selectedOrder));setEditorPickerRevision(v=>v+1);setItemPickerBlocking(false) }} disabled={savingOrder||creativeBusy}>
                       Сбросить форму
                     </button>
-                    <button className="secondary back-action" type="button" onClick={closeOrderEditor} disabled={savingOrder}>
+                    <button className="secondary back-action" type="button" onClick={closeOrderEditor} disabled={savingOrder||creativeBusy}>
                       {editorReturnSector === 'workshop' ? 'Назад в цех' : 'Назад к таблице'}
                     </button>
                   </div>
