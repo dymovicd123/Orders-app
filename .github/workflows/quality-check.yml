@@ -129,6 +129,14 @@ jobs:
       - name: Read-only inventory of test usage and archived fixtures
         run: node scripts/audit-ci-test-usage-20261108.mjs
 
+      - name: Verify retail creatives and compact warehouse
+        if: github.base_ref == 'main'
+        run: |
+          node scripts/test-target-rnp-20261128.mjs
+          node scripts/test-target-creatives-20261211.mjs
+          node scripts/test-creative-editors-20261211.mjs
+          node scripts/test-compact-warehouse-20261211.mjs
+
       - name: Build application
         run: npm run build
 

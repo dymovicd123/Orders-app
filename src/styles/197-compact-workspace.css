@@ -1,0 +1,227 @@
+/* Collapsible account settings and compact stock overview. No data or workflow changes. */
+.erp-sidebar .access-role-card { padding: 6px !important; }
+.erp-sidebar .access-role-card .card-label { display: none !important; }
+.erp-sidebar .access-role-card .access-role-control { display: grid !important; grid-template-columns: minmax(0,1fr) !important; gap: 5px !important; }
+.erp-sidebar .account-settings-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.erp-sidebar .account-settings-toggle:hover { background: rgba(148,163,184,.12); }
+.erp-sidebar .account-settings-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.erp-sidebar .account-settings-identity { display: grid; gap: 1px; min-width: 0; }
+.erp-sidebar .account-settings-identity strong { overflow-wrap: anywhere; font-size: 13px; line-height: 1.25; }
+.erp-sidebar .account-settings-identity small { font-size: 11px; line-height: 1.25; opacity: .8; }
+.erp-sidebar .account-settings-toggle svg { flex: 0 0 auto; }
+.erp-sidebar .account-settings-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.erp-sidebar .access-role-actions[hidden] { display: none !important; }
+.erp-sidebar .access-role-actions:not([hidden]) { display: grid !important; grid-template-columns: minmax(0,1fr); gap: 4px; }
+@media (min-width: 821px) {
+  .erp-shell[data-sector="inventory"] .erp-topbar { min-height: 46px; padding-block: 6px; margin-bottom: 2px; }
+  .erp-shell[data-sector="inventory"] .erp-page-title { font-size: 1.25rem; }
+}
+@media (max-width: 820px) {
+  .erp-sidebar .account-settings-toggle { min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .erp-sidebar .account-settings-toggle { min-height: 44px; }
+}
+
+/* Only the warehouse overview and its shared task navigation are condensed. */
+#inventory.sector-inventory { padding: 12px !important; }
+#inventory > .inventory-compact-title { margin: 0 0 3px !important; padding: 0 !important; }
+#inventory > .inventory-compact-title .card-label { margin: 0; font-size: 11px; line-height: 1.2; }
+#inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px 8px !important;
+  margin: 3px 0 7px !important;
+  padding: 4px !important;
+  border-radius: 10px;
+}
+#inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-primary {
+  display: flex !important;
+  flex: 1 1 auto;
+  flex-direction: row;
+  flex-wrap: wrap !important;
+  gap: 3px !important;
+  padding: 0 !important;
+  min-width: 0;
+  width: auto;
+  overflow: visible !important;
+}
+#inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-primary > button {
+  display: inline-flex !important;
+  flex: 0 0 auto !important;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: auto !important;
+  min-width: 0 !important;
+  min-height: 35px !important;
+  height: auto !important;
+  padding: 6px 9px !important;
+  border-radius: 7px;
+  white-space: nowrap !important;
+  line-height: 1.2;
+}
+#inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-primary > button strong {
+  font-size: 12px !important;
+  line-height: 1.25;
+}
+#inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-secondary {
+  display: flex !important;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+#inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-secondary > button {
+  flex: 0 1 auto !important;
+  min-height: 35px !important;
+  padding: 5px 8px !important;
+  border-radius: 7px;
+  font-size: 11px !important;
+  line-height: 1.25;
+}
+#inventory .warehouse-w2-recovery b, #inventory .warehouse-receiving-nav-count {
+  min-width: 19px; height: 19px; padding: 0 4px; font-size: 10px; line-height: 19px;
+  margin: 0 !important;
+}
+
+#inventory .stock-v14-page { padding: 0 !important; min-width: 0; }
+#inventory .stock-v14-page .stock-v14-heading {
+  padding: 3px 0 0 !important;
+  margin: 0 0 6px !important;
+  gap: 6px 14px;
+  align-items: center;
+}
+#inventory .stock-v14-page .stock-v14-heading h3 { font-size: 18px; line-height: 1.2; margin: 0 0 2px; }
+#inventory .stock-v14-page .stock-v14-heading p { font-size: 12px; line-height: 1.35; margin: 0; }
+#inventory .stock-v14-page .stock-v14-location-tools {
+  padding: 4px 6px;
+  gap: 5px;
+  border-radius: 8px;
+  box-shadow: none;
+  width: auto;
+}
+#inventory .stock-v16-source-control { gap: 3px; min-width: 0; }
+#inventory .stock-v16-source-label { font-size: 11px; }
+#inventory .stock-v14-page .stock-v16-source-switch { padding: 2px; gap: 3px; border-radius: 7px; }
+#inventory .stock-v14-page .stock-v16-source-switch button {
+  min-height: 30px; min-width: 70px; padding: 4px 10px; font-size: 12px; border-radius: 5px;
+}
+#inventory .stock-v14-page .stock-v14-refresh {
+  min-height: 33px; padding: 5px 8px !important; margin-bottom: 0; border-radius: 7px !important;
+}
+#inventory .stock-v14-summary-label { margin: 0 0 5px; gap: 3px 7px; flex-wrap: wrap; }
+#inventory .stock-v14-page .inventory-calm-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+  margin: 0 0 9px !important;
+}
+#inventory .stock-v14-page .inventory-calm-summary > div {
+  grid-column: auto !important;
+  min-height: 0 !important;
+  padding: 7px 10px !important;
+  border-radius: 8px;
+  gap: 2px;
+}
+#inventory .stock-v14-page .inventory-calm-summary > div > strong { font-size: 21px; line-height: 1.12; margin: 0; }
+#inventory .stock-v14-page .inventory-calm-summary > div > span { font-size: 11px; line-height: 1.2; }
+#inventory .stock-v14-page .inventory-calm-summary > div > small { font-size: 10px; line-height: 1.25; }
+#inventory .stock-v14-page .inventory-calm-summary > details { padding: 5px 8px; border-radius: 7px; margin: 0; }
+#inventory .stock-v14-page .inventory-calm-summary > details summary { min-height: 22px; line-height: 22px; }
+
+#inventory .stock-v14-page .stock-v13-browse { border-radius: 11px; margin: 0; min-height: 0; box-shadow: none; }
+#inventory .stock-v14-page .stock-v13-master-head { padding: 9px 11px 7px; gap: 2px; }
+#inventory .stock-v14-page .stock-v14-master-controls { padding: 7px 9px; gap: 6px; }
+#inventory .stock-v14-page .stock-v13-master-item { padding: 7px 8px; gap: 3px 6px; border-radius: 7px; }
+#inventory .stock-v14-page .stock-v13-detail-header { padding: 10px 13px; gap: 8px; }
+#inventory .stock-v14-page .stock-v13-title > span { margin-bottom: 3px; }
+#inventory .stock-v14-page .stock-v13-title h3 { font-size: 17px; }
+#inventory .stock-v14-page .stock-v13-title p { margin-top: 3px; }
+#inventory .stock-v14-page .stock-v13-product-balances { gap: 6px; }
+#inventory .stock-v14-page .stock-v13-product-balances > div { padding: 6px 8px; gap: 2px; border-radius: 7px; }
+#inventory .stock-v14-page .stock-v13-product-balances strong { font-size: 17px; }
+#inventory .stock-v14-page .stock-v13-execution-list { padding: 8px 12px; gap: 7px; }
+#inventory .stock-v14-page .stock-v13-execution { border-radius: 8px; }
+#inventory .stock-v14-page .stock-v13-execution-title { padding: 6px 9px; }
+#inventory .stock-v14-page .stock-v13-color { padding: 7px 9px 8px; }
+#inventory .stock-v14-page .stock-v13-color-head { margin-bottom: 5px; gap: 8px; }
+#inventory .stock-v14-page .stock-v13-color-head strong { font-size: 12px; overflow-wrap: anywhere; }
+#inventory .stock-v14-page .stock-v13-size-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 158px), 1fr));
+  gap: 6px;
+}
+#inventory .stock-v14-page .stock-v13-size-card { max-width: 214px; border-radius: 7px; }
+#inventory .stock-v14-page .stock-v13-size-main { min-height: 0; padding: 7px 8px 5px; }
+#inventory .stock-v14-page .stock-v13-size-label { gap: 5px; font-size: 11px; }
+#inventory .stock-v14-page .stock-v13-size-label strong { font-size: 17px; overflow-wrap: anywhere; }
+#inventory .stock-v14-page .stock-v13-size-values { margin-top: 5px; gap: 4px; }
+#inventory .stock-v14-page .stock-v13-size-values > span { gap: 1px; }
+#inventory .stock-v14-page .stock-v13-size-values small { font-size: 10px; line-height: 1.2; overflow-wrap: anywhere; }
+#inventory .stock-v14-page .stock-v13-size-values b { font-size: 14px; line-height: 1.15; overflow-wrap: anywhere; }
+#inventory .stock-v14-page .stock-v13-size-free { padding-left: 5px; }
+#inventory .stock-v14-page .stock-v13-history { min-height: 28px; padding: 4px 8px; font-size: 11px; }
+#inventory .stock-v14-page .stock-v13-zero-disclosure { margin: 0 12px 9px; border-radius: 8px; }
+#inventory .stock-v14-page .stock-v13-zero-disclosure summary { padding: 7px 10px; min-height: 32px; }
+#inventory .stock-v14-page .stock-v13-zero-grid { gap: 5px; padding: 0 8px 8px; }
+#inventory .stock-v14-page .stock-v13-zero-grid button { padding: 6px 8px; }
+
+@media (max-width: 820px) {
+  #inventory.sector-inventory { padding: 8px !important; }
+  #inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] { display: grid !important; gap: 4px !important; }
+  #inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-primary {
+    flex-wrap: nowrap !important;
+    width: 100%;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    padding: 1px 0 3px !important;
+    scrollbar-width: thin;
+  }
+  #inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-primary > button,
+  #inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-secondary > button {
+    min-height: 44px !important;
+  }
+  #inventory .stock-v14-page .stock-v14-location-tools { width: 100%; justify-content: space-between; }
+  #inventory .stock-v14-page .stock-v16-source-switch button,
+  #inventory .stock-v14-page .stock-v14-refresh { min-height: 42px; }
+  #inventory .stock-v14-page .inventory-calm-summary > div { padding: 6px !important; }
+  #inventory .stock-v14-page .inventory-calm-summary > div > strong { font-size: clamp(16px, 4vw, 20px); }
+  #inventory .stock-v14-page .inventory-calm-summary > details summary { min-height: 34px; line-height: 34px; }
+  #inventory .stock-v14-page .stock-v13-detail-header { padding: 8px 9px; }
+  #inventory .stock-v14-page .stock-v13-execution-list { padding: 6px; }
+  #inventory .stock-v14-page .stock-v13-color { padding: 6px; }
+  #inventory .stock-v14-page .stock-v13-size-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 145px), 1fr)); }
+  #inventory .stock-v14-page .stock-v13-size-card { max-width: none; }
+  #inventory .stock-v14-page .stock-v13-history { min-height: 44px; }
+  #inventory .stock-v14-page .stock-v13-zero-disclosure { margin: 0 6px 8px; }
+  #inventory .stock-v14-page .stock-v13-zero-disclosure summary { min-height: 44px; }
+}
+@media (max-width: 360px) {
+  #inventory .stock-v14-page .stock-v13-size-grid { grid-template-columns: 1fr; }
+  #inventory .stock-v14-page .stock-v14-location-tools { justify-content: flex-start; }
+}
+@media (pointer: coarse) {
+  #inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-primary > button,
+  #inventory .warehouse-w2-navigation[data-cleanup-navigation="true"] .warehouse-w2-secondary > button,
+  #inventory .stock-v14-page .stock-v13-history { min-height: 44px !important; }
+}

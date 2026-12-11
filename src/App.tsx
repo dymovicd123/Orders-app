@@ -86,6 +86,7 @@ import './styles/1905-small-screen-acceptance.css'
 import './styles/192b1-warehouse-attention.css'
 import './styles/192c-arrival-recovery.css'
 import './styles/195-kaspi-orders.css'
+import './styles/197-compact-workspace.css'
 
 
 
@@ -212,6 +213,7 @@ function App() {
 
   const [returnedItemResolutionEventId, setReturnedItemResolutionEventId] = useState<number | null>(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const [authHasUsers, setAuthHasUsers] = useState(true)
   const [authBusy, setAuthBusy] = useState(false)
   const [authLogin, setAuthLogin] = useState('')
@@ -3617,25 +3619,25 @@ function removeDebtPayment(index: number) {
         <div className="erp-sidebar-card access-role-card">
           <div className="card-label">Аккаунт</div>
           <div className="access-role-control">
-            <div className="auth-user-card">
-              <strong>{authUser.displayName || authUser.managerName || authUser.login}</strong>
-              <span>@{authUser.login}{authUser.managerName ? ` · ${authUser.managerName}` : ''}</span>
-              <em>{isAdmin ? 'Администратор' : authUser?.employeeRole === 'Завсклад' ? 'Завсклад' : authUser?.employeeRole === 'Упаковщик' ? 'Упаковщик' : 'Менеджер'}</em>
-            </div>
-            <div className="access-role-actions">
+            <button type="button" className="account-settings-toggle" aria-expanded={accountSettingsOpen}
+              aria-controls="workspace-account-settings" onClick={() => setAccountSettingsOpen(open => !open)}>
+              <span className="account-settings-identity"><strong>{authUser.displayName || authUser.managerName || authUser.login}</strong><small>Настройки аккаунта</small></span>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+            </button>
+            <div className="access-role-actions" id="workspace-account-settings" hidden={!accountSettingsOpen}>
               <ThemeToggle/>
               {isAdmin ? (
                 <>
-                  <button className="secondary compact" type="button" onClick={storageMaintenance.openPanel}>
+                  <button className="secondary compact" type="button" onClick={() => { setAccountSettingsOpen(false); setMobileNavOpen(false); storageMaintenance.openPanel() }}>
                     Хранилище
                   </button>
-                  <button className="secondary compact" type="button" onClick={() => { setAuthUsersOpen(true); void loadAuthUsers() }}>
+                  <button className="secondary compact" type="button" onClick={() => { setAccountSettingsOpen(false); setMobileNavOpen(false); setAuthUsersOpen(true); void loadAuthUsers() }}>
                     Аккаунты
                   </button>
-                  <button className="secondary compact" type="button" onClick={()=>setAnalystIntegrationOpen(true)}>Интеграции</button>
+                  <button className="secondary compact" type="button" onClick={()=>{setAccountSettingsOpen(false);setMobileNavOpen(false);setAnalystIntegrationOpen(true)}}>Интеграции</button>
                 </>
               ) : null}
-              <button className="secondary compact" type="button" onClick={() => setPasswordChangeOpen(true)}>
+              <button className="secondary compact" type="button" onClick={() => { setAccountSettingsOpen(false); setMobileNavOpen(false); setPasswordChangeOpen(true) }}>
                 Сменить пароль
               </button>
               <button className="secondary compact" type="button" onClick={() => void logout()}>
@@ -4068,11 +4070,11 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && (orderPanel === 'create' || (wholesalePreview && orderPanel === 'wholesale-create'))} label="Создание заказа">
-        <CreateOrderSection key={orderPanel} ctx={{ wholesaleMode: orderPanel === 'wholesale-create', wholesaleCreateEnabled, addCreateItem, addCreatePayment, applyCreateProductPick, ChoicePills, createDraft, createOrderFromDraft, createPricing, createTotals, resetCreateOrderDraft, formatMoney, formatOrderItemDetails, formatOrderItemTitle, FriendlyNumberInput, ManagerPicker, normalizeAudienceTypeValue, normalizeSuggestion, orderBusy, orderPanelStyle, references, removeCreateItem, removeCreatePayment, renderOrderSizeSelect, renderOrderSourceAvailability, sectorStyle, setCreateDraft, setOrderPanel, SmartPickerInput, sourceLabel, suggestionValues, updateCreateDraft, updateCreateItem, updateCreatePayment }} />
+        <CreateOrderSection key={orderPanel} ctx={{ wholesaleMode: orderPanel === 'wholesale-create', wholesaleCreateEnabled, addCreateItem, addCreatePayment, applyCreateProductPick, ChoicePills, createDraft, createOrderFromDraft, createPricing, createTotals, resetCreateOrderDraft, formatMoney, formatOrderItemDetails, formatOrderItemTitle, FriendlyNumberInput, ManagerPicker, normalizeAudienceTypeValue, normalizeSuggestion, orderBusy, orderPanelStyle, references, removeCreateItem, removeCreatePayment, renderOrderSizeSelect, renderOrderSourceAvailability, sectorStyle, setCreateDraft, setOrderPanel, SmartPickerInput, sourceLabel, suggestionValues, updateCreateDraft, updateCreateItem, updateCreatePayment, apiFetch }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && orderPanel === 'edit'} label="Редактирование заказа">
-        <OrderEditorSection ctx={{ addEditorItem, addEditorPayment, applyEditorProductPick, ChoicePills, closeOrderEditor, createEditorDraft, editorDraft, editorFormRef, editorOpen, editorReturnSector, formatMoney, formatOrderItemTitle, FriendlyNumberInput, isAdmin: canManageOrderEdit, isArchivedOrderRecord, ManagerPicker, normalizeAudienceTypeValue, normalizeSuggestion, orderPanelStyle, references, removeEditorItem, removeEditorPayment, renderOrderSizeSelect, renderOrderSourceAvailability, saveEditorPayment, saveSelectedOrder, savingOrder, sectorStyle, selectedOrder, setEditorDraft, SmartPickerInput, sourceLabel, suggestionValues, updateEditorDraft, updateEditorItem, updateEditorPayment }} />
+        <OrderEditorSection ctx={{ addEditorItem, apiFetch, addEditorPayment, applyEditorProductPick, ChoicePills, closeOrderEditor, createEditorDraft, editorDraft, editorFormRef, editorOpen, editorReturnSector, formatMoney, formatOrderItemTitle, FriendlyNumberInput, isAdmin: canManageOrderEdit, isArchivedOrderRecord, ManagerPicker, normalizeAudienceTypeValue, normalizeSuggestion, orderPanelStyle, references, removeEditorItem, removeEditorPayment, renderOrderSizeSelect, renderOrderSourceAvailability, saveEditorPayment, saveSelectedOrder, savingOrder, sectorStyle, selectedOrder, setEditorDraft, SmartPickerInput, sourceLabel, suggestionValues, updateEditorDraft, updateEditorItem, updateEditorPayment }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && (orderPanel === 'list' || (orderPanel==='wholesale-list' && wholesalePreview && wholesalePage!==null))} label="Список заказов">

@@ -1,3 +1,4 @@
+import {handleCreativeRoute} from './domains/target-creatives.ts'
 import {handleAnalystMcp,handleAnalystKey} from './domains/analyst-mcp.ts'
 import {restrictWholesaleAccess} from './domains/wholesale-access-guard.ts'
 import {canAccessWholesale} from '../shared/wholesaleAccess.ts'
@@ -171,6 +172,7 @@ export default {
 
       if(url.pathname==='/api/analyst-mcp')return handleAnalystKey(env.DB,request,authUser);
       if(url.pathname.startsWith('/api/wholesale/'))return handleWholesaleRead(env.DB,request,authUser,env.WHOLESALE_ENABLED === 'true');
+      const creativeResponse=await handleCreativeRoute(env.DB,request,authUser);if(creativeResponse)return creativeResponse;
       if(url.pathname.startsWith('/api/target/')){
         const result=await handleTargetRoute(env.DB,request,authUser);if(result)return result;
       }
@@ -1076,7 +1078,7 @@ export default {
         const input = await readJson<OrderInput>(request);
         input.requestId = cleanText(input.requestId) || cleanText(request.headers.get('X-Idempotency-Key')) || undefined;
         try {
-          return json(await createOrder(env.DB, input, authUser, {allowWholesale:env.WHOLESALE_ENABLED === 'true'}), { status: 201 });
+          return json(await createOrder(env.DB, input, authUser, {allowWholesale:env.WHOLESALE_ENABLED === 'true',requireCreative:env.CREATIVE_REQUIRED === 'true'}), { status: 201 });
         } catch (error) {
           if (error instanceof OrderInputValidationError) {
             return json({ ok: false, code: error.code, message: error.message }, { status: error.status });
