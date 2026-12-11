@@ -13,6 +13,7 @@ export interface Env {
 
 
 export type OrderInput = {
+  creativeChoice?: string;
   salesChannel?: 'retail' | 'wholesale';
   requestId?: string;
   externalId?: string;
