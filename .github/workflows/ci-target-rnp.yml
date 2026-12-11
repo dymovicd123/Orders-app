@@ -4,6 +4,11 @@ on:
     branches: [branch2]
     paths:
       - 'worker/domains/target.ts'
+      - 'worker/domains/target-creatives.ts'
+      - 'shared/creativeMetrics.ts'
+      - 'src/features/target/**'
+      - 'migrations/0154_target_creatives.sql'
+      - 'scripts/test-target-creatives-20261211.mjs'
       - 'worker/domains/orders-write.ts'
       - 'worker/domains/references.ts'
       - 'src/features/sections/CreateOrderSection.tsx'
@@ -28,6 +33,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: node scripts/test-target-rnp-20261128.mjs
+      - run: node scripts/test-target-creatives-20261211.mjs
       - run: node scripts/test-required-order-customer-name-20261130.mjs
       - run: node scripts/test-order-metadata-client-name-snapshot-20261017.mjs
       - run: npm run build
