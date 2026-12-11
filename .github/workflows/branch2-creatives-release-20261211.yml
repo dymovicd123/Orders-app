@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b50f70c579658cd6fb8d8931ab6f8b5615910821
+          ref: 99d5c38dcbb3b0f416ca55df5f27cef16a5842fa
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
@@ -144,12 +144,12 @@ jobs:
             echo "LIVE_INDEX_MATCH $name $asset"
             curl -fsS --compressed --retry 3 "$host$asset" -o /tmp/"$name"-asset
             cmp "dist/client$asset" /tmp/"$name"-asset
-            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|desktop-nav-toggle' dist/client/assets >/tmp/"$name"-assets.txt
+            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle' dist/client/assets >/tmp/"$name"-assets.txt
             test -s /tmp/"$name"-assets.txt
             grep -R -q --include='*.js' 'Добавить крео' dist/client/assets
             grep -R -q --include='*.js' 'Выберите крео или источник' dist/client/assets
             grep -R -q --include='*.js' 'Изменить крео' dist/client/assets
-            grep -R -q --include='*.css' 'desktop-nav-toggle' dist/client/assets
+            grep -R -q --include='*.css' 'account-settings-toggle' dist/client/assets
             while IFS= read -r file; do
               matched=0
               for attempt in 1 2 3; do
@@ -174,6 +174,6 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 b50f70c579658cd6fb8d8931ab6f8b5615910821 b62060a3b8f21ba2b75c4bdac5303288069da1a5 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 99d5c38dcbb3b0f416ca55df5f27cef16a5842fa e26dc8e3d64ff953436c2021351989b16e42c81e orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
           echo CREATIVE_BRANCH2_ONLY_RELEASE_VERIFIED
