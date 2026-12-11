@@ -1,8 +1,10 @@
+import {creativeTargetAllowed} from './target-creatives.ts'
 import {json} from '../core/http.ts'
 import type {AuthUser} from '../core/types.ts'
 import {monthDates,validDate,validateMetrics,metricKeys,summarize,type Campaign,type Daily} from '../../shared/targetMetrics.ts'
 export const isTargetUser=(user:AuthUser|null)=>user?.role!=='admin'&&user?.employeeRole==='Таргетолог'
 export const targetAllowedPath=(path:string,method:string)=>(
+ creativeTargetAllowed(path,method)||
  (path==='/api/target/month'&&method==='GET')||
  (path==='/api/target/day'&&method==='PUT')||
  (path==='/api/auth/me'&&method==='GET')||

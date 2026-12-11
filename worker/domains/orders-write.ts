@@ -1,3 +1,5 @@
+import {parseCreativeChoice} from '../../shared/creativeMetrics.ts'
+import {validateOrderCreative,saveCreatedOrderCreative} from './target-creatives.ts'
 import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
 import { readWholesaleOrderItemCost, normalizeSalesChannel, isWholesaleOrder, readWholesaleCostSnapshots } from './wholesale-margin.ts'
 import { normalizeDeliveryExpenses, requireDeliveryExpenseSchema, saveCreatedOrderDeliveryExpenses, type DeliveryExpense } from './delivery-expenses.ts'
@@ -714,11 +716,15 @@ async function markCreateCustomerOrderCount(
 }
 
 
-export async function createOrder(db: D1Database, input: OrderInput, actor?: AuthUser | null, options: { allowWholesale?: boolean } = {}) {
+export async function createOrder(db: D1Database, input: OrderInput, actor?: AuthUser | null, options: { allowWholesale?: boolean; requireCreative?: boolean } = {}) {
   let requestedChannel: 'retail' | 'wholesale';
   try { requestedChannel = normalizeSalesChannel(input.salesChannel) }
   catch { throw new OrderInputValidationError('Неизвестное направление продаж.'); }
   const wholesale = requestedChannel === 'wholesale';
+  if(wholesale&&input.creativeChoice!==undefined)throw new OrderInputValidationError('Крео для оптовки пока недоступны.');
+  if(!wholesale&&(options.requireCreative||input.creativeChoice!==undefined)){
+    try{parseCreativeChoice(input.creativeChoice)}catch{throw new OrderInputValidationError('Выберите крео, «Без таргета» или «Неизвестно».');}
+  }
   // The HTTP route enables creation only through an explicit deployment flag.
   if (wholesale) {
     if (!options.allowWholesale) throw new OrderInputValidationError('Создание оптовых заказов пока недоступно.');
@@ -1048,6 +1054,8 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         await assertCreateOrderShortageDecisions(db, normalizedItems, preResolvedCatalog);
         const wholesaleUnitCosts = wholesale ? await Promise.all(preResolvedCatalog.map((identity,index) =>
           readWholesaleOrderItemCost(db, identity.productId || 0, identity.variantId || 0, normalizedItems[index]))) : undefined;
+        let creative:Awaited<ReturnType<typeof validateOrderCreative>>|undefined;
+        if(input.creativeChoice!==undefined){try{creative=await validateOrderCreative(db,requestedChannel,input.creativeChoice)}catch(error){throw new OrderInputValidationError(error instanceof Error?error.message:'Проверьте крео.')}}
         const customerId = await upsertCustomerIdentityForOrderCreate(db, customerPhone, customerName, city, createdAt);
         plan = {
           externalId,
@@ -1068,6 +1076,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
           normalizedPayments,
           deliveryExpenses,
           deliveryExpenseActorId:actor?.id??null,
+          ...(creative?{creative,creativeActorId:actor?.id??null}:{}),
           ...(wholesale ? {salesChannel:'wholesale',wholesaleActorId:actor!.id,wholesaleUnitCosts} : {}),
           pricingMode,
           itemizedWritePlan,
@@ -1192,6 +1201,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
     }
 
     await saveCreatedOrderDeliveryExpenses(db,orderId,(plan.deliveryExpenses||[]) as DeliveryExpense[],plan.deliveryExpenseActorId??null,criticalOperation);
+    if(plan.creative)await saveCreatedOrderCreative(db,orderId,externalId,requestedChannel,plan.creative,plan.creativeActorId??null,criticalOperation);
     const stockResults = Array.isArray(insertedContent?.stockResults) ? insertedContent.stockResults : [];
     const workshopCount = Math.max(0, toInt(insertedContent?.workshopCount, normalizedItems.filter(item => item.isWorkshop).length));
     const response = {

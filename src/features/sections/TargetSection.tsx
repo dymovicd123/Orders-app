@@ -1,3 +1,4 @@
+import {CreativeSection} from '../target/CreativeSection'
 import {useEffect,useState} from 'react'
 import {blankMetrics,indicators,metricKeys,monthDates,summarize,type Campaign,type Daily,type MetricKey,type Metrics} from '../../../shared/targetMetrics'
 import '../../styles/target-rnp.css'
@@ -50,6 +51,7 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'nu
 const empty=()=>Object.fromEntries(metricKeys.map(k=>[k,''])) as Record<MetricKey,string>
 const strings=(m:Metrics)=>Object.fromEntries(metricKeys.map(k=>[k,m[k]===null?'':String(m[k]!/(money(k)?100:1))])) as Record<MetricKey,string>
 export function TargetSection({apiFetch}:Props){
+ const [creativeMode,setCreativeMode]=useState(false)
  const [month,setMonth]=useState(today().slice(0,7)),[type,setType]=useState<Campaign>('messages')
  const [overview,setOverview]=useState(true),[ready,setReady]=useState(false)
  const [business,setBusiness]=useState<Business|null>(null)
@@ -84,10 +86,11 @@ export function TargetSection({apiFetch}:Props){
   }catch(e){setError(e instanceof Error?e.message:'Ошибка сохранения.')}finally{setSaving(false)}
  }
  const cell=(r:Metrics,k:MetricKey)=>fmt(r[k]===null?null:r[k]!/(money(k)?100:1),money(k)?2:0)
+ if(creativeMode)return <CreativeSection apiFetch={apiFetch} onBack={()=>setCreativeMode(false)}/>
  return <section className="target-rnp card">
   {pendingChange&&<div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-label="Несохранённые изменения" onKeyDown={e=>{if(e.key==='Escape')setPendingChange(null)}}><h3>Несохранённые изменения</h3><p>Отбросить введённые данные и перейти к другой записи?</p><div className="modal-actions"><button type="button" className="secondary" autoFocus onClick={()=>setPendingChange(null)}>Продолжить ввод</button><button type="button" className="danger" onClick={()=>{const action=pendingChange;setPendingChange(null);action()}}>Отбросить</button></div></section></div>}
   <div className="target-head"><div><h2>Таргет / РНП</h2></div><label>Месяц<input type="month" value={month} max={today().slice(0,7)} disabled={saving} onChange={e=>{if(e.target.value)change(()=>setMonth(e.target.value))}}/></label><button className="secondary" disabled={saving||loading} onClick={()=>change(()=>setReload(n=>n+1))}>Обновить</button></div>
-  <div className="target-tabs"><button className={overview?'primary':'secondary'} disabled={saving} onClick={()=>{if(!overview)change(()=>{setOverview(true);if(type==='wholesale')setType('messages')})}}>Общие результаты</button>{([['messages','Обычный таргет'],['traffic','Переход'],['wholesale','Оптовка']] as const).map(([id,name])=><button key={id} className={!overview&&type===id?'primary':'secondary'} disabled={saving} onClick={()=>{if(overview||type!==id)change(()=>{setOverview(false);setType(id)})}}>{name}</button>)}</div>
+  <div className="target-tabs"><button className={overview?'primary':'secondary'} disabled={saving} onClick={()=>{if(!overview)change(()=>{setOverview(true);if(type==='wholesale')setType('messages')})}}>Общие результаты</button>{([['messages','Обычный таргет'],['traffic','Переход'],['wholesale','Оптовка']] as const).map(([id,name])=><button key={id} className={!overview&&type===id?'primary':'secondary'} disabled={saving} onClick={()=>{if(overview||type!==id)change(()=>{setOverview(false);setType(id)})}}>{name}</button>)}<button type="button" className="secondary" disabled={saving} onClick={()=>change(()=>setCreativeMode(true))}>Крео</button></div>
   {overview?(loading?<p>Загрузка…</p>:business?<>{wholesaleOverview&&<div className="target-summary"><div className="summary-card"><span>Общий внесённый рекламный расход</span><strong>{enteredBudget(business.budget===null&&wholesaleOverview.business.budget===null?null:(business.budget??0)+(wholesaleOverview.business.budget??0))}</strong><small>{business.complete&&wholesaleOverview.business.complete?'Бюджеты заполнены':'По внесённым данным'}</small></div><div className="summary-card"><span>Розница</span><strong>{enteredBudget(business.budget)}</strong></div><div className="summary-card"><span>Оптовка</span><strong>{enteredBudget(wholesaleOverview.business.budget)}</strong></div></div>}<BusinessOverview business={business}/></>:<p className="muted-note">Нет данных для общей сводки. Обновите месяц.</p>):<>
   {type==='wholesale'&&!loading&&business&&<WholesaleOverview business={business} summary={summary}/>}
   {type==='wholesale'&&!loading&&!ready&&<p className="error" role="alert">Оптовая реклама пока недоступна.</p>}

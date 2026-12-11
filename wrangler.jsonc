@@ -29,7 +29,8 @@
     "nodejs_compat"
   ],
   "vars": {
-    "RETURN_V2_ENABLED": "true"
+    "RETURN_V2_ENABLED": "true",
+    "CREATIVE_REQUIRED": "true"
   },
   "keep_vars": true
 }
