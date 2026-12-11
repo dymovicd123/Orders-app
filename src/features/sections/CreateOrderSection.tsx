@@ -1,5 +1,6 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import {useEffect,useState} from 'react'
+import {CreativePicker} from '../target/CreativePicker'
 import { DeliveryExpenseFields } from '../orders/DeliveryExpenseFields'
 import {pickerKey,type OrderPickerChoice,type SourceKey} from '../orders/MainOrderSourcePicker'
 import {MainClothingSourcePicker} from '../orders/MainClothingSourcePicker'
@@ -11,6 +12,7 @@ type SectionContext = Record<string, any>
 
 export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
   const {
+    apiFetch,
     wholesaleMode = false,
     wholesaleCreateEnabled = false,
     addCreateItem,
@@ -189,6 +191,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       placeholder="Например: +7 777 123 45 67"
                     />
                   </label>
+                  <CreativePicker apiFetch={apiFetch} channel={wholesaleMode?'wholesale':'retail'} value={createDraft.creativeChoice||'unknown'} onChange={value=>setCreateDraft(draft=>({...draft,creativeChoice:value}))} disabled={orderBusy}/>
                   <label>
                     <span>Город</span>
                     <SmartPickerInput

@@ -269,6 +269,7 @@ export function createOrderCreationActions({
         ...(wholesale ? {salesChannel:'wholesale' as const} : {managerId: createDraft.managerId || undefined,managerName: createDraft.managerName}),
         customerPhone: createDraft.customerPhone,
         customerName: String(createDraft.customerName || '').trim(),
+        creativeChoice: createDraft.creativeChoice || 'unknown',
         city: createDraft.city,
         deliveryType: createDraft.deliveryType,
         orderPaymentMethod,
