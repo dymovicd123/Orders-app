@@ -20,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 01004c972da4c3c78c775b01f0d47a92eb688274
+          ref: d6b10fcf3817416bda9fb216c9f7df7052f415ed
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - name: Add creative attribution tables and publish only Branch2
+      - name: Verify existing creative schema and publish only Branch2
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
@@ -98,6 +98,7 @@ jobs:
             npm ci --no-audit --no-fund
             node scripts/test-target-rnp-20261128.mjs
             node scripts/test-target-creatives-20261211.mjs
+            node scripts/test-creative-editors-20261211.mjs
             node scripts/test-automatic-profit-20261205.mjs
             node scripts/test-analyst-mcp-20261206.mjs
             rm -rf dist
@@ -111,11 +112,10 @@ jobs:
             test "$(git rev-parse FETCH_HEAD)" = "$commit"
             test "$name" = orders-app-branch2
             test "$db" = "$TEST_DB"
-            # Only new independent tables are created; existing rows are untouched.
+            # Existing creative schema is checked read-only; no migration or data writes.
             d1query() {
               jq -n --arg sql "$1" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query"
             }
-            d1query "$(cat migrations/0154_target_creatives.sql)" | jq -e '.success==true and (.result|length)>0 and all(.result[];.success==true)' >/dev/null
             d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('target_creatives','order_creative_attribution')" | jq -e '.success==true and .result[0].results[0].n==2'
             d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='target_creative_daily'" | jq -e '.success==true and .result[0].results[0].n==0'
             d1query "SELECT COUNT(*) AS n FROM pragma_table_info('order_creative_attribution') WHERE name IN ('order_ref','creative_id','sales_channel','kind','revision')" | jq -e '.success==true and .result[0].results[0].n==5'
@@ -143,10 +143,11 @@ jobs:
             echo "LIVE_INDEX_MATCH $name $asset"
             curl -fsS --compressed --retry 3 "$host$asset" -o /tmp/"$name"-asset
             cmp "dist/client$asset" /tmp/"$name"-asset
-            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник' dist/client/assets >/tmp/"$name"-assets.txt
+            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео' dist/client/assets >/tmp/"$name"-assets.txt
             test -s /tmp/"$name"-assets.txt
             grep -R -q --include='*.js' 'Добавить крео' dist/client/assets
             grep -R -q --include='*.js' 'Выберите крео или источник' dist/client/assets
+            grep -R -q --include='*.js' 'Изменить крео' dist/client/assets
             while IFS= read -r file; do
               matched=0
               for attempt in 1 2 3; do
@@ -171,6 +172,6 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 01004c972da4c3c78c775b01f0d47a92eb688274 af9d5813db69d6d7144c7be15ce822be1617182a orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 d6b10fcf3817416bda9fb216c9f7df7052f415ed a4e8a0b826a30621b91680117dee2165a823b45b orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
           echo CREATIVE_BRANCH2_ONLY_RELEASE_VERIFIED
