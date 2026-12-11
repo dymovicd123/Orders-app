@@ -163,7 +163,7 @@ const { createOrderCreationActions } = await import(
 const initialDraft = createEmptyOrderDraft()
 let createDraft = {
   ...initialDraft,
-  customerName:'Тестовый клиент', customerPhone:'77010000001',
+  customerName:'Тестовый клиент', customerPhone:'77010000001', creativeChoice:'unknown',
   managerId: 7,
   managerName: 'QA MANAGER',
   orderDate: '2026-11-08',
@@ -223,6 +223,7 @@ assert.equal(capturedRequests[0].options.headers['X-Idempotency-Key'], 'qa-safe-
 const payload = JSON.parse(capturedRequests[0].options.body)
 assert.equal(payload.requestId, 'qa-safe-create-1')
 assert.equal(payload.orderDate, '2026-11-05')
+assert.equal(payload.creativeChoice, 'unknown')
 assert.equal(payload.pricingMode, 'itemized_v1')
 assert.equal(payload.items[0].unitPrice, 10000)
 assert.equal(payload.items[0].catalogPriceSnapshot, null)
