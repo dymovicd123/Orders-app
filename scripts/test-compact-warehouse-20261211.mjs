@@ -21,6 +21,8 @@ const inventoryStyles=[...inventory.matchAll(/import '\.\.\/\.\.\/styles\/([^']+
 const fixture=[
  "import React,{useState} from 'react'",
  "import {createRoot} from 'react-dom/client'",
+ "import './src/index.css'",
+ "import './src/features/theme/theme.css'",
  ...appStyles,
  "import {renderInventoryOverviewPanel} from './src/features/inventory/views/renderInventoryOverviewPanel'",
  ...inventoryStyles,
@@ -48,7 +50,7 @@ const q=s=>document.querySelector(s), rect=s=>q(s).getBoundingClientRect();
  check(metric.height<=90,'compact point summary '+metric.height);
  check(desktop?nav.height<=44:nav.height>=44,'navigation target '+nav.height);
  check(desktop?variant.height<=112&&variant.width<=215:variant.width<=innerWidth,'variant density '+variant.width+'x'+variant.height);
- check(rect('.inventory-calm-summary').right<=innerWidth+1&&rect('.stock-v13-browse').right<=innerWidth+1,'overview fits viewport');
+ check(rect('.inventory-calm-summary').right<=innerWidth+1&&rect('.stock-v13-browse').right<=innerWidth+1,'overview fits viewport: summary='+rect('.inventory-calm-summary').right+' browse='+rect('.stock-v13-browse').right+' client='+document.documentElement.clientWidth);
  check(document.documentElement.scrollWidth<=innerWidth+2,'no document horizontal overflow');
  check(q('.stock-v13-size-free b').textContent==='5','stock values retained');
  q('.stock-v13-size-main').click();q('.stock-v13-history').click();check(window.clicked===1&&window.historyClicked===1,'variant detail and history clicks');
