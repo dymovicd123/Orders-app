@@ -213,6 +213,7 @@ function App() {
 
   const [returnedItemResolutionEventId, setReturnedItemResolutionEventId] = useState<number | null>(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const [authHasUsers, setAuthHasUsers] = useState(true)
   const [authBusy, setAuthBusy] = useState(false)
   const [authLogin, setAuthLogin] = useState('')
@@ -848,22 +849,19 @@ function App() {
   useEffect(() => {
     document.body.classList.toggle('mobile-nav-open', mobileNavOpen)
 
-    const desktop = window.matchMedia('(min-width: 821px)')
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && mobileNavOpen) {
-        setMobileNavOpen(false)
-        if (desktop.matches) document.getElementById('desktop-workspace-menu-toggle')?.focus()
-      }
+      if (event.key === 'Escape') setMobileNavOpen(false)
     }
-    const handleBreakpointChange = () => setMobileNavOpen(false)
-    if (mobileNavOpen && desktop.matches) document.getElementById('workspace-menu-close')?.focus()
+    const handleResize = () => {
+      if (window.innerWidth > 820) setMobileNavOpen(false)
+    }
 
     window.addEventListener('keydown', handleKeyDown)
-    desktop.addEventListener('change', handleBreakpointChange)
+    window.addEventListener('resize', handleResize)
     return () => {
       document.body.classList.remove('mobile-nav-open')
       window.removeEventListener('keydown', handleKeyDown)
-      desktop.removeEventListener('change', handleBreakpointChange)
+      window.removeEventListener('resize', handleResize)
     }
   }, [mobileNavOpen])
 
@@ -3606,15 +3604,11 @@ function removeDebtPayment(index: number) {
         </div>
         <button
           className="mobile-nav-toggle"
-          id="workspace-menu-close"
           type="button"
           aria-expanded={mobileNavOpen}
           aria-controls="primary-workspace-navigation"
           aria-label={mobileNavOpen ? 'Закрыть меню разделов' : 'Открыть меню разделов'}
-          onClick={() => {
-            setMobileNavOpen((open) => !open)
-            if (mobileNavOpen && window.innerWidth > 820) document.getElementById('desktop-workspace-menu-toggle')?.focus()
-          }}
+          onClick={() => setMobileNavOpen((open) => !open)}
         >
           <span className="mobile-nav-toggle-icon" aria-hidden="true"><i /><i /><i /></span>
           <span>{mobileNavOpen ? 'Закрыть' : 'Разделы'}</span>
@@ -3624,25 +3618,25 @@ function removeDebtPayment(index: number) {
         <div className="erp-sidebar-card access-role-card">
           <div className="card-label">Аккаунт</div>
           <div className="access-role-control">
-            <div className="auth-user-card">
-              <strong>{authUser.displayName || authUser.managerName || authUser.login}</strong>
-              <span>@{authUser.login}{authUser.managerName ? ` · ${authUser.managerName}` : ''}</span>
-              <em>{isAdmin ? 'Администратор' : authUser?.employeeRole === 'Завсклад' ? 'Завсклад' : authUser?.employeeRole === 'Упаковщик' ? 'Упаковщик' : 'Менеджер'}</em>
-            </div>
-            <div className="access-role-actions">
+            <button type="button" className="account-settings-toggle" aria-expanded={accountSettingsOpen}
+              aria-controls="workspace-account-settings" onClick={() => setAccountSettingsOpen(open => !open)}>
+              <span className="account-settings-identity"><strong>{authUser.displayName || authUser.managerName || authUser.login}</strong><small>Настройки аккаунта</small></span>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+            </button>
+            <div className="access-role-actions" id="workspace-account-settings" hidden={!accountSettingsOpen}>
               <ThemeToggle/>
               {isAdmin ? (
                 <>
-                  <button className="secondary compact" type="button" onClick={() => { setMobileNavOpen(false); storageMaintenance.openPanel() }}>
+                  <button className="secondary compact" type="button" onClick={() => { setAccountSettingsOpen(false); setMobileNavOpen(false); storageMaintenance.openPanel() }}>
                     Хранилище
                   </button>
-                  <button className="secondary compact" type="button" onClick={() => { setMobileNavOpen(false); setAuthUsersOpen(true); void loadAuthUsers() }}>
+                  <button className="secondary compact" type="button" onClick={() => { setAccountSettingsOpen(false); setMobileNavOpen(false); setAuthUsersOpen(true); void loadAuthUsers() }}>
                     Аккаунты
                   </button>
-                  <button className="secondary compact" type="button" onClick={()=>{setMobileNavOpen(false);setAnalystIntegrationOpen(true)}}>Интеграции</button>
+                  <button className="secondary compact" type="button" onClick={()=>{setAccountSettingsOpen(false);setMobileNavOpen(false);setAnalystIntegrationOpen(true)}}>Интеграции</button>
                 </>
               ) : null}
-              <button className="secondary compact" type="button" onClick={() => { setMobileNavOpen(false); setPasswordChangeOpen(true) }}>
+              <button className="secondary compact" type="button" onClick={() => { setAccountSettingsOpen(false); setMobileNavOpen(false); setPasswordChangeOpen(true) }}>
                 Сменить пароль
               </button>
               <button className="secondary compact" type="button" onClick={() => void logout()}>
@@ -3680,10 +3674,7 @@ function removeDebtPayment(index: number) {
         type="button"
         aria-label="Закрыть меню разделов"
         tabIndex={mobileNavOpen ? 0 : -1}
-        onClick={() => {
-          setMobileNavOpen(false)
-          if (window.innerWidth > 820) document.getElementById('desktop-workspace-menu-toggle')?.focus()
-        }}
+        onClick={() => setMobileNavOpen(false)}
       />
 
       {stockHandoverOrder ? (
@@ -3979,12 +3970,6 @@ function removeDebtPayment(index: number) {
 
       <div className="erp-main" ref={mainScrollRef}>
         <header className="erp-topbar">
-          <button id="desktop-workspace-menu-toggle" className="secondary compact desktop-nav-toggle" type="button"
-            aria-expanded={mobileNavOpen} aria-controls="primary-workspace-navigation" aria-label="Открыть меню разделов"
-            onClick={() => setMobileNavOpen(true)}>
-            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
-            <span>Разделы</span>
-          </button>
           <div className="erp-page-context">
             <div className="erp-page-kicker">Рабочий раздел</div>
             <h2 className="erp-page-title">{activeSector==='orders'&&inWholesaleWorkspace?'Оптовые заказы':pageTitle.title}</h2>
