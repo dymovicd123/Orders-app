@@ -149,7 +149,7 @@ export function useApiClient({ accessRole, targetOnly=false, setError, setMessag
     const method = String(init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const safeRead = method === 'GET' || method === 'HEAD'
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
-    if(targetOnly){const path=new URL(url,window.location.origin).pathname;if(!['/api/target/month','/api/target/day','/api/target/creatives','/api/target/creative-day','/api/target/creative-buyers','/api/auth/me','/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/change-password'].includes(path)&&!/^\/api\/target\/creatives\/\d+$/.test(path))return new Response(JSON.stringify({ok:false,message:'Доступен только Таргет.'}),{status:403,headers:{'Content-Type':'application/json'}})}
+    if(targetOnly){const path=new URL(url,window.location.origin).pathname;if(!['/api/target/month','/api/target/day','/api/target/creatives','/api/target/creative-buyers','/api/auth/me','/api/auth/status','/api/auth/login','/api/auth/logout','/api/auth/change-password'].includes(path)&&!/^\/api\/target\/creatives\/\d+$/.test(path))return new Response(JSON.stringify({ok:false,message:'Доступен только Таргет.'}),{status:403,headers:{'Content-Type':'application/json'}})}
     const managedInventory = prepareManagedInventoryWrite(method, url, init.body, headers, prepareCriticalRequest)
     // A stock shortage is not a reason to reject creating/editing an order. If the operator supplied
     // a physical count, preserve it. Otherwise the write explicitly records the existing

@@ -1,10 +1,9 @@
 import {json} from '../core/http.ts'
 import type {AuthUser} from '../core/types.ts'
 import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
-import {monthDates,validDate} from '../../shared/targetMetrics.ts'
+import {monthDates} from '../../shared/targetMetrics.ts'
 import {parseCreativeChoice,type CreativeOption,type CreativeChannel} from '../../shared/creativeMetrics.ts'
 
-const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 const stamp=()=>new Date().toISOString()
 const channel=(v:unknown):CreativeChannel=>{if(v==='retail'||v==='wholesale')return v;throw Error('Выберите розницу или оптовку.')}
 const natural=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0
@@ -13,7 +12,6 @@ const optionSql='SELECT id,name,link,archived,revision FROM target_creatives WHE
 export const creativeTargetAllowed=(path:string,method:string)=>
  (path==='/api/target/creatives'&&['GET','POST'].includes(method))||
  (/^\/api\/target\/creatives\/\d+$/.test(path)&&method==='PATCH')||
- (path==='/api/target/creative-day'&&method==='PUT')||
  (path==='/api/target/creative-buyers'&&method==='GET')
 export async function validateOrderCreative(db:D1Database,ch:CreativeChannel,raw:unknown){
  const choice=parseCreativeChoice(raw)
@@ -53,11 +51,6 @@ export const creativeRollupSql=creativeHistorySql+`
 export const creativeBuyersSql=creativeHistorySql+`
  SELECT customer_id AS customerId,MAX(customer_name) AS name,COUNT(*) AS orders,SUM(total_amount) AS sales,MAX(order_date) AS lastOrder
  FROM attributed WHERE choice=?4 AND customer_id>0 GROUP BY customer_id ORDER BY lastOrder DESC,customer_id DESC LIMIT ?5 OFFSET ?6`
-export const saveCreativeDaySql=`WITH incoming AS MATERIALIZED (SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.leads') AS leads,json_extract(value,'$.revision') AS rev FROM json_each(?1)),
- valid AS MATERIALIZED (SELECT i.* FROM incoming i JOIN target_creatives c ON c.id=i.id AND c.sales_channel=?2 LEFT JOIN target_creative_daily d ON d.creative_id=i.id AND d.business_date=?3 WHERE COALESCE(d.revision,0)=i.rev)
- INSERT INTO target_creative_daily(creative_id,business_date,leads,revision,updated_at,updated_by)
- SELECT id,?3,leads,rev+1,?4,?5 FROM valid WHERE (SELECT COUNT(*) FROM valid)=(SELECT COUNT(*) FROM incoming)
- ON CONFLICT(creative_id,business_date) DO UPDATE SET leads=excluded.leads,revision=excluded.revision,updated_at=excluded.updated_at,updated_by=excluded.updated_by`
 export async function handleCreativeRoute(db:D1Database,request:Request,user:AuthUser|null){
  const url=new URL(request.url),path=url.pathname,method=request.method
  const orderMatch=path.match(/^\/api\/orders\/(\d+)\/creative$/)
@@ -101,12 +94,11 @@ export async function handleCreativeRoute(db:D1Database,request:Request,user:Aut
   }
   if(path==='/api/target/creatives'&&method==='GET'){
    const ch=channel(url.searchParams.get('channel')),dates=monthDates(url.searchParams.get('month')||''),end=dates.at(-1)!
-   const [options,days,stats]=await Promise.all([
+   const [options,stats]=await Promise.all([
     db.prepare(optionSql+' ORDER BY archived,name_key,id').bind(ch).all<CreativeOption>(),
-    db.prepare(`SELECT d.creative_id AS creativeId,d.business_date AS date,d.leads,d.revision FROM target_creative_daily d JOIN target_creatives c ON c.id=d.creative_id WHERE c.sales_channel=? AND d.business_date BETWEEN ? AND ? ORDER BY d.business_date,d.creative_id`).bind(ch,dates[0],end).all(),
     db.prepare(creativeRollupSql).bind(ch,dates[0],end).all()
    ])
-   return json({ok:true,options:options.results||[],days:days.results||[],stats:stats.results||[]})
+   return json({ok:true,options:options.results||[],stats:stats.results||[]})
   }
   if((path==='/api/target/creatives'&&method==='POST')||(/^\/api\/target\/creatives\/\d+$/.test(path)&&method==='PATCH')){
    const input=await request.json() as Record<string,unknown>,ch=channel(input.channel)
@@ -124,16 +116,6 @@ export async function handleCreativeRoute(db:D1Database,request:Request,user:Aut
     const saved=await db.prepare(`UPDATE target_creatives SET name=?,name_key=?,link=?,archived=?,revision=revision+1,updated_at=?,updated_by=? WHERE id=? AND sales_channel=? AND revision=? AND NOT EXISTS(SELECT 1 FROM target_creatives c WHERE c.sales_channel=? AND c.name_key=? AND c.id<>?)`).bind(name,key,link,input.archived?1:0,stamp(),user.id,id,ch,input.revision,ch,key,id).run()
     if(saved.meta?.changes!==1)return fail('Название уже занято или запись изменилась. Обновите список.',409)
    }
-   return json({ok:true})
-  }
-  if(path==='/api/target/creative-day'&&method==='PUT'){
-   const input=await request.json() as Record<string,unknown>,ch=channel(input.channel),date=String(input.date||'')
-   if(!validDate(date)||date>today())return fail('Укажите прошедшую или текущую дату.')
-   if(!Array.isArray(input.entries)||input.entries.length<1||input.entries.length>200)return fail('Выберите крео для сохранения (до 200).')
-   const entries=input.entries as Array<{id:number;leads:number;revision:number}>
-   if(entries.some(e=>!e||!natural(e.id)||e.id===0||!natural(e.revision)||!natural(e.leads)||e.leads>1000000000)||new Set(entries.map(e=>e.id)).size!==entries.length)return fail('Количество лидов должно быть целым неотрицательным числом.')
-   const saved=await db.prepare(saveCreativeDaySql).bind(JSON.stringify(entries),ch,date,stamp(),user.id).run()
-   if(saved.meta?.changes!==entries.length)return fail('Данные изменились. Обновите день перед сохранением.',409)
    return json({ok:true})
   }
   if(path==='/api/target/creative-buyers'&&method==='GET'){

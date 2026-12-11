@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
-import {creativeConversion,parseCreativeChoice} from '../shared/creativeMetrics.ts'
+import {parseCreativeChoice} from '../shared/creativeMetrics.ts'
 import {handleCreativeRoute,validateOrderCreative,saveCreatedOrderCreative} from '../worker/domains/target-creatives.ts'
 import {targetAccessDenied} from '../worker/domains/target.ts'
 const sqlite=new DatabaseSync(':memory:')
@@ -46,17 +46,12 @@ assert.equal((await correct(7,'creative:3')).status,403)
 assert.equal((await correct(7,'creative:3',0,admin)).status,200)
 assert.equal((await correct(8,'organic')).status,200)
 sqlite.exec("INSERT INTO order_creative_attribution(order_ref,sales_channel,kind,creative_id,updated_at) VALUES('O10','retail','creative',1,'2026-11-02')")
-const day='/api/target/creative-day',payload={channel:'retail',date:'2026-11-01',entries:[{id:1,leads:200,revision:0},{id:4,leads:0,revision:0}]}
-assert.equal((await request(day,'PUT',target,payload)).status,200)
-assert.equal((await request(day,'PUT',target,{...payload,entries:[{id:1,leads:999,revision:1},{id:4,leads:999,revision:0}]})).status,409)
-assert.equal(sqlite.prepare('SELECT leads FROM target_creative_daily WHERE creative_id=1').get().leads,200)
-assert.equal((await request(day,'PUT',target,{...payload,entries:[{id:3,leads:12,revision:0}]})).status,409)
-assert.equal((await request(day,'PUT',target,{...payload,date:'2099-01-01'})).status,400)
+assert.equal(targetAccessDenied(target,'/api/target/creative-day','PUT').status,403)
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name='target_creative_daily'").get().n,0)
 const month=path+'?channel=retail&month=2026-11'
 let data=(await request(month,'GET',target)).data
 let s=data.stats.find(x=>x.choice==='creative:1')
-assert.equal(s.buyers,2);assert.equal(s.orders,4);assert.equal(s.sales,350);assert.equal(creativeConversion(data.days[0].leads,s.buyers),1)
-assert.equal(creativeConversion(0,0),null);assert.equal(creativeConversion(null,2),null)
+assert.equal(s.buyers,2);assert.equal(s.orders,4);assert.equal(s.sales,350)
 assert.equal(data.stats.find(x=>x.choice==='organic').orders,1);assert.equal(data.stats.find(x=>x.choice==='unrecorded').orders,1)
 assert.equal((await request('/api/target/creative-buyers?channel=retail&month=2026-11&choice=creative:1','GET',target)).data.buyers.length,2)
 assert.equal((await request(path+'/1','PATCH',target,{...retail,archived:true,revision:1})).status,200)
@@ -70,4 +65,4 @@ assert.equal((await correct(9,'unknown')).status,200)
 assert.equal((await request(month,'GET',target)).data.stats.find(x=>x.choice==='unknown').orders,1)
 assert.equal((await request(path+'?channel=wholesale&month=2026-11','GET',target)).data.stats[0].buyers,1)
 assert.equal(sqlite.prepare("SELECT total_amount FROM orders WHERE id=1").get().total_amount,100)
-console.log('CREATIVE_CHANNEL_ARCHIVE_DAILY_REVISION_UNIQUE_BUYERS_HISTORY_ORDER_ATTRIBUTION_PASS')
+console.log('CREATIVE_CHANNEL_ARCHIVE_UNIQUE_BUYERS_HISTORY_ORDER_ATTRIBUTION_PASS')
