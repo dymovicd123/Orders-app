@@ -1,4 +1,4 @@
-import {OrderCreativeCorrection} from '../target/CreativePicker'
+import {OrderCreativeCorrectionModal} from '../target/CreativePicker'
 import { useState } from 'react'
 import type { OrderRecord } from '../../app/types'
 import type { RetiredExchangePriceOption } from '../orders/orderCorrectionsActions'
@@ -590,7 +590,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                                   Доп. действия
                                 </button>
                                 {extraActionsOrderId === order.id ? <button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();setDeliveryExpenseOrder(order)}}>Расход на доставку</button> : null}
-                                {order.sales_channel!=='wholesale'&&extraActionsOrderId===order.id&&<button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();setCreativeOrder(order)}}>Рекламный источник</button>}
+                                {order.sales_channel!=='wholesale'&&extraActionsOrderId===order.id&&<button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();setCreativeOrder(order)}}>Изменить крео</button>}
                                 {extraActionsOrderId === order.id && fullyShipped ? (
                                   <button className="secondary compact" type="button" onClick={(event)=>{
                                     event.stopPropagation()
@@ -1047,7 +1047,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                 </div>
               ) : null}
-              {creativeOrder&&<div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-label="Рекламный источник заказа"><div className="actions"><h3>{creativeOrder.external_id}</h3><button className="secondary compact" type="button" onClick={()=>setCreativeOrder(null)}>Закрыть</button></div><OrderCreativeCorrection key={creativeOrder.id} apiFetch={apiFetch} orderId={creativeOrder.id}/></section></div>}
+              {creativeOrder&&<OrderCreativeCorrectionModal key={creativeOrder.id} apiFetch={apiFetch} orderId={creativeOrder.id} orderRef={creativeOrder.external_id} onClose={()=>setCreativeOrder(null)} onSaved={()=>{setCreativeOrder(null);setMessage('Крео сохранено.')}}/>}
               {deliveryExpenseOrder && <DeliveryExpenseModal key={deliveryExpenseOrder.id}
                 order={deliveryExpenseOrder} methods={suggestionValues.paymentMethods} apiFetch={apiFetch}
                 onClose={()=>setDeliveryExpenseOrder(null)} onSaved={()=>{setDeliveryExpenseOrder(null);setMessage('Расход на доставку сохранён.');onDeliveryExpenseChange?.()}}/>}
