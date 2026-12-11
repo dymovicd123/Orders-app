@@ -1,0 +1,27 @@
+name: Compact warehouse browser acceptance
+on:
+  pull_request:
+    branches: [branch2]
+    paths:
+      - 'src/App.tsx'
+      - 'src/styles/197-compact-workspace.css'
+      - 'src/features/inventory/views/StockBrowseDetail.tsx'
+      - 'src/features/inventory/views/renderInventoryOverviewPanel.tsx'
+      - 'src/features/sections/InventorySection.tsx'
+      - 'scripts/test-compact-warehouse-20261211.mjs'
+      - '.github/workflows/ci-compact-warehouse.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/test-compact-warehouse-20261211.mjs
+      - run: npm run build
