@@ -6,8 +6,9 @@ export async function creativeRequest<T>(apiFetch:CreativeFetcher,path:string,in
  if(!res.ok||!data.ok)throw Error(data.message||'Не удалось загрузить крео.')
  return data as T
 }
-export function CreativeSelect({options,value,onChange,disabled=false}:{options:CreativeOption[];value:string;onChange:(v:string)=>void;disabled?:boolean}){
- return <select aria-label="Рекламный источник" value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>
+export function CreativeSelect({options,value,onChange,disabled=false,required=false}:{options:CreativeOption[];value:string;onChange:(v:string)=>void;disabled?:boolean;required?:boolean}){
+ return <select aria-label="Рекламный источник" required={required} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>
+ {required&&<option value="" disabled>Выберите крео или источник</option>}
  <option value="unknown">Неизвестно</option><option value="organic">Без таргета</option>
  {value.startsWith('creative:')&&!options.some(c=>'creative:'+c.id===value)&&<option value={value} disabled>Крео недоступно — выберите источник заново</option>}
  {options.map(c=><option key={c.id} value={'creative:'+c.id} disabled={Boolean(c.archived)&&value!=='creative:'+c.id}>{c.name}{c.archived?' (архив)':''}</option>)}
@@ -18,7 +19,7 @@ export function CreativePicker({apiFetch,channel,value,onChange,disabled}:{apiFe
  useEffect(()=>{let alive=true;setError('');setOptions([]);void creativeRequest<{options:CreativeOption[]}>(apiFetch,'/api/creative-options?channel='+channel).then(d=>{if(alive)setOptions(d.options)}).catch(e=>{if(alive)setError(e.message)})
  return()=>{alive=false}},[apiFetch,channel,reload])
  useEffect(()=>{const refresh=()=>setReload(v=>v+1);window.addEventListener('focus',refresh);return()=>window.removeEventListener('focus',refresh)},[])
- return <label><span>Рекламный источник</span><CreativeSelect options={options} value={value} onChange={onChange} disabled={disabled}/><span><button type="button" className="secondary compact" disabled={disabled} onClick={()=>setReload(v=>v+1)}>Обновить крео</button></span>{error&&<small role="alert">{error}</small>}</label>
+ return <label><span>Крео / рекламный источник <b className="required-mark">*</b></span><CreativeSelect required options={options} value={value} onChange={onChange} disabled={disabled}/><span><button type="button" className="secondary compact" disabled={disabled} onClick={()=>setReload(v=>v+1)}>Обновить крео</button></span>{error&&<small role="alert">{error}</small>}</label>
 }
 export function OrderCreativeCorrection({apiFetch,orderId,onSaved}:{apiFetch:CreativeFetcher;orderId:number;onSaved?:()=>void}){
  const [data,setData]=useState<{choice:string;revision:number;options:CreativeOption[];readOnly:boolean}|null>(null),[value,setValue]=useState('unknown'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[reload,setReload]=useState(0)

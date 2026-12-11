@@ -590,7 +590,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                                   Доп. действия
                                 </button>
                                 {extraActionsOrderId === order.id ? <button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();setDeliveryExpenseOrder(order)}}>Расход на доставку</button> : null}
-                                {extraActionsOrderId===order.id&&<button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();setCreativeOrder(order)}}>Рекламный источник</button>}
+                                {order.sales_channel!=='wholesale'&&extraActionsOrderId===order.id&&<button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();setCreativeOrder(order)}}>Рекламный источник</button>}
                                 {extraActionsOrderId === order.id && fullyShipped ? (
                                   <button className="secondary compact" type="button" onClick={(event)=>{
                                     event.stopPropagation()

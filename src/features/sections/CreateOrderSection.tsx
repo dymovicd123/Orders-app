@@ -191,7 +191,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       placeholder="Например: +7 777 123 45 67"
                     />
                   </label>
-                  <CreativePicker apiFetch={apiFetch} channel={wholesaleMode?'wholesale':'retail'} value={createDraft.creativeChoice||'unknown'} onChange={value=>setCreateDraft(draft=>({...draft,creativeChoice:value}))} disabled={orderBusy}/>
+                  {!wholesaleMode&&<CreativePicker apiFetch={apiFetch} channel="retail" value={createDraft.creativeChoice||''} onChange={value=>setCreateDraft(draft=>({...draft,creativeChoice:value}))} disabled={orderBusy}/>}
                   <label>
                     <span>Город</span>
                     <SmartPickerInput
@@ -427,8 +427,8 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   <button
                     className="primary"
                     onClick={()=>void createOrderFromDraft()}
-                    disabled={(wholesaleMode && !wholesaleCreateEnabled) || orderBusy || (!wholesaleMode && !Number(createDraft.managerId || 0)) || !String(createDraft.customerName || '').trim() || !/\d/.test(String(createDraft.customerPhone || '')) || editingIndex!==null || pickerPending || workshopOpen}
-                    title={wholesaleMode && !wholesaleCreateEnabled ? 'Создание оптовых заказов пока недоступно' : !wholesaleMode && !Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : !/\d/.test(String(createDraft.customerPhone || '')) ? 'Укажите номер телефона клиента' : undefined}
+                    disabled={(wholesaleMode && !wholesaleCreateEnabled) || orderBusy || (!wholesaleMode && !Number(createDraft.managerId || 0)) || !String(createDraft.customerName || '').trim() || !/\d/.test(String(createDraft.customerPhone || '')) || (!wholesaleMode&&!createDraft.creativeChoice) || editingIndex!==null || pickerPending || workshopOpen}
+                    title={wholesaleMode && !wholesaleCreateEnabled ? 'Создание оптовых заказов пока недоступно' : !wholesaleMode && !Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : !/\d/.test(String(createDraft.customerPhone || '')) ? 'Укажите номер телефона клиента' : !wholesaleMode&&!createDraft.creativeChoice ? 'Выберите крео или рекламный источник' : undefined}
                   >
                     {orderBusy ? 'Создаю...' : 'Сохранить заказ'}
                   </button>

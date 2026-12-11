@@ -243,6 +243,7 @@ export function createOrderCreationActions({
       if (!/\d/.test(String(createDraft.customerPhone || ''))) {
         throw new Error('Укажите номер телефона клиента перед сохранением заказа.')
       }
+      if(!wholesale&&!createDraft.creativeChoice)throw new Error('Выберите крео, «Без таргета» или «Неизвестно».')
       const orderPaymentMethod = String(createDraft.orderPaymentMethod || '').trim()
         || String(createDraft.payments.find((payment) => String(payment.method || '').trim())?.method || '').trim()
       const pricingReadiness = evaluateItemizedCreatePricing(createDraft.items, createDraft.payments)
@@ -269,7 +270,7 @@ export function createOrderCreationActions({
         ...(wholesale ? {salesChannel:'wholesale' as const} : {managerId: createDraft.managerId || undefined,managerName: createDraft.managerName}),
         customerPhone: createDraft.customerPhone,
         customerName: String(createDraft.customerName || '').trim(),
-        creativeChoice: createDraft.creativeChoice || 'unknown',
+        ...(!wholesale?{creativeChoice:createDraft.creativeChoice}:{}),
         city: createDraft.city,
         deliveryType: createDraft.deliveryType,
         orderPaymentMethod,

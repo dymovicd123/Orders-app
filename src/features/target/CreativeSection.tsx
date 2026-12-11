@@ -10,7 +10,8 @@ type Data={options:CreativeOption[];stats:CreativeStats[]}
 type Buyer={customerId:number;name:string;orders:number;sales:number;lastOrder:string}
 const choices=[{choice:'organic',name:'Без таргета'},{choice:'unknown',name:'Неизвестно'},{choice:'unrecorded',name:'Источник ранее не указан'}]
 export function CreativeSection({apiFetch,onBack}:{apiFetch:CreativeFetcher;onBack:()=>void}){
- const [channel,setChannel]=useState<CreativeChannel>('retail'),[month,setMonth]=useState(today().slice(0,7))
+ const channel:CreativeChannel='retail'
+ const [month,setMonth]=useState(today().slice(0,7))
  const [data,setData]=useState<Data|null>(null),[reload,setReload]=useState(0)
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
  const [edit,setEdit]=useState<{id?:number;name:string;link:string;archived:number;revision:number}|null>(null)
@@ -31,7 +32,7 @@ export function CreativeSection({apiFetch,onBack}:{apiFetch:CreativeFetcher;onBa
  return <section className="target-rnp card creative-workspace">
  <ActionConfirmationModal message={confirmation?.message||null} onDecision={yes=>{const action=confirmation?.action;setConfirmation(null);if(yes)action?.()}}/>
  <div className="target-head"><div><button type="button" className="secondary compact" disabled={busy||buyerBusy} onClick={()=>leave(onBack)}>← Таргет / РНП</button><h2>Крео</h2></div><button type="button" className="primary" disabled={busy||!data||!!edit} onClick={()=>setEdit({name:'',link:'',archived:0,revision:0})}>Добавить крео</button></div>
- <div className="target-tabs">{(['retail','wholesale'] as const).map(ch=><button type="button" key={ch} className={channel===ch?'primary':'secondary'} disabled={busy||buyerBusy} onClick={()=>{if(channel!==ch)leave(()=>{setChannel(ch);setNotice('')})}}>{ch==='retail'?'Розница':'Оптовка'}</button>)}<label>Месяц<input type="month" value={month} max={today().slice(0,7)} disabled={busy||buyerBusy} onChange={e=>{const next=e.target.value;if(next)leave(()=>{setMonth(next);setNotice('')})}}/></label><button type="button" className="secondary" disabled={busy||buyerBusy} onClick={()=>leave(refresh)}>Обновить</button></div>
+ <div className="target-tabs"><span>Розница</span><label>Месяц<input type="month" value={month} max={today().slice(0,7)} disabled={busy||buyerBusy} onChange={e=>{const next=e.target.value;if(next)leave(()=>{setMonth(next);setNotice('')})}}/></label><button type="button" className="secondary" disabled={busy||buyerBusy} onClick={()=>leave(refresh)}>Обновить</button></div>
  {error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="success" role="status">{notice}</p>}
  {edit&&<form className="mini-panel creative-form" onSubmit={e=>{e.preventDefault();void saveCreative()}}><h3>{edit.id?'Редактировать крео':'Новое крео'}</h3><div className="target-fields"><label>Название<input required maxLength={160} value={edit.name} onChange={e=>setEdit(v=>v?{...v,name:e.target.value}:v)}/></label><label>Ссылка на видео (необязательно)<input type="url" maxLength={1500} value={edit.link} onChange={e=>setEdit(v=>v?{...v,link:e.target.value}:v)}/></label></div><div className="target-actions"><button className="primary" disabled={busy}>Сохранить</button><button type="button" className="secondary" disabled={busy} onClick={()=>setEdit(null)}>Отмена</button></div></form>}
  {!data?<p>{error?'Не удалось загрузить крео.':'Загрузка…'}</p>:<>

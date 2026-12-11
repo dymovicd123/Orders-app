@@ -1086,7 +1086,7 @@ export default {
         const input = await readJson<OrderInput>(request);
         input.requestId = cleanText(input.requestId) || cleanText(request.headers.get('X-Idempotency-Key')) || undefined;
         try {
-          return json(await createOrder(env.DB, input, authUser, {allowWholesale:env.WHOLESALE_ENABLED === 'true'}), { status: 201 });
+          return json(await createOrder(env.DB, input, authUser, {allowWholesale:env.WHOLESALE_ENABLED === 'true',requireCreative:env.CREATIVE_REQUIRED === 'true'}), { status: 201 });
         } catch (error) {
           if (error instanceof OrderInputValidationError) {
             return json({ ok: false, code: error.code, message: error.message }, { status: error.status });

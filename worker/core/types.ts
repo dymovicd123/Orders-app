@@ -6,6 +6,7 @@ export interface Env {
   DB: D1Database;
   DIAGNOSTICS_ENABLED?: string;
   WHOLESALE_ENABLED?: string;
+  CREATIVE_REQUIRED?: string;
   ADMIN_MODE_LOGIN?: string;
   ADMIN_MODE_PASSWORD?: string;
   ADMIN_MODE_SESSION_SECRET?: string;

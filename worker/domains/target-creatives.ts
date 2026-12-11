@@ -1,11 +1,10 @@
 import {json} from '../core/http.ts'
 import type {AuthUser} from '../core/types.ts'
-import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
 import {monthDates} from '../../shared/targetMetrics.ts'
 import {parseCreativeChoice,type CreativeOption,type CreativeChannel} from '../../shared/creativeMetrics.ts'
 
 const stamp=()=>new Date().toISOString()
-const channel=(v:unknown):CreativeChannel=>{if(v==='retail'||v==='wholesale')return v;throw Error('Выберите розницу или оптовку.')}
+const channel=(v:unknown):CreativeChannel=>{if(v==='retail')return v;throw Error('Выберите розницу. Крео для оптовки пока недоступны.')}
 const natural=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0
 const fail=(message:string,status=400)=>json({ok:false,message},{status})
 const optionSql='SELECT id,name,link,archived,revision FROM target_creatives WHERE sales_channel=?'
@@ -14,6 +13,7 @@ export const creativeTargetAllowed=(path:string,method:string)=>
  (/^\/api\/target\/creatives\/\d+$/.test(path)&&method==='PATCH')||
  (path==='/api/target/creative-buyers'&&method==='GET')
 export async function validateOrderCreative(db:D1Database,ch:CreativeChannel,raw:unknown){
+ if(ch!=='retail')throw Error('Крео для оптовки пока недоступны.')
  const choice=parseCreativeChoice(raw)
  if(choice.id!==null&&!await db.prepare('SELECT id FROM target_creatives WHERE id=? AND sales_channel=? AND archived=0').bind(choice.id,ch).first())throw Error('Крео недоступно. Обновите список и выберите источник заново.')
  return choice
@@ -61,7 +61,6 @@ export async function handleCreativeRoute(db:D1Database,request:Request,user:Aut
  try{
   if(path==='/api/creative-options'&&method==='GET'){
    const ch=channel(url.searchParams.get('channel'))
-   if(ch==='wholesale'&&!canAccessWholesale(user))return fail('Нет доступа к оптовым заказам.',403)
    const options=await db.prepare(optionSql+' AND archived=0 ORDER BY name_key,id').bind(ch).all<CreativeOption>()
    return json({ok:true,options:options.results||[]})
   }
@@ -69,7 +68,7 @@ export async function handleCreativeRoute(db:D1Database,request:Request,user:Aut
    const id=Number(orderMatch[1])
    const order=await db.prepare("SELECT external_id,sales_channel,order_status FROM orders WHERE id=? AND order_status<>'deleted'").bind(id).first<{external_id:string;sales_channel:CreativeChannel;order_status:string}>()
    if(!order)return fail('Заказ не найден.',404)
-   if(order.sales_channel==='wholesale'&&!canAccessWholesale(user))return fail('Нет доступа к оптовым заказам.',403)
+   if(order.sales_channel!=='retail')return fail('Крео для оптовки пока недоступны.',403)
    const previous=await db.prepare('SELECT kind,creative_id,revision FROM order_creative_attribution WHERE order_ref=? AND sales_channel=?').bind(order.external_id,order.sales_channel).first<{kind:string;creative_id:number|null;revision:number}>()
    const oldChoice=previous?.kind==='creative'?'creative:'+previous.creative_id:previous?.kind||'unknown'
    if(method==='GET'){

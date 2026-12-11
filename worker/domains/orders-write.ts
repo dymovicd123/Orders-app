@@ -1,3 +1,4 @@
+import {parseCreativeChoice} from '../../shared/creativeMetrics.ts'
 import {validateOrderCreative,saveCreatedOrderCreative} from './target-creatives.ts'
 import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
 import { readWholesaleOrderItemCost, normalizeSalesChannel, isWholesaleOrder, readWholesaleCostSnapshots } from './wholesale-margin.ts'
@@ -715,11 +716,15 @@ async function markCreateCustomerOrderCount(
 }
 
 
-export async function createOrder(db: D1Database, input: OrderInput, actor?: AuthUser | null, options: { allowWholesale?: boolean } = {}) {
+export async function createOrder(db: D1Database, input: OrderInput, actor?: AuthUser | null, options: { allowWholesale?: boolean; requireCreative?: boolean } = {}) {
   let requestedChannel: 'retail' | 'wholesale';
   try { requestedChannel = normalizeSalesChannel(input.salesChannel) }
   catch { throw new OrderInputValidationError('Неизвестное направление продаж.'); }
   const wholesale = requestedChannel === 'wholesale';
+  if(wholesale&&input.creativeChoice!==undefined)throw new OrderInputValidationError('Крео для оптовки пока недоступны.');
+  if(!wholesale&&(options.requireCreative||input.creativeChoice!==undefined)){
+    try{parseCreativeChoice(input.creativeChoice)}catch{throw new OrderInputValidationError('Выберите крео, «Без таргета» или «Неизвестно».');}
+  }
   // The HTTP route enables creation only through an explicit deployment flag.
   if (wholesale) {
     if (!options.allowWholesale) throw new OrderInputValidationError('Создание оптовых заказов пока недоступно.');
