@@ -31,12 +31,12 @@ export const creativeHistorySql=`WITH history AS (
  SELECT o.external_id AS order_ref,o.customer_id,o.order_date,o.total_amount,
  COALESCE(o.customer_name_override,c.display_name,'') AS customer_name,o.sales_channel
  FROM orders o LEFT JOIN customers c ON c.id=o.customer_id
- WHERE o.sales_channel=?1 AND o.order_status<>'deleted' AND o.total_amount>0 AND o.received_amount>o.return_amount
+ WHERE o.sales_channel=?1 AND o.order_status NOT IN ('deleted','cancelled') AND o.total_amount>0
  AND o.order_date BETWEEN ?2 AND ?3
  UNION ALL
  SELECT s.external_id,s.customer_id,s.order_date,s.total_amount,COALESCE(s.customer_name,''),s.sales_channel
  FROM retained_order_summaries s
- WHERE s.sales_channel=?1 AND COALESCE(s.order_status,'archived')<>'deleted' AND s.total_amount>0 AND s.received_amount>s.return_amount
+ WHERE s.sales_channel=?1 AND COALESCE(s.order_status,'archived') NOT IN ('deleted','cancelled') AND s.total_amount>0
  AND s.order_date BETWEEN ?2 AND ?3
  AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)
 ), attributed AS (

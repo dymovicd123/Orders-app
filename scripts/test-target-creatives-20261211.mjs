@@ -51,15 +51,15 @@ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name=
 const month=path+'?channel=retail&month=2026-11'
 let data=(await request(month,'GET',target)).data
 let s=data.stats.find(x=>x.choice==='creative:1')
-assert.equal(s.buyers,2);assert.equal(s.orders,4);assert.equal(s.sales,350)
+assert.equal(s.buyers,3);assert.equal(s.orders,5);assert.equal(s.sales,450)
 assert.equal(data.stats.find(x=>x.choice==='organic').orders,1);assert.equal(data.stats.find(x=>x.choice==='unrecorded').orders,1)
-assert.equal((await request('/api/target/creative-buyers?channel=retail&month=2026-11&choice=creative:1','GET',target)).data.buyers.length,2)
+assert.equal((await request('/api/target/creative-buyers?channel=retail&month=2026-11&choice=creative:1','GET',target)).data.buyers.length,3)
 assert.equal((await request(path+'/1','PATCH',target,{...retail,archived:true,revision:1})).status,200)
 assert.deepEqual((await request(options+'retail','GET',manager)).data.options.map(c=>c.id),[4])
 await assert.rejects(()=>validateOrderCreative(db,'retail','creative:1'))
 assert.equal((await correct(9,'creative:1')).status,400)
 assert.equal((await request('/api/orders/2/creative','GET',manager)).data.options.find(c=>c.id===1).archived,1)
-assert.equal((await request(month,'GET',target)).data.stats.find(x=>x.choice==='creative:1').buyers,2)
+assert.equal((await request(month,'GET',target)).data.stats.find(x=>x.choice==='creative:1').buyers,3)
 assert.equal((await request(path+'/1','PATCH',target,{...retail,archived:false,revision:2})).status,200)
 assert.equal((await correct(9,'unknown')).status,200)
 assert.equal((await request(month,'GET',target)).data.stats.find(x=>x.choice==='unknown').orders,1)
