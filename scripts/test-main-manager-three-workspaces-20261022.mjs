@@ -7,12 +7,12 @@ import { workspaceModules } from '../src/app/constants.ts'
 import { canOpenWorkspaceSector, canSeeWorkspaceMenuItem } from '../src/app/managerWorkspaceAccess.ts'
 
 const managerIds = workspaceModules.filter(item => canSeeWorkspaceMenuItem('manager', item.id)).map(item => item.id)
-assert.deepEqual(managerIds, ['orders', 'workshop', 'inventory', 'finance', 'leads', 'plan', 'reports'], 'Managers must see the current approved operational workspaces')
+assert.deepEqual(managerIds, ['orders', 'clients', 'workshop', 'inventory', 'finance', 'leads', 'plan', 'reports'], 'Managers must see the current approved operational workspaces')
 assert.equal(workspaceModules.filter(item => canSeeWorkspaceMenuItem('admin', item.id)).length, workspaceModules.length, 'Admin navigation must remain complete')
-for (const sector of ['orders', 'workshop', 'inventory', 'reports', 'finance', 'leads', 'plan']) {
+for (const sector of ['orders', 'clients', 'workshop', 'inventory', 'reports', 'finance', 'leads', 'plan']) {
   assert(canOpenWorkspaceSector('manager', sector), 'Manager lost an operational workspace: '+sector)
 }
-for (const sector of ['overview', 'clients', 'references', 'team', 'kaspi', 'target']) {
+for (const sector of ['overview', 'references', 'team', 'kaspi', 'target']) {
   assert(!canOpenWorkspaceSector('manager', sector), 'Forbidden workspace reachable: '+sector)
   assert(canOpenWorkspaceSector('admin', sector), 'Administrator lost workspace: '+sector)
 }
