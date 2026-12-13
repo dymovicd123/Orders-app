@@ -66,6 +66,10 @@ export const creativeDailySql=creativeHistorySql+`
  SELECT order_date AS date,COUNT(DISTINCT CASE WHEN customer_id>0 THEN customer_id END) AS buyers,COUNT(*) AS orders,
  COALESCE(SUM(total_amount),0) AS sales,SUM(CASE WHEN customer_id IS NULL OR customer_id<=0 THEN 1 ELSE 0 END) AS anonymousOrders
  FROM attributed WHERE (?4='all' OR choice=?4) GROUP BY order_date ORDER BY order_date DESC`
+export const creativeDailySourceSql=creativeHistorySql+`
+ SELECT order_date AS date,choice,COUNT(DISTINCT CASE WHEN customer_id>0 THEN customer_id END) AS buyers,COUNT(*) AS orders,
+ COALESCE(SUM(total_amount),0) AS sales,SUM(CASE WHEN customer_id IS NULL OR customer_id<=0 THEN 1 ELSE 0 END) AS anonymousOrders
+ FROM attributed GROUP BY order_date,choice ORDER BY order_date DESC,orders DESC,choice`
 export async function handleCreativeRoute(db:D1Database,request:Request,user:AuthUser|null){
  const url=new URL(request.url),path=url.pathname,method=request.method
  const orderMatch=path.match(/^\/api\/orders\/(\d+)\/creative$/)
@@ -108,11 +112,11 @@ export async function handleCreativeRoute(db:D1Database,request:Request,user:Aut
   }
   if(path==='/api/target/creatives'&&method==='GET'){
    const ch=channel(url.searchParams.get('channel')),{start,end}=creativePeriod(url.searchParams)
-   const rawBreakdown=url.searchParams.get('breakdown'),breakdown=rawBreakdown===null?null:reportChoice(rawBreakdown)
+   const rawBreakdown=url.searchParams.get('breakdown'),breakdown=rawBreakdown===null||rawBreakdown==='by-source'?rawBreakdown:reportChoice(rawBreakdown)
    const [options,stats,daily]=await Promise.all([
     db.prepare(optionSql+' ORDER BY archived,name_key,id').bind(ch).all<CreativeOption>(),
     db.prepare(creativeRollupSql).bind(ch,start,end).all(),
-    breakdown===null?Promise.resolve(null):db.prepare(creativeDailySql).bind(ch,start,end,breakdown).all()
+    breakdown===null?Promise.resolve(null):breakdown==='by-source'?db.prepare(creativeDailySourceSql).bind(ch,start,end).all():db.prepare(creativeDailySql).bind(ch,start,end,breakdown).all()
    ])
    return json({ok:true,options:options.results||[],stats:stats.results||[],...(daily?{daily:daily.results||[]}: {})})
   }
