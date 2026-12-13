@@ -20,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: deac9425d0ead336f17adad64f1a882cfea9c7e9
+          ref: 7ec3a4886ec9e193c7c5598372e6dc7a8ccffaea
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - name: Verify additive creative schema and publish only Main
+      - name: Verify existing creative schema and publish only Main
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
@@ -98,6 +98,7 @@ jobs:
             npm ci --no-audit --no-fund
             node scripts/test-target-rnp-20261128.mjs
             node scripts/test-target-creatives-20261211.mjs
+            node scripts/test-creative-date-ui-20261213.mjs
             node scripts/test-creative-editors-20261211.mjs
             node scripts/test-compact-warehouse-20261211.mjs
             node scripts/test-automatic-profit-20261205.mjs
@@ -113,7 +114,7 @@ jobs:
             test "$(git rev-parse FETCH_HEAD)" = "$commit"
             test "$name" = orders-app
             test "$db" = "$MAIN_DB"
-            # Add only the two independent creative tables; never rewrite existing rows.
+            # Read-only checks of existing production schema.
             d1query() {
               jq -n --arg sql "$1" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query"
             }
@@ -121,17 +122,6 @@ jobs:
             d1query "SELECT COUNT(*) AS n FROM pragma_table_info('retained_order_summaries') WHERE name IN ('original_order_id','external_id','sales_channel','customer_id','customer_name','order_date','order_status','total_amount')" | jq -e '.success==true and .result[0].results[0].n==8'
             d1query "SELECT COUNT(*) AS n FROM pragma_table_info('critical_operations') WHERE name IN ('request_id','lease_token','status','step','target_id','operation_type')" | jq -e '.success==true and .result[0].results[0].n==6'
             d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE name='target_creative_daily'" | jq -e '.success==true and .result[0].results[0].n==0'
-            migration_state=$(d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('target_creatives','order_creative_attribution')" | jq -er 'select(.success==true)|.result[0].results[0].n')
-            if [ "$migration_state" = 0 ]; then
-              verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
-              verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
-              d1query "$(cat migrations/0154_target_creatives.sql)" | jq -e '.success==true and (.result|length)>0 and all(.result[];.success==true)' >/dev/null
-              echo CREATIVE_ADDITIVE_SCHEMA_APPLIED_MAIN
-            elif [ "$migration_state" = 2 ]; then
-              echo CREATIVE_SCHEMA_ALREADY_PRESENT_MAIN
-            else
-              echo "Partial creative schema; abort for review" >&2; exit 1
-            fi
             d1query "SELECT COUNT(*) AS n FROM pragma_table_info('target_creatives') WHERE name IN ('id','sales_channel','name','name_key','link','archived','revision','created_at','updated_at','updated_by')" | jq -e '.success==true and .result[0].results[0].n==10'
             d1query "SELECT COUNT(*) AS n FROM pragma_table_info('order_creative_attribution') WHERE name IN ('order_ref','sales_channel','kind','creative_id','revision','updated_at','updated_by')" | jq -e '.success==true and .result[0].results[0].n==7'
             d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('target_creatives','order_creative_attribution')" | jq -e '.success==true and .result[0].results[0].n==2'
@@ -161,20 +151,24 @@ jobs:
             echo "LIVE_INDEX_MATCH $name $asset"
             curl -fsS --compressed --retry 3 "$host$asset" -o /tmp/"$name"-asset
             cmp "dist/client$asset" /tmp/"$name"-asset
-            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle' dist/client/assets >/tmp/"$name"-assets.txt
+            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle|creative-daily-table|Продажи по датам' dist/client/assets >/tmp/"$name"-assets.txt
             test -s /tmp/"$name"-assets.txt
             grep -R -q --include='*.js' 'Добавить крео' dist/client/assets
             grep -R -q --include='*.js' 'Выберите крео или источник' dist/client/assets
             grep -R -q --include='*.js' 'Изменить крео' dist/client/assets
             grep -R -q --include='*.css' 'account-settings-toggle' dist/client/assets
+            grep -R -q --include='*.js' 'Продажи по датам' dist/client/assets
+            grep -R -q --include='*.css' 'creative-daily-table' dist/client/assets
             while IFS= read -r file; do
+              echo "VERIFY_ASSET $(basename "$file")"
               matched=0
               for attempt in 1 2 3; do
-                curl -fsS --compressed --retry 3 -H "Cache-Control: no-cache" "$host/assets/$(basename "$file")?verify=$v-$attempt" -o /tmp/"$name"-asset
+                curl -fsS --compressed --retry 3 "$host/assets/$(basename "$file")" -o /tmp/"$name"-asset
                 if cmp -s "$file" /tmp/"$name"-asset; then matched=1; break; fi
                 sleep 2
               done
-              test "$matched" = 1
+              if [ "$matched" != 1 ]; then sha256sum "$file" /tmp/"$name"-asset; echo "ASSET_MISMATCH $(basename "$file")" >&2; exit 1; fi
+              echo "ASSET_VERIFIED $(basename "$file")"
             done </tmp/"$name"-assets.txt
             for route in /api/reports/business-performance /api/reports/warehouse-capital /api/wholesale/capabilities '/api/target/creatives?month=2026-12&channel=retail' '/api/creative-options?channel=retail' /api/orders/1/creative; do
               local status
@@ -191,6 +185,6 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release main deac9425d0ead336f17adad64f1a882cfea9c7e9 0be389e61ca020679ab37b0e70366ea54420faef orders-app "$MAIN_DB" orders_db_prod
+          release main 7ec3a4886ec9e193c7c5598372e6dc7a8ccffaea aea9810a1d4292ec277f3b9aea14114c831dcf2f orders-app "$MAIN_DB" orders_db_prod
           verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
           echo CREATIVE_MAIN_ONLY_RELEASE_VERIFIED
