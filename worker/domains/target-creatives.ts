@@ -7,6 +7,17 @@ const stamp=()=>new Date().toISOString()
 const channel=(v:unknown):CreativeChannel=>{if(v==='retail')return v;throw Error('Выберите розницу. Крео для оптовки пока недоступны.')}
 const natural=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0
 const fail=(message:string,status=400)=>json({ok:false,message},{status})
+function creativePeriod(params:URLSearchParams){
+ const dates=monthDates(params.get('month')||'')
+ const date=params.get('date')
+ if(date!==null&&!dates.includes(date))throw Error('Выберите дату в пределах выбранного месяца.')
+ return {start:date??dates[0],end:date??dates.at(-1)!}
+}
+function reportChoice(raw:string|null){
+ if(raw==='all'||raw==='unrecorded')return raw
+ parseCreativeChoice(raw)
+ return raw!
+}
 const optionSql='SELECT id,name,link,archived,revision FROM target_creatives WHERE sales_channel=?'
 export const creativeTargetAllowed=(path:string,method:string)=>
  (path==='/api/target/creatives'&&['GET','POST'].includes(method))||
@@ -50,7 +61,15 @@ export const creativeRollupSql=creativeHistorySql+`
  FROM attributed GROUP BY choice`
 export const creativeBuyersSql=creativeHistorySql+`
  SELECT customer_id AS customerId,MAX(customer_name) AS name,COUNT(*) AS orders,SUM(total_amount) AS sales,MAX(order_date) AS lastOrder
- FROM attributed WHERE choice=?4 AND customer_id>0 GROUP BY customer_id ORDER BY lastOrder DESC,customer_id DESC LIMIT ?5 OFFSET ?6`
+ FROM attributed WHERE (?4='all' OR choice=?4) AND customer_id>0 GROUP BY customer_id ORDER BY lastOrder DESC,customer_id DESC LIMIT ?5 OFFSET ?6`
+export const creativeDailySql=creativeHistorySql+`
+ SELECT order_date AS date,COUNT(DISTINCT CASE WHEN customer_id>0 THEN customer_id END) AS buyers,COUNT(*) AS orders,
+ COALESCE(SUM(total_amount),0) AS sales,SUM(CASE WHEN customer_id IS NULL OR customer_id<=0 THEN 1 ELSE 0 END) AS anonymousOrders
+ FROM attributed WHERE (?4='all' OR choice=?4) GROUP BY order_date ORDER BY order_date DESC`
+export const creativeDailySourceSql=creativeHistorySql+`
+ SELECT order_date AS date,choice,COUNT(DISTINCT CASE WHEN customer_id>0 THEN customer_id END) AS buyers,COUNT(*) AS orders,
+ COALESCE(SUM(total_amount),0) AS sales,SUM(CASE WHEN customer_id IS NULL OR customer_id<=0 THEN 1 ELSE 0 END) AS anonymousOrders
+ FROM attributed GROUP BY order_date,choice ORDER BY order_date DESC,orders DESC,choice`
 export async function handleCreativeRoute(db:D1Database,request:Request,user:AuthUser|null){
  const url=new URL(request.url),path=url.pathname,method=request.method
  const orderMatch=path.match(/^\/api\/orders\/(\d+)\/creative$/)
@@ -92,12 +111,14 @@ export async function handleCreativeRoute(db:D1Database,request:Request,user:Aut
    return json({ok:true,choice:input.choice,revision:Number(input.revision)+1})
   }
   if(path==='/api/target/creatives'&&method==='GET'){
-   const ch=channel(url.searchParams.get('channel')),dates=monthDates(url.searchParams.get('month')||''),end=dates.at(-1)!
-   const [options,stats]=await Promise.all([
+   const ch=channel(url.searchParams.get('channel')),{start,end}=creativePeriod(url.searchParams)
+   const rawBreakdown=url.searchParams.get('breakdown'),breakdown=rawBreakdown===null||rawBreakdown==='by-source'?rawBreakdown:reportChoice(rawBreakdown)
+   const [options,stats,daily]=await Promise.all([
     db.prepare(optionSql+' ORDER BY archived,name_key,id').bind(ch).all<CreativeOption>(),
-    db.prepare(creativeRollupSql).bind(ch,dates[0],end).all()
+    db.prepare(creativeRollupSql).bind(ch,start,end).all(),
+    breakdown===null?Promise.resolve(null):breakdown==='by-source'?db.prepare(creativeDailySourceSql).bind(ch,start,end).all():db.prepare(creativeDailySql).bind(ch,start,end,breakdown).all()
    ])
-   return json({ok:true,options:options.results||[],stats:stats.results||[]})
+   return json({ok:true,options:options.results||[],stats:stats.results||[],...(daily?{daily:daily.results||[]}: {})})
   }
   if((path==='/api/target/creatives'&&method==='POST')||(/^\/api\/target\/creatives\/\d+$/.test(path)&&method==='PATCH')){
    const input=await request.json() as Record<string,unknown>,ch=channel(input.channel)
@@ -118,10 +139,9 @@ export async function handleCreativeRoute(db:D1Database,request:Request,user:Aut
    return json({ok:true})
   }
   if(path==='/api/target/creative-buyers'&&method==='GET'){
-   const ch=channel(url.searchParams.get('channel')),dates=monthDates(url.searchParams.get('month')||''),raw=url.searchParams.get('choice')
-   if(raw!=='unrecorded')parseCreativeChoice(raw)
+   const ch=channel(url.searchParams.get('channel')),{start,end}=creativePeriod(url.searchParams),raw=reportChoice(url.searchParams.get('choice'))
    const offset=Math.floor(Math.max(0,Math.min(100000,Number(url.searchParams.get('offset'))||0)))
-   const result=await db.prepare(creativeBuyersSql).bind(ch,dates[0],dates.at(-1),raw,51,offset).all()
+   const result=await db.prepare(creativeBuyersSql).bind(ch,start,end,raw,51,offset).all()
    const buyers=result.results||[]
    return json({ok:true,buyers:buyers.slice(0,50),hasMore:buyers.length>50})
   }
