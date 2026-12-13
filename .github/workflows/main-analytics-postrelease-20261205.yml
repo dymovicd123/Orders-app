@@ -1,0 +1,59 @@
+name: Main analytics postrelease read-only verification
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-analytics-postrelease-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-analytics-postrelease-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 90aa1409d4cd28130082eec3a683bec4a733e61d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Confirm active Worker versions and live UI with explicit status diagnostics
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readFileSync,readdirSync} from 'node:fs'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN}
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare check failed');return j.result}
+          for(const [name,id,expected] of [['orders-app','17e68a41-1d58-4a36-8a63-47c3e32443c4','11d50fd5-c390-41e9-8911-fbcc00928a99'],['orders-app-branch2','0904a573-21ff-44d8-93b0-c9200f771702','990a2909-0af3-46af-b7af-08da14940df0']]){
+            const route='/workers/scripts/'+name
+            const active=(await get(route+'/deployments')).deployments[0].versions
+            assert(active.length===1&&active[0].percentage===100&&active[0].version_id===expected)
+            const ver=await get(route+'/versions/'+expected)
+            const bindings=ver.resources.bindings
+            assert.equal(bindings.filter(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id).length,1)
+            if(name==='orders-app')for(const flag of ['WHOLESALE_ENABLED','RETURN_V2_ENABLED'])assert(bindings.some(b=>b.name===flag&&b.text==='true'))
+            console.log('ACTIVE_VERSION_AND_BINDING_OK',name,expected)
+          }
+          const host='https://orders-app.orders-clothes.workers.dev'
+          const req=path=>fetch(host+path,{headers:{'Cache-Control':'no-cache'},redirect:'manual'})
+          let failures=0
+          async function check(label,fn){try{await fn();console.log('PASS',label)}catch(e){failures++;console.log('FAIL',label,e.message)}}
+          await check('health',async()=>{const r=await req('/api/health');assert(r.ok);assert((await r.json()).ok===true)})
+          for(const path of ['/api/wholesale/capabilities','/api/reports/business-performance','/api/reports/business-profit','/api/reports/warehouse-capital']){
+            await check(path,async()=>{const r=await req(path);console.log('HTTP_STATUS',path,r.status);assert([401,403].includes(r.status),'Unexpected anonymous response '+r.status)})
+          }
+          const local=readFileSync('dist/client/index.html','utf8')
+          const assets=[...local.matchAll(/(?:src|href)="(\/assets\/[^"]+\.(?:js|css))"/g)].map(m=>m[1])
+          assert(assets.length>0)
+          await check('live index assets',async()=>{const r=await req('/?release=11d50fd5-c390-41e9-8911-fbcc00928a99');assert(r.ok);const html=await r.text();for(const a of assets)assert(html.includes(a),'Missing live asset '+a)})
+          for(const f of readdirSync('dist/client/assets').filter(f=>/^(BusinessPerformanceWorkspace|FinanceSection|InventorySection|InventoryDemandStatistics|WarehouseReportsWorkspace|OrderReturnsSection|OrderExchangeSection)-.*\.js$/.test(f)))assets.push('/assets/'+f)
+          for(const a of new Set(assets))await check('asset '+a,async()=>{const r=await req(a);assert(r.ok);assert(Buffer.from(await r.arrayBuffer()).equals(readFileSync('dist/client'+a)),'Live asset bytes differ')})
+          assert.equal(failures,0,'Postrelease checks failed')
+          NODE
