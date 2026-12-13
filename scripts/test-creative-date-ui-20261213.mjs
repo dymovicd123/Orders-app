@@ -22,7 +22,11 @@ const wait=n=>new Promise(r=>setTimeout(r,n)),q=s=>document.querySelector(s),btn
 const until=async(fn,msg)=>{for(let i=0;i<30;i++){if(fn())return;await wait(50)}throw Error(msg)};
 const change=async(el,v)=>{Object.getOwnPropertyDescriptor(el instanceof HTMLSelectElement?HTMLSelectElement.prototype:HTMLInputElement.prototype,'value').set.call(el,v);el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));await wait(100)};
 (async()=>{try{
- await until(()=>q('.creative-source-row'),'date report missing')
+ await until(()=>btn('Общее')&&q('.creative-workspace tbody tr td button'),'general summary missing')
+ check(btn('Общее').getAttribute('aria-pressed')==='true'&&!q('.creative-daily-table'),'General must be default')
+ check(q('.creative-view-switch button').textContent==='Общее','General must be first')
+ check(q('.creative-workspace tbody tr td button').textContent==='2','monthly distinct buyers changed')
+ btn('Продажи по датам').click();await until(()=>q('.creative-source-row'),'date report missing')
  const month=q('input[type=month]').value,day=month+'-01',rows=()=>[...document.querySelectorAll('.creative-source-row')],groups=()=>[...document.querySelectorAll('.creative-daily-table tbody')];
  check(window.calls.at(-1).includes('breakdown=by-source'),'grouped API missing');
  check(groups().length===2&&groups()[0].dataset.date===month+'-02','dates not sorted or empty dates visible');
@@ -39,7 +43,7 @@ const change=async(el,v)=>{Object.getOwnPropertyDescriptor(el instanceof HTMLSel
  await change(q('.creative-period-fields select'),'creative:2');await until(()=>rows().length===1&&rows()[0].dataset.choice==='creative:2','individual creative filter failed');
  btn('Все даты').click();await until(()=>q('input[type=date]').value==='','date reset failed');
  await change(q('.creative-period-fields select'),'creatives');await until(()=>rows().length===3,'all creative filter not restored');
- btn('Сводка и управление').click();await until(()=>!q('.creative-daily-table')&&btn('Изменить'),'management summary missing');
+ btn('Общее').click();await until(()=>!q('.creative-daily-table')&&btn('Изменить'),'management summary missing');
  check(q('.creative-workspace tbody tr td button').textContent==='2','monthly distinct buyers changed');
  btn('Продажи по датам').click();await until(()=>rows().length===3,'date report not restored');
  document.body.dataset.pass='yes';
