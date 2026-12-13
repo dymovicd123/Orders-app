@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - name: Verify existing creative schema and publish only Branch2
+      - name: Verify already published Branch2 version and assets (read only)
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
@@ -42,31 +42,8 @@ jobs:
           }
           MAIN_DB=17e68a41-1d58-4a36-8a63-47c3e32443c4
           TEST_DB=0904a573-21ff-44d8-93b0-c9200f771702
-          BUILD_API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/workers"
-          scripts=$(get "$API")
-          MAIN_TAG=$(jq -er '.result[]|select(.id=="orders-app")|.tag' <<<"$scripts")
-          TEST_TAG=$(jq -er '.result[]|select(.id=="orders-app-branch2")|.tag' <<<"$scripts")
-          stable=0
-          for attempt in $(seq 1 72); do
-            main_builds=$(get "$BUILD_API/$MAIN_TAG/builds")
-            test_builds=$(get "$BUILD_API/$TEST_TAG/builds")
-            jq -e '.success and (.result|type=="array")' <<<"$main_builds" >/dev/null
-            jq -e '.success and (.result|type=="array")' <<<"$test_builds" >/dev/null
-            ready() {
-              jq -e '([.result[]|select(.status!="stopped" and .status!="completed" and .status!="failed" and .status!="cancelled")]|length)==0' <<<"$1" >/dev/null
-            }
-            echo "NATIVE_BUILD_STATES main=$(jq -c '[.result[]|.status]|group_by(.)|map({status:.[0],count:length})' <<<"$main_builds") test=$(jq -c '[.result[]|.status]|group_by(.)|map({status:.[0],count:length})' <<<"$test_builds")"
-            if ready "$main_builds" && ready "$test_builds"; then stable=$((stable+1)); else stable=0; fi
-            if [ "$stable" -ge 3 ]; then break; fi
-            sleep 5
-          done
-          if [ "$stable" -lt 3 ]; then echo "Native build activity did not settle; abort before deploy" >&2; exit 1; fi
-          echo NATIVE_BUILDS_SETTLED_BOTH
-          MAIN_BEFORE=$(version orders-app)
-          TEST_BEFORE=$(version orders-app-branch2)
-          for worker in orders-app orders-app-branch2; do
-            get "$API/$worker/deployments" | jq -c --arg worker "$worker" '{worker:$worker,recent:[.result.deployments[0:5][]|{id,source,created_on,versions}]}'
-          done
+          MAIN_BEFORE=a6e309f1-83d8-4886-9923-7b91ec4c3689
+          TEST_BEFORE=6c9ba638-ca72-4085-9573-2d93e77e22f3
           verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
           verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
           release() {
@@ -124,10 +101,8 @@ jobs:
             echo "CREATIVE_SCHEMA_VERIFIED $name"
             verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
             verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
-            npx --no-install wrangler deploy --config .order-cohort-release.jsonc --name "$name" --keep-vars --strict | tee /tmp/"$name"-deploy.log
-            local v
-            v=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/"$name"-deploy.log | tail -1)
-            test -n "$v"
+            local v="$TEST_BEFORE"
+            echo "VERIFY_ALREADY_PUBLISHED_VERSION $name $v"
             verify "$name" "$db" "$v"
             get "$API/$name/versions/$v" | jq -e '.success and ([.result.resources.bindings[]|select(.name=="CREATIVE_REQUIRED" and .text=="true")]|length==1)' >/dev/null
             local host="https://$name.orders-clothes.workers.dev"
@@ -154,13 +129,15 @@ jobs:
             grep -R -q --include='*.js' 'По дням' dist/client/assets
             grep -R -q --include='*.css' 'creative-daily-table' dist/client/assets
             while IFS= read -r file; do
+              echo "VERIFY_ASSET $(basename "$file")"
               matched=0
               for attempt in 1 2 3; do
-                curl -fsS --compressed --retry 3 -H "Cache-Control: no-cache" "$host/assets/$(basename "$file")?verify=$v-$attempt" -o /tmp/"$name"-asset
+                curl -fsS --compressed --retry 3 "$host/assets/$(basename "$file")" -o /tmp/"$name"-asset
                 if cmp -s "$file" /tmp/"$name"-asset; then matched=1; break; fi
                 sleep 2
               done
-              test "$matched" = 1
+              if [ "$matched" != 1 ]; then sha256sum "$file" /tmp/"$name"-asset; echo "ASSET_MISMATCH $(basename "$file")" >&2; exit 1; fi
+              echo "ASSET_VERIFIED $(basename "$file")"
             done </tmp/"$name"-assets.txt
             for route in /api/reports/business-performance /api/reports/warehouse-capital /api/wholesale/capabilities '/api/target/creatives?month=2026-12&channel=retail' '/api/creative-options?channel=retail' /api/orders/1/creative; do
               local status
