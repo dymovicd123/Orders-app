@@ -16,7 +16,7 @@ const choices=[{choice:'organic',name:'Без таргета'},{choice:'unknown'
 export function CreativeSection({apiFetch,onBack}:{apiFetch:CreativeFetcher;onBack:()=>void}){
  const channel:CreativeChannel='retail'
  const [month,setMonth]=useState(today().slice(0,7))
- const [view,setView]=useState<View>('dates'),[date,setDate]=useState(''),[breakdown,setBreakdown]=useState('creatives')
+ const [view,setView]=useState<View>('summary'),[date,setDate]=useState(''),[breakdown,setBreakdown]=useState('creatives')
  const dates=monthDates(month)
  const [data,setData]=useState<Data|null>(null),[reload,setReload]=useState(0)
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
@@ -47,7 +47,7 @@ export function CreativeSection({apiFetch,onBack}:{apiFetch:CreativeFetcher;onBa
  <ActionConfirmationModal message={confirmation?.message||null} onDecision={yes=>{const action=confirmation?.action;setConfirmation(null);if(yes)action?.()}}/>
  <div className="target-head"><div><button type="button" className="secondary compact" disabled={busy||buyerBusy} onClick={()=>leave(onBack)}>← Таргет / РНП</button><h2>Крео</h2></div><button type="button" className="primary" disabled={busy||buyerBusy||!data||!!edit} onClick={()=>setEdit({name:'',link:'',archived:0,revision:0})}>Добавить крео</button></div>
  <div className="creative-period">
-  <div className="creative-view-switch" role="group" aria-label="Крео">{([['dates','Продажи по датам'],['summary','Сводка и управление']] as const).map(([id,label])=><button key={id} type="button" className={view===id?'primary':'secondary'} aria-pressed={view===id} disabled={busy||buyerBusy} onClick={()=>switchView(id)}>{label}</button>)}</div>
+  <div className="creative-view-switch" role="group" aria-label="Крео">{([['summary','Общее'],['dates','Продажи по датам']] as const).map(([id,label])=><button key={id} type="button" className={view===id?'primary':'secondary'} aria-pressed={view===id} disabled={busy||buyerBusy} onClick={()=>switchView(id)}>{label}</button>)}</div>
   <div className="creative-period-fields"><label>Месяц<input type="month" value={month} max={today().slice(0,7)} disabled={busy||buyerBusy} onChange={e=>{const next=e.target.value;if(next)leave(()=>{setMonth(next);setDate('');setNotice('');clearBuyers()})}}/></label>
   {view==='dates'&&<><label>Дата (все дни по умолчанию)<input type="date" aria-label="Дата заказа" value={date} min={dates[0]} max={dates.at(-1)} disabled={busy||buyerBusy} onChange={e=>{const next=e.target.value;if(!next||dates.includes(next)){setDate(next);clearBuyers()}}}/></label>{date&&<button type="button" className="secondary compact" disabled={busy||buyerBusy} onClick={()=>{setDate('');clearBuyers()}}>Все даты</button>}
   {data&&<label>Крео / источник<select value={breakdown} disabled={busy||buyerBusy} onChange={e=>{setBreakdown(e.target.value);clearBuyers()}}><option value="creatives">Все крео</option><option value="all">Все источники</option>{options.map(c=><option key={c.id} value={'creative:'+c.id}>{c.name}{c.archived?' (архив)':''}</option>)}{choices.map(c=><option key={c.choice} value={c.choice}>{c.name}</option>)}</select></label>}</>}
