@@ -1,0 +1,84 @@
+name: Main order cohort preflight read-only
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-order-cohort-preflight-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-order-cohort-preflight-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3f930acd19895ffe083a5a65def470e6863121dd
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {listFinanceReports} from './worker/domains/finance-reports.ts'
+          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
+          import {readSalesChannelSummary} from './worker/domains/wholesale-read.ts'
+          import {readStockCoverage} from './worker/domains/warehouse-stock-coverage.ts'
+          import {totalsFor} from './src/features/inventory/views/stockCoverageReportData.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const startDate='2026-12-01',endDate='2026-12-05',month='2026-12',admin={id:1,role:'admin'},p={startDate,endDate,salesChannel:'all'}
+          for(const [startDate,endDate] of [['2026-12-01','2026-12-05'],['2026-11-01','2026-11-30']]){
+            await check('sales-reconcile-'+startDate,async()=>{
+              const w=await readSalesChannelSummary(db,url({from:startDate,to:endDate}))
+              const f=await listFinanceReports(db,url({startDate,endDate,salesChannel:'all',scope:'finance'}))
+              const b=await readBusinessPerformance(db,url({startDate,endDate,salesChannel:'all'}),'order',true)
+              assert(b.ok,b.message);assert.equal(b.basis,'order')
+              eq(b.orderRevenue,w.all.sales,'Order cohort vs channel sales');eq(b.orderRevenue,f.overview.totalSales,'Order cohort vs finance')
+              eq(b.orderCount,w.all.order_count,'Order count')
+              const covered=b.historical.revenue+(b.retailHistorical?.revenue??0)+b.estimated.revenue
+              eq(covered+b.unknownRevenue+b.unallocatedRevenue,b.orderRevenue,'Revenue attribution')
+              eq(sum(b.variants,x=>x.revenue)+b.unallocatedRevenue,b.orderRevenue,'Model revenue attribution')
+              for(const c of b.channelSales){const x=w.rows.find(r=>r.sales_channel===c.channel);assert(x);eq(c.revenue,x.sales,'Channel '+c.channel)}
+              const missing=await one("SELECT COUNT(*) n,COALESCE(SUM(total_amount),0) total FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ? AND ? AND shipping_status<>'sent'",startDate,endDate)
+              console.log('ORDER_COHORT_RECONCILED',JSON.stringify({startDate,endDate,orders:b.orderCount,revenue:b.orderRevenue,channelSales:b.channelSales,unshipped:missing,modelRevenue:sum(b.variants,x=>x.revenue),unallocatedRevenue:b.unallocatedRevenue,unknownRevenue:b.unknownRevenue,estimatedCost:b.estimated.cost,historicalCost:b.historical.cost+(b.retailHistorical?.cost??0),expenses:b.automaticProfit?.expenseTotal,result:b.automaticProfit?.result,net:b.automaticProfit?.net,issues:b.automaticProfit?.issues,operations:b.orderCohort,workshop:b.expenses.workshop}))
+            })
+          }
+          for(const source of ['warehouse','boutique'])await check('stock-forecast-'+source,async()=>{
+            const d=await readStockCoverage(db,url({source,mode:'coverage'}));assert(d.ok,d.message)
+            const rows=d.rows.filter(r=>r.product.toUpperCase().includes('ЭТНО КАРДИГАН'))
+            const t=totalsFor(rows)
+            console.log('STOCK_ESTIMATE',JSON.stringify({source,free:t.free,issued:t.issued,modelEstimate:t.observedCoverage,verified:rows.filter(r=>r.forecastState==='estimated').length,indicative:rows.filter(r=>r.daysLeft===null&&r.indicativeDays!=null).length,burgundy44:rows.filter(r=>String(r.color).toUpperCase().includes('БОРД')&&r.size==='44').map(r=>({free:r.free,issued:r.issued,daysLeft:r.daysLeft,indicativeDays:r.indicativeDays}))}))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
