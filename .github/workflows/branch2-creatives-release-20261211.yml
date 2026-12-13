@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 99d5c38dcbb3b0f416ca55df5f27cef16a5842fa
+          ref: 5a09b42d24288844c9d4723a7a02347a62c0e436
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
@@ -98,6 +98,7 @@ jobs:
             npm ci --no-audit --no-fund
             node scripts/test-target-rnp-20261128.mjs
             node scripts/test-target-creatives-20261211.mjs
+            node scripts/test-creative-date-ui-20261213.mjs
             node scripts/test-creative-editors-20261211.mjs
             node scripts/test-compact-warehouse-20261211.mjs
             node scripts/test-automatic-profit-20261205.mjs
@@ -144,12 +145,14 @@ jobs:
             echo "LIVE_INDEX_MATCH $name $asset"
             curl -fsS --compressed --retry 3 "$host$asset" -o /tmp/"$name"-asset
             cmp "dist/client$asset" /tmp/"$name"-asset
-            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle' dist/client/assets >/tmp/"$name"-assets.txt
+            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle|creative-daily-table|По дням' dist/client/assets >/tmp/"$name"-assets.txt
             test -s /tmp/"$name"-assets.txt
             grep -R -q --include='*.js' 'Добавить крео' dist/client/assets
             grep -R -q --include='*.js' 'Выберите крео или источник' dist/client/assets
             grep -R -q --include='*.js' 'Изменить крео' dist/client/assets
             grep -R -q --include='*.css' 'account-settings-toggle' dist/client/assets
+            grep -R -q --include='*.js' 'По дням' dist/client/assets
+            grep -R -q --include='*.css' 'creative-daily-table' dist/client/assets
             while IFS= read -r file; do
               matched=0
               for attempt in 1 2 3; do
@@ -174,6 +177,6 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 99d5c38dcbb3b0f416ca55df5f27cef16a5842fa e26dc8e3d64ff953436c2021351989b16e42c81e orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 5a09b42d24288844c9d4723a7a02347a62c0e436 cab3aa220856d76fc2996b301a9a7aa777a4dd14 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
           echo CREATIVE_BRANCH2_ONLY_RELEASE_VERIFIED
