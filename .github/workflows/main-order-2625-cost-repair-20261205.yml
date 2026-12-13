@@ -1,0 +1,70 @@
+name: Main order 2625 verified cost repair
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-order-2625-cost-repair-20261205.yml']
+permissions:
+  contents: read
+concurrency:
+  group: main-controlled-worker-deployment
+  cancel-in-progress: false
+jobs:
+  repair:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-order-2625-cost-repair-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f5da1e1ebb0ec16ffcd07e5b2ee446c227a7db63
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Repair three exact execution costs, no other data writes
+        run: |
+          set -euo pipefail
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          DB=orders_db_prod
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" | jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="17e68a41-1d58-4a36-8a63-47c3e32443c4"))]|length==1)'
+          READ="SELECT i.id,i.product_id,i.variant_id,i.quantity,i.line_total,i.is_workshop,i.wholesale_unit_cost_snapshot AS cost,o.total_amount,o.received_amount,o.debt_amount,o.shipping_status,o.order_status FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.id=2625 AND o.external_id='ORD-20261205112918-26E0F48B' AND o.sales_channel='wholesale' ORDER BY i.id"
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$READ" --json >/tmp/before.json
+          jq -e '.[0].success and (.[0].results|length==9 and all(.[];.quantity==1 and .total_amount==100500 and .received_amount==100500 and .debt_amount==0 and .shipping_status=="not_sent" and .order_status=="active") and ([.[]|select(.id==6085 or .id==6086 or .id==6087)]|length==3 and all(.[];.cost==null)))' /tmp/before.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/17e68a41-1d58-4a36-8a63-47c3e32443c4/time_travel/bookmark" | jq -e '.success and (.result.bookmark|type=="string") and (.result.bookmark|length>=32)' >/dev/null
+          cat >/tmp/repair.sql <<'SQL'
+          WITH wanted(item_id,product_id,position_id,amount,line_total) AS (VALUES (6085,30,36,10000,12500),(6086,109,201,12000,14500),(6087,109,201,12000,14500)),
+          eligible AS MATERIALIZED (
+            SELECT i.id,w.amount FROM wanted w JOIN order_items i ON i.id=w.item_id AND i.product_id=w.product_id
+            JOIN orders o ON o.id=i.order_id
+            JOIN catalog_products p ON p.id=i.product_id AND p.is_active=1
+            JOIN catalog_stock_positions sp ON sp.id=w.position_id AND sp.product_id=i.product_id AND sp.is_active=1 AND sp.material=i.material_snapshot AND sp.length=i.length_snapshot
+            JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id AND ep.category='adult' AND ep.cost_price=w.amount AND ep.wholesale_sale_price=w.line_total AND ep.updated_at<=o.created_at
+            WHERE o.id=2625 AND o.external_id='ORD-20261205112918-26E0F48B' AND o.sales_channel='wholesale' AND o.order_status='active' AND o.shipping_status='not_sent' AND o.archived_at IS NULL
+             AND o.total_amount=100500 AND o.received_amount=100500 AND o.debt_amount=0
+             AND i.variant_id IS NULL AND i.is_workshop=1 AND i.quantity=1 AND i.line_total=w.line_total AND i.audience_type='ВЗРОСЛЫЙ' AND i.wholesale_unit_cost_snapshot IS NULL
+             AND (SELECT COUNT(*) FROM order_items x WHERE x.order_id=o.id AND x.quantity>0)=9
+             AND (SELECT COUNT(*) FROM catalog_stock_positions x WHERE x.product_id=i.product_id AND x.is_active=1 AND x.material=i.material_snapshot AND x.length=i.length_snapshot)=1
+             AND (SELECT COUNT(*) FROM catalog_execution_prices x WHERE x.stock_position_id=sp.id AND x.category='adult')=1
+             AND NOT EXISTS(SELECT 1 FROM returns r WHERE r.order_id=o.id)
+             AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.order_id=o.id)
+             AND NOT EXISTS(SELECT 1 FROM order_dispatches d WHERE d.order_id=o.id)
+             AND NOT EXISTS(SELECT 1 FROM critical_operations c WHERE c.status='started' AND ((c.target_type='order' AND c.target_id=o.id) OR CAST(json_extract(c.context_json,'$.orderId') AS INTEGER)=o.id OR CAST(json_extract(c.context_json,'$.plan.orderId') AS INTEGER)=o.id))
+          )
+          UPDATE order_items SET wholesale_unit_cost_snapshot=(SELECT amount FROM eligible WHERE id=order_items.id)
+           WHERE order_id=2625 AND id IN (SELECT id FROM eligible) AND (SELECT COUNT(*) FROM eligible)=3 AND wholesale_unit_cost_snapshot IS NULL;
+          SQL
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/repair.sql)" --json >/tmp/repair.json
+          jq -e '.[0].success and .[0].meta.changes==3' /tmp/repair.json
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$READ" --json >/tmp/after.json
+          jq -e -s '.[0][0].results as $b | .[1][0].results as $a | ($b|map(if .id==6085 then .cost=10000 elif .id==6086 or .id==6087 then .cost=12000 else . end))==$a' /tmp/before.json /tmp/after.json
+          jq '.[0].results | map({id,cost})' /tmp/after.json
+          echo "MAIN_ORDER_2625_ONLY_THREE_VERIFIED_COSTS_REPAIRED"
+      - name: Cleanup temporary records
+        if: always()
+        run: rm -f /tmp/before.json /tmp/after.json /tmp/repair.json /tmp/repair.sql
