@@ -74,6 +74,14 @@ assert.equal(detail.daily.reduce((n,x)=>n+x.orders,0),s.orders)
 assert.equal(detail.daily.reduce((n,x)=>n+x.sales,0),s.sales)
 const allDays=(await request(month+'&breakdown=all','GET',target)).data.daily
 assert.deepEqual(allDays.map(x=>[x.date,x.buyers,x.orders,x.sales]),[['2026-11-03',1,1,100],['2026-11-02',2,4,350],['2026-11-01',1,2,200]])
+const bySource=(await request(month+'&breakdown=by-source','GET',target)).data.daily
+assert.deepEqual(bySource.map(x=>[x.date,x.choice,x.buyers,x.orders,x.sales]),[
+ ['2026-11-03','unrecorded',1,1,100],['2026-11-02','creative:1',2,3,250],
+ ['2026-11-02','organic',1,1,100],['2026-11-01','creative:1',1,2,200]
+])
+assert.equal(bySource.filter(x=>x.choice==='creative:1').reduce((n,x)=>n+x.orders,0),5)
+assert.equal((await request(month+'&breakdown=by-source&date=2026-11-04','GET',target)).data.daily.length,0)
+assert.equal((await request(month+'&breakdown=by-source','GET',manager)).status,403)
 const buyerPath='/api/target/creative-buyers?channel=retail&month=2026-11&choice='
 const dayBuyers=(await request(buyerPath+'creative:1&date=2026-11-02','GET',target)).data.buyers
 assert.deepEqual(dayBuyers.map(x=>[x.customerId,x.orders,x.sales]),[[3,1,100],[2,2,150]])
