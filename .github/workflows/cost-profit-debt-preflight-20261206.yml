@@ -1,0 +1,77 @@
+name: Main cost profit and debt source reconciliation
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/cost-profit-debt-preflight-20261206.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/cost-profit-debt-preflight-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 674921be414c03ebc3a33893b437412ca4bba6b9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance,performanceDdsSql} from './worker/domains/business-performance.ts'
+          import {orderProfitItemsWithSnapshotsSql,orderProfitOrdersSql} from './worker/domains/order-profit-cohort.ts'
+          import {expenseGroup} from './shared/automatic-profit.ts'
+          import {listOrdersFinanceSummary} from './worker/domains/activity.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          for(const [start,end] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-05']]){
+            const p=await readBusinessPerformance(db,url({startDate:start,endDate:end,salesChannel:'all'}),'order',true)
+            assert(p.ok,p.message)
+            const a=p.automaticProfit,dds=await all(performanceDdsSql,start,end)
+            const payroll=sum(dds.filter(r=>expenseGroup(r.category||'',r.article||'')==='payroll'),r=>r.amount)
+            eq(a.expenseGroups.find(r=>r.group==='payroll')?.amount||0,payroll,'DDS payroll')
+            console.log('PROFIT_PAYROLL',JSON.stringify({start,end,revenue:p.orderRevenue,knownCost:a.knownCost,missing:a.missingRevenue,gross:a.gross,expenses:a.expenseTotal,payroll,result:a.result,net:a.net,issues:a.issues}))
+            const orders=await all(orderProfitOrdersSql,start,end,'all')
+            const items=await all(orderProfitItemsWithSnapshotsSql,JSON.stringify(orders.map(o=>o.id)))
+            const gaps=items.filter(x=>x.channel==='retail'&&x.catalogCost==null&&x.executionCost==null&&x.snapshotCostTotal==null)
+            const candidates=await all("SELECT oi.id,oi.order_id,oi.product_id,oi.variant_id,oi.product_name_snapshot,oi.material_snapshot,oi.length_snapshot,oi.audience_type,cv.product_id AS variant_product,cv.category AS variant_category,cp.name AS catalog_name,sp.material AS catalog_material,sp.length AS catalog_length,(SELECT CASE WHEN COUNT(*)=1 AND typeof(MAX(ep.cost_price))='integer' AND MAX(ep.cost_price)>=0 THEN MAX(ep.cost_price) END FROM catalog_execution_prices ep WHERE ep.stock_position_id=sp.id AND ep.category=cv.category) AS variant_cost FROM order_items oi LEFT JOIN catalog_variants cv ON cv.id=oi.variant_id LEFT JOIN catalog_products cp ON cp.id=oi.product_id LEFT JOIN catalog_stock_positions sp ON sp.id=cv.stock_position_id AND sp.product_id=cv.product_id WHERE oi.id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))",JSON.stringify(gaps.map(x=>x.itemId)))
+            const grouped=new Map()
+            for(const i of gaps){const c=candidates.find(x=>x.id===i.itemId);const key=JSON.stringify({model:i.name,productId:i.productId,variantId:i.variantId,material:i.material,length:i.length,category:i.category,snapshot:c.product_name_snapshot,variantProduct:c.variant_product,variantCategory:c.variant_category,catalogName:c.catalog_name,catalogMaterial:c.catalog_material,catalogLength:c.catalog_length,variantCost:c.variant_cost});const old=grouped.get(key)||{quantity:0,revenue:0};old.quantity+=i.quantity;old.revenue+=i.lineTotal;grouped.set(key,old)}
+            console.log('GAP_DETAIL',JSON.stringify({start,end,rows:[...grouped].map(([k,v])=>({...JSON.parse(k),...v}))}))
+          }
+          const debt=await all("SELECT o.id,o.external_id,o.order_date,o.debt_amount,CASE WHEN o.customer_id IS NULL THEN 'null' ELSE 'dangling' END AS link_state FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE o.order_status<>'deleted' AND o.debt_amount>0 AND c.id IS NULL")
+          console.log('UNLINKED_DEBT_ORDERS',JSON.stringify(debt))
+          for(const [scope,expected] of [['all',null],['retail',null],['wholesale',null]]){const f=await listOrdersFinanceSummary(db,url({salesChannel:scope,startDate:'2026-11-01',endDate:'2026-11-30'}));const q=await one("SELECT COALESCE(SUM(debt_amount),0) debt FROM orders WHERE order_status<>'deleted' AND debt_amount>0 AND (?1='all' OR sales_channel=?1)",scope);eq(f.overview.currentDebt,q.debt,'Finance channel');console.log('DEBT_SCOPE_PASS',scope,q.debt)}
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          NODE
