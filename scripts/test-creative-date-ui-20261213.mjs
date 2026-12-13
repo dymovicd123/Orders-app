@@ -27,11 +27,11 @@ const change=async(el,v)=>{Object.getOwnPropertyDescriptor(el instanceof HTMLSel
  btn('День').click();await until(()=>q('input[type=date]')&&q('.creative-workspace tbody tr td button')?.textContent==='1','day data missing');
  const month=q('input[type=month]').value,day=month+'-01';await change(q('input[type=date]'),day);
  await until(()=>window.calls.some(s=>s.includes('date='+day))&&q('.creative-workspace tbody tr td button')?.textContent==='1','day filter missing');
- q('.creative-workspace tbody tr td button').click();await until(()=>document.body.textContent.includes('Клиент А'),'day buyers missing');check(window.calls.at(-1).includes('date='+day),'buyer date filter missing');btn('Закрыть').click();
+ q('.creative-workspace tbody tr td button').click();await until(()=>document.body.textContent.includes('Клиент А'),'day buyers missing');check(window.calls.at(-1).includes('date='+day),'buyer date filter missing');await until(()=>btn('Закрыть')&&!btn('Закрыть').disabled,'buyer load not settled');btn('Закрыть').click();await until(()=>!btn('Закрыть'),'buyer panel did not close');
  btn('По дням').click();await until(()=>q('.creative-daily-table')&&q('.creative-period-fields select'),'daily view missing');check(window.calls.at(-1).includes('breakdown=all'),'all sources missing');await change(q('.creative-period-fields select'),'creative:2');
  await until(()=>q('.creative-daily-table')&&window.calls.at(-1).includes('breakdown=creative%3A2'),'archive source daily missing');
  const row=[...document.querySelectorAll('.creative-daily-table tbody tr')].find(r=>r.querySelector('th').textContent===day.split('-').reverse().join('.'));check(row&&row.querySelector('button').textContent==='1','daily row missing');row.querySelector('button').click();await until(()=>document.body.textContent.includes('Клиент А'),'daily buyers missing');check(window.calls.at(-1).includes('choice=creative%3A2')&&window.calls.at(-1).includes('date='+day),'daily source/date not retained');
- btn('Закрыть').click();btn('Месяц').click();await until(()=>q('.creative-workspace tbody tr td button')?.textContent==='2'&&!q('.creative-daily-table'),'monthly view not restored');
+ await until(()=>btn('Закрыть')&&!btn('Закрыть').disabled,'buyer load not settled');btn('Закрыть').click();await until(()=>!btn('Закрыть'),'buyer panel did not close');btn('Месяц').click();await until(()=>q('.creative-workspace tbody tr td button')?.textContent==='2'&&!q('.creative-daily-table'),'monthly view not restored');
  document.body.dataset.pass='yes';
 }catch(e){document.body.dataset.error=e.message}})();
 `
