@@ -1,0 +1,46 @@
+name: Main specific wholesale cost diagnosis
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-wholesale-cost-order-audit-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-wholesale-cost-order-audit-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f5da1e1ebb0ec16ffcd07e5b2ee446c227a7db63
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Inspect only specified order and related catalog prices
+        run: |
+          set -euo pipefail
+          grep -Fq '"database_id": "17e68a41-1d58-4a36-8a63-47c3e32443c4"' wrangler.jsonc
+          DB=orders_db_prod
+          cat >/tmp/cost-audit.sql <<'SQL'
+          SELECT o.id AS orderId,o.external_id,o.created_at,o.shipping_status,o.order_status,o.total_amount,o.sales_channel,
+          i.id AS itemId,i.product_name_snapshot AS model,i.product_id,i.variant_id,i.gender_snapshot AS gender,i.color_snapshot AS color,i.material_snapshot AS material,i.length_snapshot AS length,i.size_snapshot AS size,i.audience_type,i.quantity,i.line_total,i.is_workshop,i.wholesale_unit_cost_snapshot AS savedCost,
+          v.id AS foundVariant,v.is_active AS variantActive,v.category,v.stock_position_id,p.is_active AS productActive,sp.is_active AS positionActive,ep.cost_price AS catalogCost,ep.sale_price AS retailPrice,ep.wholesale_sale_price AS wholesalePrice,
+          (SELECT json_group_array(json_object('position',sp2.id,'material',sp2.material,'length',sp2.length,'active',sp2.is_active,'category',ep2.category,'cost',ep2.cost_price,'retail',ep2.sale_price,'wholesale',ep2.wholesale_sale_price)) FROM catalog_stock_positions sp2 LEFT JOIN catalog_execution_prices ep2 ON ep2.stock_position_id=sp2.id WHERE sp2.product_id=i.product_id) AS relatedPrices
+          FROM orders o JOIN order_items i ON i.order_id=o.id LEFT JOIN catalog_variants v ON v.id=i.variant_id LEFT JOIN catalog_products p ON p.id=i.product_id LEFT JOIN catalog_stock_positions sp ON sp.id=v.stock_position_id LEFT JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id AND ep.category=v.category
+          WHERE o.external_id='ORD-20261205112918-26E0F48B' AND o.sales_channel='wholesale' ORDER BY i.id;
+          SQL
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$(cat /tmp/cost-audit.sql)" --json >/tmp/cost-audit.json
+          jq -e '.[0].success and (.[0].results|length==9)' /tmp/cost-audit.json
+          jq '.[0].results' /tmp/cost-audit.json
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "SELECT p.id,p.name,p.is_active,sp.id AS execution,sp.material,sp.length,ep.category,ep.cost_price,ep.wholesale_sale_price,ep.updated_at FROM catalog_products p LEFT JOIN catalog_stock_positions sp ON sp.product_id=p.id LEFT JOIN catalog_execution_prices ep ON ep.stock_position_id=sp.id WHERE p.name LIKE '%АЙ%АРУ%' OR p.name LIKE '%АЙ%АРУ%' OR p.name LIKE '%АЙ%АР%' ORDER BY p.id,sp.id" --json | jq '.[0].results'
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "SELECT kind,raw_value,canonical_value FROM catalog_value_aliases WHERE kind IN ('material','length') AND (raw_value IN ('ДЖИНСА','ДРАП','СТАНДАРТ') OR canonical_value IN ('ДЖИНСА','ДРАП','СТАНДАРТ'))" --json | jq '.[0].results'
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "SELECT name,sql FROM sqlite_master WHERE name IN ('wholesale_cost_corrections','trg_wholesale_cost_correction_apply','trg_wholesale_cost_corrections_immutable','trg_wholesale_cost_corrections_no_delete');" --json | jq '.[0].results'
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "SELECT sp.id,ep.category,ep.cost_price,ep.updated_at FROM catalog_execution_prices ep JOIN catalog_stock_positions sp ON sp.id=ep.stock_position_id WHERE sp.id IN (36,201,217,104)" --json | jq '.[0].results'
+          rm -f /tmp/cost-audit.json /tmp/cost-audit.sql
