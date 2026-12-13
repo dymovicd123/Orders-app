@@ -12,6 +12,8 @@ on:
       - 'scripts/test-creative-editors-20261211.mjs'
       - 'migrations/0154_target_creatives.sql'
       - 'scripts/test-target-creatives-20261211.mjs'
+      - 'scripts/test-creative-date-ui-20261213.mjs'
+      - 'src/styles/target-creatives.css'
       - 'worker/domains/orders-write.ts'
       - 'worker/domains/references.ts'
       - 'src/features/sections/CreateOrderSection.tsx'
@@ -37,6 +39,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: node scripts/test-target-rnp-20261128.mjs
       - run: node scripts/test-target-creatives-20261211.mjs
+      - run: node scripts/test-creative-date-ui-20261213.mjs
       - run: node scripts/test-creative-editors-20261211.mjs
       - run: node scripts/test-required-order-customer-name-20261130.mjs
       - run: node scripts/test-order-metadata-client-name-snapshot-20261017.mjs
