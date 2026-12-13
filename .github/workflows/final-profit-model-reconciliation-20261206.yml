@@ -1,0 +1,94 @@
+name: Main profit and model independent reconciliation
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/final-profit-model-reconciliation-20261206.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/final-profit-model-reconciliation-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fe5024d31148372bbefb415fc8fa7fba446ef795
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance,performanceDdsSql} from './worker/domains/business-performance.ts'
+          import {orderProfitOrdersSql} from './worker/domains/order-profit-cohort.ts'
+          import {originalContractSql,contractReturnSql,contractExchangeSql,exchangeContractDelta} from './worker/domains/order-revenue-bridge.ts'
+          import {expenseGroup} from './shared/automatic-profit.ts'
+          import {listOrdersFinanceSummary} from './worker/domains/activity.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          import {listFinanceReports} from './worker/domains/finance-reports.ts'
+          import {listClients} from './worker/domains/clients.ts'
+          import {listPlans} from './worker/domains/team.ts'
+          import {readTargetBusiness} from './worker/domains/target.ts'
+          import {readWarehouseCapital} from './worker/domains/warehouse-capital.ts'
+          import {listWarehouseDemand} from './worker/domains/warehouse-demand.ts'
+          for(const [start,end] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-06']]){
+            for(const channel of ['all','retail','wholesale']){
+              const p=await readBusinessPerformance(db,url({startDate:start,endDate:end,salesChannel:channel}),'order',true)
+              assert(p.ok,p.message)
+              const raw=await one("SELECT COALESCE(SUM(total_amount),0) revenue,COUNT(*) n FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ? AND ? AND (?='all' OR sales_channel=?)",start,end,channel,channel)
+              const parts=[p.historical,p.retailHistorical,p.estimated]
+              eq(p.orderRevenue,raw.revenue,'Raw order revenue');eq(p.orderCount,raw.n,'Raw count')
+              const v=p.variants,m=p.models
+              const cost=sum(parts,r=>r.cost),covered=sum(parts,r=>r.revenue),gross=covered-cost
+              for(const [name,rows] of [['model',m],['variant',v]]){
+                eq(sum(rows,r=>r.revenue)+p.unallocatedRevenue,raw.revenue,name+' revenue')
+                eq(sum(rows,r=>r.cost??0),cost,name+' cost')
+                eq(sum(rows,r=>r.profit??0),gross,name+' gross')
+                eq(sum(rows.filter(r=>r.cost===null),r=>r.revenue),p.unknownRevenue,name+' unknown')
+                for(const r of rows){if(r.cost===null){assert(r.profit===null&&r.margin===null)}else{eq(r.profit,r.revenue-r.cost,name+' profit');if(r.revenue>0)eq(r.margin,(r.revenue-r.cost)/r.revenue*100,name+' margin')}}
+              }
+              const diag={start,end,channel,orders:p.orderCount,revenue:p.orderRevenue,covered,cost,gross,unknownRevenue:p.unknownRevenue,models:m.length,variants:v.length,unknownModels:m.filter(r=>r.cost===null).length}
+              console.log('MODEL_RECONCILIATION_PASS',JSON.stringify(diag))
+              if(channel==='all'){
+               const a=p.automaticProfit
+               const d=await one("SELECT COALESCE(SUM(CASE WHEN kind='expense' THEN amount ELSE -amount END),0) total FROM dds_entries WHERE business_date BETWEEN ? AND ? AND kind IN ('expense','reversal_expense')",start,end)
+               eq(sum(p.expenses.dds,r=>r.amount),d.total,'DDS signed expense total')
+               eq(a.expenseTotal,sum(a.expenseLines.filter(r=>r.included),r=>r.amount),'Included expenses')
+               eq(a.result,gross-a.expenseTotal,'Profit arithmetic')
+               console.log('PROFIT_DDS_RECONCILIATION',JSON.stringify({start,end,dds:d.total,gross,expenseTotal:a.expenseTotal,result:a.result,net:a.net,groups:a.expenseGroups,excluded:a.expenseLines.filter(r=>!r.included),issues:a.issues,bridge:p.revenueBridge}))
+              }
+            }
+          }
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          NODE
