@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 67935126ed666e4c89233bc43bff618734b4156d
+          ref: 8d89817747626e9effaba208d8bfd053fbce8090
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
@@ -179,6 +179,6 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 67935126ed666e4c89233bc43bff618734b4156d 58d818225b480c4071e183719ee90a95a4e7e517 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 8d89817747626e9effaba208d8bfd053fbce8090 61db280cea67fdfe8e2ab9b130ef3b7a5a0babc5 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
           echo CREATIVE_BRANCH2_ONLY_RELEASE_VERIFIED
