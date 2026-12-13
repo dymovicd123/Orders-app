@@ -1,0 +1,57 @@
+name: Main order 2625 read-only visibility check
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-order-2625-visibility-check-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-order-2625-visibility-check-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a3cb37589b0cbb544c2fbb5b8eed5664bbd899cb
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify active Main version and actual operational list using read-only D1 adapter
+        run: |
+          set -euo pipefail
+          node --experimental-strip-types --input-type=module - <<'NODE'
+          import {listWholesaleOperationalOrders,listWholesaleOrders,readWholesaleDetails} from './worker/domains/wholesale-read.ts'
+          const api='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          async function call(path,init={}){const r=await fetch(api+path,{...init,headers});const v=await r.json();if(!r.ok||!v.success)throw Error('Cloudflare request failed: '+r.status+' '+JSON.stringify(v.errors));return v.result}
+          const prod='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          const scripts='/workers/scripts/orders-app'
+          const dep=await call(scripts+'/deployments')
+          const active=dep.deployments[0].versions
+          if(active.length!==1||active[0].percentage!==100)throw Error('Unexpected active versions')
+          const version=await call(scripts+'/versions/'+active[0].version_id)
+          const bindings=version.resources.bindings.filter(b=>b.name==='DB'&&b.type==='d1')
+          if(bindings.length!==1||(bindings[0].database_id??bindings[0].id)!==prod)throw Error('Active version not production')
+          console.log('Main active version verified:',active[0].version_id)
+          const db={prepare(sql){
+            if(!/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)||/\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|ALTER\s+TABLE|DROP\s+TABLE|CREATE\s+TABLE)\b/i.test(sql))throw Error('Read-only adapter denied statement')
+            function bind(...params){async function query(){const r=await call('/d1/database/'+prod+'/query',{method:'POST',body:JSON.stringify({sql,params})});if(!r[0].success)throw Error('Query failed');return r[0]}return {bind,all:query,first:async(col)=>{const r=(await query()).results[0]??null;return col?r?.[col]??null:r},raw:async()=>{const r=await query();return r.results.map(Object.values)}}}
+            return bind()
+          }}
+          const row=await db.prepare("SELECT id,external_id,order_date,order_status,shipping_status,sales_channel,total_amount,received_amount,debt_amount,(SELECT COUNT(*) FROM order_items WHERE order_id=o.id AND quantity>0) AS item_count,(SELECT COUNT(*) FROM order_items WHERE order_id=o.id AND quantity>0 AND wholesale_unit_cost_snapshot IS NOT NULL) AS cost_count FROM orders o WHERE external_id=?").bind('ORD-20261205112918-26E0F48B').first()
+          console.log('Order:',JSON.stringify(row))
+          if(!row||row.id!==2625)throw Error('Known order missing')
+          const url=new URL('https://internal.invalid/api/wholesale/orders?view=operational&from=2026-12-01&to=2026-12-05')
+          for(const [name,fn] of [['summary',listWholesaleOrders],['operational',listWholesaleOperationalOrders]]){
+            const r=await fn(db,url);console.log(name,JSON.stringify({count:r.orders.length,found:r.orders.some(o=>o.id===2625),totalCount:r.totalCount,hasMore:r.hasMore}));if(!r.orders.some(o=>o.id===2625))throw Error(name+' missing target')
+          }
+          url.searchParams.set('q',row.external_id)
+          const exact=await listWholesaleOperationalOrders(db,url)
+          if(!exact.orders.some(o=>o.id===2625))throw Error('Exact search missing target')
+          const detail=await readWholesaleDetails(db,2625)
+          console.log('Exact search and detail:',JSON.stringify({found:true,detailExists:!!detail,reconciled:detail?.reconciled,lines:detail?.lines?.length}))
+          NODE
