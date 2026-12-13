@@ -1,0 +1,117 @@
+name: Main team client and KPI integrity acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/team-client-integrity-preflight-20261206.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/team-client-integrity-preflight-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1727887fcec52354bb297189ed25bfe698fcfe62
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {listPlans,listTeamSalaryPreview} from './worker/domains/team.ts'
+          import {listClients,getClientsSummary} from './worker/domains/clients.ts'
+          import {listProductKpis} from './worker/domains/product-kpi.ts'
+          import {readWorkshopSettlementSummary,readWorkshopSettlementLedger} from './worker/domains/workshop-settlements.ts'
+          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const startDate='2026-12-01',endDate='2026-12-05',month='2026-12',admin={id:1,role:'admin'},p={startDate,endDate,salesChannel:'all'}
+          const activeTest=(await get('/workers/scripts/orders-app-branch2/deployments')).deployments[0].versions
+          assert(activeTest.length===1&&activeTest[0].percentage===100)
+          const tv=await get('/workers/scripts/orders-app-branch2/versions/'+activeTest[0].version_id)
+          assert(tv.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)==='0904a573-21ff-44d8-93b0-c9200f771702'))
+          console.log('ACTIVE_BOTH',JSON.stringify({main:active[0].version_id,branch2:activeTest[0].version_id}))
+          for(const [startDate,endDate] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-05']]){
+           await check('plans-salary-'+startDate,async()=>{
+            const params=url({startDate,endDate}),p=await listPlans(db,params),salary=await listTeamSalaryPreview(db,params)
+            const raw=await all("SELECT id,manager_id,period_start,period_end,planned_amount,salary_base FROM plans WHERE period_end>=? AND period_start<=?",startDate,endDate)
+            eq(p.managerPlans.length,raw.length,'Plan count')
+            for(const a of p.managerPlans){
+             const q=await one("SELECT COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.manager_id=?1 AND o.sales_channel='retail' AND o.order_status<>'deleted' AND p.payment_date BETWEEN ?2 AND ?3),0)-COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id=r.order_id WHERE COALESCE(r.manager_id,o.manager_id)=?1 AND o.sales_channel='retail' AND o.order_status<>'deleted' AND COALESCE(r.status,'completed')<>'cancelled' AND r.return_date BETWEEN ?2 AND ?3),0) fact",a.managerId,a.periodStart,a.periodEnd)
+             eq(a.factAmount,Math.max(0,q.fact),'Individual plan net receipts')
+             eq(a.bonusAmount,Math.round(Math.max(0,q.fact)*(a.plannedAmount>0&&q.fact>=a.plannedAmount ? 0.05 : 0.03)),'Bonus')
+             eq(a.totalSalary,a.salaryBase+a.bonusAmount,'Salary')
+            }
+            for(const a of p.departmentPlans){
+             const q=await one("SELECT COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.sales_channel='retail' AND o.order_status<>'deleted' AND p.payment_date BETWEEN ?1 AND ?2),0)-COALESCE((SELECT SUM(r.amount) FROM returns r JOIN orders o ON o.id=r.order_id WHERE o.sales_channel='retail' AND o.order_status<>'deleted' AND COALESCE(r.status,'completed')<>'cancelled' AND r.return_date BETWEEN ?1 AND ?2),0) fact",a.periodStart,a.periodEnd)
+             eq(a.factAmount,q.fact,'Department plan')
+            }
+            eq(salary.totals.totalSalary,sum(salary.rows,r=>r.totalSalary),'Salary total')
+            eq(salary.totals.totalSalary,salary.totals.salaryBase+salary.totals.bonusAmount,'Salary components')
+            const multiple=raw.filter((r,i)=>raw.some((x,j)=>i!==j&&x.manager_id===r.manager_id))
+            const days=await one("SELECT COUNT(*) n FROM (SELECT DISTINCT tt.manager_id,tt.work_date FROM team_timesheet tt JOIN managers m ON m.id=tt.manager_id WHERE tt.work_date BETWEEN ? AND ?)",startDate,endDate)
+            eq(salary.totals.workDays,days.n,'Recorded days')
+            console.log('PLAN_SALARY_RECONCILED',JSON.stringify({startDate,endDate,plans:p.managerPlans.length,departmentPlans:p.departmentPlans.length,planTotal:sum(p.managerPlans,r=>r.plannedAmount),fact:sum(p.managerPlans,r=>r.factAmount),salary:salary.totals,multiplePlans:multiple.length,inactiveSalary:sum(salary.rows.filter(r=>!r.isActive),r=>r.totalSalary)}))
+           })
+           await check('product-kpi-'+startDate,async()=>{
+            const month=startDate.slice(0,7),k=await listProductKpis(db,month,admin)
+            const items=await all("SELECT oi.id,oi.product_id productId,oi.quantity,oi.stock_writeoff_status status,oi.audience_type category,oi.gender_snapshot gender,oi.color_snapshot color,oi.material_snapshot material,oi.length_snapshot length,oi.size_snapshot size,o.manager_id managerId FROM orders o JOIN order_items oi ON oi.order_id=o.id WHERE o.order_date BETWEEN ? AND ? AND o.order_status NOT IN ('deleted','cancelled') AND o.sales_channel='retail' AND oi.quantity>0",startDate,month==='2026-12'?'2026-12-31':endDate)
+            const ret=await all("SELECT ri.id,ri.order_item_id itemId,ri.quantity,ri.contract_quantity_applied applied,EXISTS(SELECT 1 FROM return_v2_legacy_baseline_items bi WHERE bi.return_item_id=ri.id AND bi.order_item_id=ri.order_item_id AND bi.quantity=ri.quantity) baseline FROM return_items ri JOIN returns r ON r.id=ri.return_id JOIN order_items oi ON oi.id=ri.order_item_id WHERE r.order_id=oi.order_id AND COALESCE(r.status,'completed')='completed' AND ri.quantity>0 AND NOT EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled')")
+            const norm=(v)=>String(v??'').trim().toUpperCase()
+            const val=(r,key)=>{const v=norm(r[key]);if(key==='category')return ['', 'ADULT','ВЗРОСЛЫЙ','ВЗРОСЛАЯ'].includes(v)?'ВЗРОСЛЫЙ':['CHILD','KID','KIDS','ДЕТСКИЙ','ДЕТСКАЯ','ДЕТИ'].includes(v)?'ДЕТСКИЙ':v;if(key==='gender')return ['ЖЕН','ЖЕНСКИЙ','ЖЕНСКАЯ','FEMALE'].includes(v)?'ЖЕН':['МУЖ','МУЖСКОЙ','MALE'].includes(v)?'МУЖ':v;return ['material','length'].includes(key)&&r[key]==null?'СТАНДАРТ':v}
+            let count=0,old=0,now=0
+            for(const a of k.records)for(const part of a.participants){const selected=items.filter(r=>r.productId===a.productId&&r.managerId===part.managerId&&!['cancelled','replaced_edit','reversed_delete'].includes(r.status)&&Object.entries(a.filters).every(([key,v])=>!v||val(r,key)===v));const qty=sum(selected,r=>Math.max(0,r.quantity-sum(ret.filter(x=>x.itemId===r.id&&!x.applied&&!x.baseline),x=>x.quantity)));eq(part.sold,qty,'KPI sold');eq(part.earnedBonus,qty>=part.quota?part.bonusAmount:0,'KPI bonus');old+=sum(selected,r=>Math.max(0,r.quantity-sum(ret.filter(x=>x.itemId===r.id),x=>x.quantity)));now+=qty;count++}
+            console.log('KPI_RECONCILED',JSON.stringify({month,records:k.records.length,participants:count,oldSold:old,correctedSold:now}))
+           })
+           await check('profit-cost-'+startDate,async()=>{const p=await readBusinessPerformance(db,url({startDate,endDate,salesChannel:'all'}),'order',true);assert(p.ok,p.message);eq(p.automaticProfit.coveredRevenue+p.automaticProfit.missingRevenue,p.orderRevenue,'Cost coverage');console.log('COST_RECONCILED',JSON.stringify({startDate,endDate,revenue:p.orderRevenue,unknownRevenue:p.unknownRevenue,knownCost:p.automaticProfit.knownCost,partialProfit:p.automaticProfit.result}))})
+          }
+          await check('client-channels',async()=>{
+           for(const scope of ['all','retail']){const a=await listClients(db,url({salesChannel:scope,limit:'10'}))
+            const q=await one("WITH h AS (SELECT customer_id,total_amount,debt_amount,received_amount,return_amount FROM orders WHERE order_status<>'deleted' AND (?1='all' OR sales_channel=?1) UNION ALL SELECT customer_id,total_amount,debt_amount,received_amount,return_amount FROM retained_order_summaries s WHERE (?1='all' OR sales_channel=?1) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=s.original_order_id)), byc AS (SELECT h.customer_id,COUNT(*) n,SUM(h.total_amount) sales,SUM(h.debt_amount) debt,SUM(h.received_amount) received,SUM(h.return_amount) refunds FROM h JOIN customers c ON c.id=h.customer_id WHERE COALESCE(c.is_active,1)=1 GROUP BY h.customer_id) SELECT COUNT(*) clients,SUM(n>=2) repeats,SUM(n) orders,SUM(sales) sales,SUM(debt) debt,SUM(received) received,SUM(refunds) refunds FROM byc",scope)
+            for(const [key,v] of Object.entries({totalClients:q.clients,repeatClients:q.repeats,orderCount:q.orders,totalSales:q.sales,totalDebt:q.debt,totalReceived:q.received,totalReturns:q.refunds}))eq(a.summary[key],v,'Client '+scope+' '+key)
+            console.log('CLIENT_SCOPE_RECONCILED',JSON.stringify({scope,summary:a.summary}))
+           }
+          })
+          await check('workshop-ledger',async()=>{
+           const a=await readWorkshopSettlementSummary(db),l=await readWorkshopSettlementLedger(db,url({from:'2026-11-01',to:'2026-12-05'}))
+           const q=await one("SELECT COALESCE(SUM(amount_delta),0) balance FROM workshop_settlement_events")
+           const pending=await one("SELECT COUNT(*) n FROM workshop_settlement_events c WHERE c.event_type='completion' AND c.amount_delta IS NULL AND NOT EXISTS(SELECT 1 FROM workshop_settlement_events r WHERE r.related_event_id=c.id AND r.event_type IN ('price_adjustment','completion_reversal'))")
+           eq(a.confirmedDebt,Math.max(0,q.balance),'Workshop debt');eq(l.balance,q.balance,'Ledger balance');eq(a.unresolvedPrices,pending.n,'Unresolved prices')
+           const end=await one("SELECT COALESCE(SUM(amount_delta),0) balance FROM workshop_settlement_events WHERE business_date<='2026-12-05'")
+           eq(l.range.openingBalance+sum(l.days,r=>r.netChange),end.balance,'Workshop opening + movements')
+           console.log('WORKSHOP_RECONCILED',JSON.stringify({balance:l.balance,unpriced:pending.n,opening:l.range.openingBalance,periodChange:sum(l.days,r=>r.netChange),periodCharged:sum(l.days,r=>r.completed+r.costConfirmed+r.completionCorrections),periodPaid:sum(l.days,r=>r.paid-r.paymentCorrections)}))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
