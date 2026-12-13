@@ -1,0 +1,91 @@
+name: Main profit visibility and remaining data gaps
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/profit-visible-data-preflight-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/profit-visible-data-preflight-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: be9493c924661689a0af2880405628aee95ab918
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
+          import {profitDisplay} from './shared/automatic-profit.ts'
+          import {profitGroups,profitGroupEvidence} from './shared/realized-profit.ts'
+          import {orderProfitItemsWithSnapshotsSql} from './worker/domains/order-profit-cohort.ts'
+          import {readCapitalHistory,capitalHistoryScopeSql} from './worker/domains/warehouse-capital-history.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const startDate='2026-12-01',endDate='2026-12-05',month='2026-12',admin={id:1,role:'admin'},p={startDate,endDate,salesChannel:'all'}
+          const activeTest=(await get('/workers/scripts/orders-app-branch2/deployments')).deployments[0].versions
+          assert(activeTest.length===1&&activeTest[0].percentage===100)
+          const tv=await get('/workers/scripts/orders-app-branch2/versions/'+activeTest[0].version_id)
+          assert(tv.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)==='0904a573-21ff-44d8-93b0-c9200f771702'))
+          console.log('ACTIVE_BOTH',JSON.stringify({main:active[0].version_id,branch2:activeTest[0].version_id}))
+          for(const [startDate,endDate] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-05']])await check('visible-profit-'+startDate,async()=>{
+           const p=await readBusinessPerformance(db,url({startDate,endDate,salesChannel:'all'}),'order',true);assert(p.ok,p.message)
+           const a=p.automaticProfit,d=profitDisplay(p),groups=profitGroups(p.variants,r=>r.channel,r=>r.channel)
+           eq(a.coveredRevenue+a.missingRevenue,p.orderRevenue,'Sales coverage')
+           eq(a.gross-a.expenseTotal,a.result,'Known profit result')
+           eq(d.value,a.net??a.result,'Displayed result')
+           const channels=p.channelSales.map(c=>({channel:c.channel,...profitGroupEvidence(groups.find(g=>g.key===c.channel),c.revenue)}))
+           eq(sum(channels,x=>x.cost??0),a.knownCost,'Channel costs')
+           eq(sum(channels,x=>x.profit??0),a.gross,'Channel known profit')
+           const ids=await all("SELECT id FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ? AND ?",startDate,endDate)
+           const items=await all(orderProfitItemsWithSnapshotsSql,JSON.stringify(ids.map(o=>o.id)))
+           const missing=items.filter(x=>x.channel==='retail'&&x.catalogCost==null&&x.executionCost==null&&x.snapshotCostTotal==null)
+           const priceGaps=new Map()
+           for(const x of missing){const key=JSON.stringify([x.name,x.productId,x.variantId,x.material,x.length,x.category]);const g=priceGaps.get(key)||{name:x.name,productId:x.productId,variantId:x.variantId,material:x.material,length:x.length,category:x.category,qty:0,revenue:0};g.qty+=x.quantity;g.revenue+=x.lineTotal;priceGaps.set(key,g)}
+           console.log('VISIBLE_PROFIT_RECONCILED',JSON.stringify({startDate,endDate,revenue:p.orderRevenue,display:d,gross:a.gross,knownCost:a.knownCost,expenses:a.expenseTotal,missingRevenue:a.missingRevenue,channels,unclassified:a.expenseLines.filter(r=>r.group==='unclassified'),bridge:p.revenueBridge,priceGaps:[...priceGaps.values()].sort((a,b)=>b.revenue-a.revenue)}))
+          })
+          await check('capital-90-root-cause',async()=>{
+           const h=await readCapitalHistory(db,90,new Date())
+           const scopes=await all(capitalHistoryScopeSql,h.start)
+           const values=[...h.rows.values()]
+           const reasons={invalidChain:values.filter(r=>r.errors>0).length,turnoverErrors:values.filter(r=>r.turnoverErrors>0).length,localVerified:values.filter(r=>r.errors===0&&r.turnoverErrors===0&&r.averageQuantity!==null&&r.opening!==null&&r.minimum!==null).length}
+           const unlinked=await all("SELECT movement_type,reference_type,COALESCE(product_name_snapshot,'') product,COUNT(*) n,SUM(ABS(quantity_delta)) units FROM inventory_movements WHERE inventory_source IN ('warehouse','boutique') AND variant_id IS NULL AND (date(created_at,'+5 hours')>=? OR datetime(created_at) IS NULL) GROUP BY 1,2,3 ORDER BY n DESC LIMIT 25",h.start)
+           console.log('CAPITAL_90_DIAGNOSIS',JSON.stringify({period:[h.start,h.end],quality:h.quality,scopes,reasons,unlinked}))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
