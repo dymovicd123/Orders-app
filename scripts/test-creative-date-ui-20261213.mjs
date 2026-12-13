@@ -31,7 +31,7 @@ const change=async(el,v)=>{Object.getOwnPropertyDescriptor(el instanceof HTMLSel
  check(dayGroup.querySelectorAll('.creative-source-row').length===2&&dayGroup.textContent.includes('Видео 1')&&dayGroup.textContent.includes('Видео 2'),'both creatives must be visible at same date');
  check(dayGroup.querySelector('.creative-date-heading').textContent.includes('4 заказов')&&dayGroup.querySelector('.creative-date-heading').textContent.includes('500'),'daily subtotal missing');
  const row=dayGroup.querySelector('[data-choice="creative:2"]');check(row.textContent.includes('Архив'),'historical creative missing');row.querySelector('button').click();
- await until(()=>document.body.textContent.includes('Клиент А')&&!btn('Закрыть')?.disabled,'buyer panel missing');
+ await until(()=>[...document.querySelectorAll('.mini-panel tbody td')].some(el=>el.textContent==='Клиент А')&&btn('Закрыть')&&!btn('Закрыть').disabled,'buyer panel missing');
  check(window.calls.at(-1).includes('choice=creative%3A2')&&window.calls.at(-1).includes('date='+day),'row-specific buyer filter missing');
  btn('Закрыть').click();await until(()=>!btn('Закрыть'),'buyer panel did not close');
  await change(q('input[type=date]'),day);await until(()=>groups().length===1&&rows().length===2,'single day filter failed');
