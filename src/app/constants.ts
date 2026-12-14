@@ -174,7 +174,6 @@ export const FALLBACK_REFERENCE_DATA = {
 export const workspaceModules: WorkspaceModule[] = [
   { id: 'dashboard', label: 'Инфопанель', icon: '⌂', note: 'Сводка, быстрые действия и состояние базы', href: '#dashboard', status: 'active' },
   { id: 'orders', label: 'Заказы', icon: '▣', note: 'Создание, список и редактирование', href: '#orders', status: 'active' },
-  { id: 'crm', label: 'CRM', icon: '▧', note: 'Воронка продаж, переписки и задачи', href: '#crm', status: 'active' },
   { id: 'clients', label: 'Клиенты', icon: '☏', note: 'Все клиенты, постоянные, долги и история заказов', href: '#clients', status: 'active' },
   { id: 'workshop', label: 'Цех', icon: '⚒', note: 'Активные позиции цеха и готовность', href: '#workshop', status: 'active' },
   { id: 'inventory', label: 'Склад', icon: '▤', note: 'Склад, бутик, товары и движения', href: '#inventory', status: 'ready' },
