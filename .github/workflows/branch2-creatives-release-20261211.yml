@@ -20,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: b927b2ddf3adf02624c64579df9ddd52917ea5f8
+          ref: 86ce1b25455c98b182cd8da3a7a40b9a20f62fd8
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - name: Publish CRM media management to Branch2 only
+      - name: Publish demo storage correction to Branch2 only
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
@@ -64,7 +64,7 @@ jobs:
           echo NATIVE_BUILDS_SETTLED_BOTH
           MAIN_BEFORE=$(version orders-app)
           TEST_BEFORE=$(version orders-app-branch2)
-          test "$TEST_BEFORE" = aabf2d26-e30f-442d-8ec4-4efa35aff029
+          test "$TEST_BEFORE" = 50e1adae-e6ed-4550-832f-e05255a14cc2
           test "$MAIN_BEFORE" = 56657804-86fb-418d-89e9-832d7dc3420e
           for worker in orders-app orders-app-branch2; do
             get "$API/$worker/deployments" | jq -c --arg worker "$worker" '{worker:$worker,recent:[.result.deployments[0:5][]|{id,source,created_on,versions}]}'
@@ -78,33 +78,22 @@ jobs:
             git checkout --detach "$commit"
             git fetch --no-tags origin "$tree"
             test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse FETCH_HEAD^{tree})"
-            # Never activate an R2 subscription or change billing. Only attempt an empty
-            # Standard bucket in an already accessible R2 account with no existing buckets.
+            # Verify only; do not activate billing or create storage in this UI-only release.
             test "$name" = orders-app-branch2
             test "$db" = "$TEST_DB"
             test "$db" != "$MAIN_DB"
             export CRM_R2_BUCKET=""
             R2_API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets"
             candidate=orders-app-branch2-crm-media-20261214
-            if buckets=$(get "$R2_API?per_page=100") && jq -e '.success==true and (.result.buckets|type=="array")' <<<"$buckets" >/dev/null; then
-              echo "R2_ACCESS_VERIFIED bucket_count=$(jq -r '.result_info.total_count // (.result.buckets|length)' <<<"$buckets")"
-              if jq -e '(.result.buckets|length)==0 and ((.result_info.total_count // 0)==0)' <<<"$buckets" >/dev/null; then
-                if created=$(curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data "$(jq -nc --arg name "$candidate" '{name:$name,storage_class:"Standard"}')" "$R2_API") && jq -e --arg name "$candidate" '.success and .result.name==$name and .result.storage_class=="Standard"' <<<"$created" >/dev/null; then
-                  echo R2_EMPTY_BRANCH2_BUCKET_CREATED
-                  if managed=$(get "$R2_API/$candidate/domains/managed") && custom=$(get "$R2_API/$candidate/domains/custom") && jq -e '.success and .result.enabled==false' <<<"$managed" >/dev/null && jq -e '.success and (.result.domains|length)==0' <<<"$custom" >/dev/null; then
-                    export CRM_R2_BUCKET="$candidate"
-                    echo R2_PRIVATE_BRANCH2_BUCKET_VERIFIED
-                  else
-                    echo R2_BINDING_SKIPPED_PRIVACY_NOT_VERIFIED
-                  fi
-                else
-                  echo R2_BINDING_SKIPPED_CREATE_NOT_AVAILABLE
-                fi
+            if existing=$(get "$R2_API/$candidate") && jq -e --arg name "$candidate" '.success and .result.name==$name and .result.storage_class=="Standard"' <<<"$existing" >/dev/null; then
+              if managed=$(get "$R2_API/$candidate/domains/managed") && custom=$(get "$R2_API/$candidate/domains/custom") && jq -e '.success and .result.enabled==false' <<<"$managed" >/dev/null && jq -e '.success and (.result.domains|length)==0' <<<"$custom" >/dev/null; then
+                export CRM_R2_BUCKET="$candidate"
+                echo R2_PRIVATE_BRANCH2_BUCKET_VERIFIED
               else
-                echo R2_BINDING_SKIPPED_EXISTING_ACCOUNT_STORAGE_UNVERIFIED
+                echo R2_BINDING_SKIPPED_PRIVACY_NOT_VERIFIED
               fi
             else
-              echo R2_BINDING_SKIPPED_ACCOUNT_ACCESS_UNVERIFIED
+              echo R2_BINDING_SKIPPED_ACCOUNT_ACCESS_OR_BUCKET_UNVERIFIED
             fi
             export RELEASE_NAME="$name" RELEASE_DB="$db" RELEASE_DB_NAME="$dbname"
             python3 - <<'PY'
@@ -188,31 +177,6 @@ jobs:
             verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
             test "$db" = "$TEST_DB"
             test "$db" != "$MAIN_DB"
-            python3 - <<'PY' >/tmp/crm-media-migration-statements.txt
-          import pathlib,re
-          text=pathlib.Path('migrations/0158_crm_media.sql').read_text()
-          text=re.sub(r'(?m)^--[^\n]*','',text)
-          statements=[' '.join(x.split()) for x in text.split(';') if x.strip()]
-          tables={'crm_media_policy','crm_media_files','crm_media_links'}
-          indices={'idx_crm_media_active_hash','idx_crm_media_state_size','idx_crm_media_thread','idx_crm_media_links_file'}
-          actual_tables=set()
-          actual_indices=set()
-          seeds=0
-          for statement in statements:
-              m=re.match(r'CREATE TABLE IF NOT EXISTS (\w+) \(',statement)
-              if m: actual_tables.add(m.group(1)); continue
-              m=re.match(r'CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (\w+) ON (\w+)\(',statement)
-              if m:
-                  assert m.group(2) in tables
-                  actual_indices.add(m.group(1)); continue
-              assert statement=='INSERT OR IGNORE INTO crm_media_policy(id) VALUES(1)',statement
-              seeds+=1
-          assert actual_tables==tables and actual_indices==indices and seeds==1 and len(statements)==8
-          for statement in statements: print(statement)
-          PY
-            while IFS= read -r statement; do
-              d1query "$statement" | jq -e '.success==true and ([.result[].success]|all)' >/dev/null
-            done </tmp/crm-media-migration-statements.txt
             d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('crm_media_policy','crm_media_files','crm_media_links')" | jq -e '.success==true and .result[0].results[0].n==3'
             d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='index' AND name IN ('idx_crm_media_active_hash','idx_crm_media_state_size','idx_crm_media_thread','idx_crm_media_links_file')" | jq -e '.success==true and .result[0].results[0].n==4'
             d1query "SELECT COUNT(*) AS n FROM pragma_table_info('crm_media_files') WHERE name IN ('id','conversation_id','actor_id','name','mime','kind','bytes','sha256','object_key','state','created_at','deleted_at','deleted_by')" | jq -e '.success==true and .result[0].results[0].n==13'
@@ -272,6 +236,7 @@ jobs:
             grep -R -q --include='*.css' 'crm-storage' dist/client/assets
             grep -R -q --include='*.js' 'Вложение удалено' dist/client/assets
             grep -R -q --include='*.js' 'Прикрепить файл' dist/client/assets
+            grep -R -q --include='*.js' 'Демонстрационные файлы и настройки' dist/client/assets
             grep -R -q --include='*.css' 'crm-deal-customer' dist/client/assets
             grep -R -q --include='*.js' 'Заказ из CRM' dist/client/assets
             grep -R -q --include='*.js' 'Заказы этой сделки' dist/client/assets
@@ -301,6 +266,6 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 b927b2ddf3adf02624c64579df9ddd52917ea5f8 1e3076a26757667f32ccea0c752293205462a212 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 86ce1b25455c98b182cd8da3a7a40b9a20f62fd8 3cc0f6a52e44093edb579a2908f43701b608ac67 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
           echo CRM_BRANCH2_ONLY_RELEASE_VERIFIED
