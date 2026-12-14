@@ -71,7 +71,7 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(!match||!isId(match[1]))return response('Обращение не найдено.',404)
  const id=match[1],lead=await getLead(db,user,id)
  if(!lead)return response('Обращение не найдено.',404)
- if(match[2]==='/customer'&&method==='GET')return readCrmLeadCustomer(db,lead)
+ if(match[2]==='/customer'&&method==='GET')return await readCrmLeadCustomer(db,lead)
  if(match[2]==='/notes'&&method==='POST'){
   const input=await request.json() as Record<string,unknown>;if(!isId(input.id))error('Неверный идентификатор заметки.')
   const body=field(input.body,3000,'Заметка');if(!body)error('Введите заметку.')
