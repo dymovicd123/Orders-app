@@ -30,6 +30,8 @@ const separate=await ingestCrmMessage(db,{...base,accountId:'account-b',contactN
 assert.notEqual(separate.conversationId,id);assert.equal(count('crm_contacts'),2);assert.equal(count('crm_messages'),2)
 assert.equal((await ok('inbox','GET',one)).conversations.length,0)
 assert.equal((await call('inbox/'+id,'GET',one)).status,404)
+assert.equal((await call('inbox?unassigned=1','GET',one)).status,403)
+assert.ok((await ok('inbox?unassigned=1')).conversations.some(c=>c.id===id))
 await ok('inbox/'+id+'/lead','POST',admin,{leadId})
 assert.equal((await call('inbox/'+id+'/lead','POST',admin,{leadId:otherLead})).status,409)
 assert.equal((await call('inbox/'+id+'/lead','POST',one,{leadId})).status,403)

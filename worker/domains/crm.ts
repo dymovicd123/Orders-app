@@ -1,3 +1,4 @@
+import type {DistributionLead,DistributionOwner,DistributionList} from '../../shared/crm-distribution.ts'
 import {handleCrmTasksRoute} from './crm-tasks.ts'
 import {handleCrmMediaRoute} from './crm-media.ts'
 import {handleCrmInboxRoute} from './crm-inbox.ts'
@@ -47,6 +48,40 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(url.pathname.startsWith('/api/crm/inbox'))return handleCrmInboxRoute(db,request,user)
  try{
  const method=request.method,path=url.pathname,s=scope(user)
+ if(path==='/api/crm/distribution'&&method==='GET'){
+  if(user.role!=='admin')return response('Распределение доступно администратору.',403)
+  const p=url.searchParams,filter=p.get('filter')||'waiting',q=(p.get('q')||'').trim().slice(0,160).toLowerCase(),offset=pageOffset(p.get('offset')),ownerId=p.get('owner')||''
+  if(!['waiting','unassigned','inactive','assigned','all'].includes(filter))error('Неверный фильтр.')
+  const active="l.stage NOT IN ('won','lost')",available='EXISTS('+ownerSql+' AND u.id=l.owner_user_id)',unassigned='l.owner_user_id IS NULL',inactive='(l.owner_user_id IS NOT NULL AND NOT '+available+')'
+  const clauses=[active],args:(string|number)[]=[]
+  if(filter==='waiting')clauses.push('('+unassigned+' OR '+inactive+')')
+  else if(filter==='unassigned')clauses.push(unassigned)
+  else if(filter==='inactive')clauses.push(inactive)
+  else if(filter==='assigned')clauses.push(available)
+  if(ownerId){const n=Number(ownerId);if(!Number.isSafeInteger(n)||n<=0)error('Неверный ответственный.');clauses.push('l.owner_user_id=?');args.push(n)}
+  if(q){clauses.push('instr(l.search_text,?)>0');args.push(q)}
+  const where=' WHERE '+clauses.join(' AND ')
+  const [rows,owners,counts,total]=await Promise.all([
+   db.prepare('SELECT '+leadProjection+',CASE WHEN '+available+' THEN 1 ELSE 0 END AS ownerAvailable'+leadFrom+where+' ORDER BY l.created_at,l.id LIMIT 51 OFFSET ?').bind(...args,offset).all<Omit<DistributionLead,'ownerAvailable'>&{ownerAvailable:number}>(),
+   db.prepare("SELECT staff.id,staff.name,COUNT(l.id) AS active FROM ("+ownerSql+") staff LEFT JOIN crm_leads l ON l.owner_user_id=staff.id AND "+active+" GROUP BY staff.id,staff.name ORDER BY COUNT(l.id),staff.name,staff.id").all<DistributionOwner>(),
+   db.prepare('SELECT COALESCE(SUM(CASE WHEN '+unassigned+' THEN 1 ELSE 0 END),0) AS unassigned,COALESCE(SUM(CASE WHEN '+inactive+' THEN 1 ELSE 0 END),0) AS inactive,COALESCE(SUM(CASE WHEN '+available+' THEN 1 ELSE 0 END),0) AS assigned FROM crm_leads l WHERE '+active).first<DistributionList['counts']>(),
+   db.prepare('SELECT COUNT(*) AS n FROM crm_leads l'+where).bind(...args).first<{n:number}>()
+  ])
+  const list=rows.results||[]
+  return json({ok:true,leads:list.slice(0,50).map(l=>({...l,ownerAvailable:Boolean(l.ownerAvailable)})),owners:owners.results||[],counts,total:total?.n||0,hasMore:list.length>50})
+ }
+ if(path==='/api/crm/distribution'&&method==='PATCH'){
+  if(user.role!=='admin')return response('Распределение доступно администратору.',403)
+  const b=await request.json() as Record<string,unknown>
+  if(!b||!isId(b.id)||typeof b.revision!=='number'||!Number.isSafeInteger(b.revision)||b.revision<1||!('ownerId' in b))error('Проверьте сделку и ответственного.')
+  const assigned=await owner(db,user,b.ownerId)
+  const lead=await getLead(db,user,b.id as string)
+  if(!lead||crmClosed(lead.stage)||lead.revision!==b.revision)return response('Сделка изменена или закрыта. Обновите очередь.',409)
+  if(lead.ownerId===assigned)return json({ok:true,lead})
+  const result=await db.prepare("UPDATE crm_leads AS l SET owner_user_id=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND l.stage NOT IN ('won','lost') AND (? IS NULL OR EXISTS("+ownerSql+" AND u.id=?))").bind(assigned,new Date().toISOString(),user.id,user.displayName||user.login,b.id,b.revision,assigned,assigned).run()
+  if(result.meta.changes!==1)return response('Сделка или доступность менеджера изменились. Обновите очередь.',409)
+  return json({ok:true,lead:await getLead(db,user,b.id as string)})
+ }
  if(path==='/api/crm/leads'&&method==='GET'){
   const q=(url.searchParams.get('q')||'').trim().slice(0,160),status=url.searchParams.get('status')||'active',source=url.searchParams.get('source')||'',task=url.searchParams.get('task')||'',offset=pageOffset(url.searchParams.get('offset')),ownerFilter=url.searchParams.get('owner')||''
   const clauses=[s.sql],args:(string|number)[]=[...s.args]

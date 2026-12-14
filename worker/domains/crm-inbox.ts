@@ -34,6 +34,10 @@ export async function handleCrmInboxRoute(db:D1Database,request:Request,user:Aut
    if(!safeInt(offset,100000))return fail('Неверная страница.')
    if(channel){if(!crmChannels.some(c=>c[0]===channel))return fail('Неверный канал.');clauses.push('a.channel=?');args.push(channel)}
    if(leadId){if(!uuid(leadId))return fail('Неверная сделка.');clauses.push('c.lead_id=?');args.push(leadId)}
+   if(p.get('unassigned')==='1'){
+    if(user.role!=='admin')return fail('Распределение доступно администратору.',403)
+    clauses.push("(c.lead_id IS NULL OR (l.stage NOT IN ('won','lost') AND (l.owner_user_id IS NULL OR NOT EXISTS(SELECT 1 FROM app_users au JOIN managers m ON m.id=au.manager_id WHERE au.id=l.owner_user_id AND au.is_active=1 AND au.role='manager' AND m.is_active=1 AND m.role='Менеджер'))))")
+   }
    if(p.get('unread')==='1')clauses.push(unread+'>0')
    if(q){clauses.push("(instr(p.search_text,?)>0 OR instr(COALESCE(l.search_text,''),?)>0 OR EXISTS(SELECT 1 FROM crm_messages m WHERE m.conversation_id=c.id AND m.merged_into_id IS NULL AND instr(m.search_text,?)>0))");args.push(q,q,q)}
    const rows=await db.prepare('SELECT '+projection+from+'WHERE '+clauses.join(' AND ')+' ORDER BY c.last_at DESC,c.id LIMIT 51 OFFSET ?').bind(...args,offset).all<InboxConversation>()

@@ -1,4 +1,4 @@
-name: Branch2 CRM stage 6 tasks controlled release
+name: Branch2 CRM stage 6 controlled release
 on:
   push:
     branches: [branch2]
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: release CRM stage 6 tasks 20261214'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: release CRM stage 6 distribution 20261214'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -67,11 +67,8 @@ jobs:
           assert {x['name'] for x in rows}=={'crm_leads','crm_events'}
           print('PASS: active test binding and existing CRM schema')
           PY
-      - name: Dry run and apply only CRM tasks migration
-        run: |
-          npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict --dry-run
-          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --file migrations/0159_crm_tasks.sql --yes
-          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --command "SELECT name FROM sqlite_master WHERE name IN ('crm_tasks','crm_task_events','crm_task_created','crm_task_changed')"
+      - name: Dry run without schema changes
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict --dry-run
       - name: Deploy test Worker only
         run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict
       - name: Verify active Branch2 binding and tasks schema

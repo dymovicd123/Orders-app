@@ -29,3 +29,13 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
 @media(max-width:600px){.crm-task-form{grid-template-columns:minmax(0,1fr)}}
 
 .crm-task-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+
+.crm-distribution,.crm-distribution-panel{display:grid;gap:10px;min-width:0}
+.crm-distribution-panel{padding:12px}
+.crm-distribution-panel h3,.crm-distribution-panel p{margin:0}
+.crm-distribution-filters,.crm-distribution-owners{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px}
+.crm-distribution-filters label{min-width:0;display:grid;gap:4px}
+.crm-distribution-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,.65fr) auto;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--crm-border);overflow-wrap:anywhere}
+.crm-distribution-row label{min-width:0;display:grid;gap:4px}
+.crm-distribution-row small{display:block}
+@media(max-width:760px){.crm-sidebar .crm-nav{flex-wrap:wrap}.crm-sidebar .crm-nav button{flex:1 1 95px}.crm-distribution-row{grid-template-columns:minmax(0,1fr)}}
