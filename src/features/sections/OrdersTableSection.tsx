@@ -1,7 +1,7 @@
 import {useOrderColumns} from '../../components/mobile/OrderColumns'
 import {usePhone} from '../../components/mobile/MobileWorkspace'
 import {OrderCreativeCorrectionModal} from '../target/CreativePicker'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { OrderRecord } from '../../app/types'
 import type { RetiredExchangePriceOption } from '../orders/orderCorrectionsActions'
 import type { ReturnCancelChoice } from '../orders/orderDependentCancellationActions'
@@ -208,6 +208,9 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     })()
   }
 
+  useEffect(()=>{
+    if (!phone || orderPanel!==(wholesaleMode?'wholesale-list':'list')) setMobileOrderId(null)
+  },[orderPanel,phone,wholesaleMode])
   const mobileOrder=phone?orders.find(order=>order.id===mobileOrderId)||null:null
   function openMobileOrder(id:number|null){
     const previous=mobileOrderId

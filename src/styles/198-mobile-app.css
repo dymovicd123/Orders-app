@@ -45,8 +45,8 @@
  .erp-shell .orders-period-row .choice-pills {max-width:100%;flex-wrap:wrap!important;gap:4px!important}
  .erp-shell #wholesale-list>.card-label, .erp-shell #wholesale-list .actions button.primary {display:none!important}
  .erp-shell #wholesale-list .orders-filter-panel {padding:8px!important;margin-top:6px!important}
- .erp-shell .erp-main:has(.mobile-order-detail-open) > :is(.order-filter-card,.orders-workspace-header,#wholesale-list:not(:has(dialog[open]))) {display:none!important}
- .erp-shell .erp-main:has(.mobile-order-detail-open) > #wholesale-list:has(dialog[open])>:not(dialog){display:none!important}
+ .erp-shell .erp-main:has(> :is(#orders,#wholesale-orders-table,#kaspi-orders):not([style*="display: none"]) .mobile-order-detail-open) > :is(.order-filter-card,.orders-workspace-header,#wholesale-list:not(:has(dialog[open]))) {display:none!important}
+ .erp-shell .erp-main:has(> :is(#orders,#wholesale-orders-table,#kaspi-orders):not([style*="display: none"]) .mobile-order-detail-open) > #wholesale-list:has(dialog[open])>:not(dialog){display:none!important}
  /* A row always opens the same order action surface. The full ledger can scroll independently. */
  .mobile-order-workspace{min-width:0;max-width:100%;scroll-margin-top:8px}
  .mobile-order-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0 8px}
@@ -182,6 +182,10 @@
  .erp-main .order-payment-grid>* {min-width:0!important;max-width:100%!important}
  .erp-main .order-step-card {overflow:visible!important}
  /* Reporting */
+ .erp-shell #finance :is(.finance-tabs-shell,.finance-tab-content,.report-grid,.report-block,.finance-truth-shell,.finance-tabs-shell>.mobile-field) {min-width:0!important;width:100%!important;max-width:100%!important;grid-template-columns:minmax(0,1fr)!important}
+ .erp-shell #finance .report-block>.table-shell {display:block!important;max-width:100%!important;overflow-x:auto!important}
+ .erp-shell #finance .report-grid.two-columns.finance-tab-content {display:grid!important;grid-template-columns:minmax(0,1fr)!important}
+
  .erp-shell :is(.sector-finance,.sector-reports,.sector-workshop,.sector-inventory,.sector-team,.sector-clients,.sector-plan,.sector-leads){min-width:0!important;max-width:100%!important}
  .erp-shell :is(.reports-main-filter-grid,.report-filter-row,.finance-meaning-grid,.profit-metrics,.profit-adjustment-grid,.dds-kpis,.dashboard-summary-grid,.clients-summary-grid,.team-summary-clean){grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;min-width:0!important}
  .erp-shell :is(.reports-main-filter-grid,.report-filter-row)>*{min-width:0!important;max-width:100%!important}
@@ -236,7 +240,7 @@
  .erp-main :is(.card .dashboard-hero,.clients-clean-head,.workshop-page-head,.references-hero) {box-shadow:none!important;display:flex!important;flex-wrap:wrap!important;justify-content:space-between!important;gap:6px!important;align-items:center!important;background:none!important;border:0!important;padding:0!important;min-height:0!important;margin:0 0 8px!important}
  .erp-main :is(.dashboard-hero,.clients-clean-head,.workshop-page-head,.references-hero) :is(.card-label,.card-meta,h2,p),.references-hero-aside {display:none!important}
  .erp-main :is(.dashboard-hero-actions,.reference-hero-badges,.client-mode-tabs,.team-roster-tabs,.target-tabs,.workshop-section-tabs,.team-roster-head) {display:flex!important;gap:5px!important;max-width:100%!important;flex-wrap:wrap!important;min-width:0!important}
- .erp-main .clients-home-clean {display:flex!important;flex-direction:column!important;gap:8px!important}
+ .erp-shell[data-sector=clients] .erp-main .clients-home-clean {display:flex!important;flex-direction:column!important;gap:8px!important}
  .erp-main .clients-toolbar-clean {order:-2;display:grid!important;width:100%!important;padding:0!important}
  .erp-main .clients-clean-head {order:-1}
  .erp-main .clients-home-clean .clients-summary-grid {grid-template-columns:repeat(2,minmax(0,1fr))!important}
@@ -246,6 +250,9 @@
  .erp-main .workshop-channel-tabs>button>small {display:none}
  .erp-main :is(.references-layout,.team-access-onboarding,.team-access-editor,.reference-maintenance-shortcuts,.references-toolbar,.client-drawer,.workshop-list-head,.workshop-workspace) {max-width:100%!important;min-width:0!important;grid-template-columns:minmax(0,1fr)!important;flex-wrap:wrap!important}
  /* Warehouse */
+ .erp-shell #inventory :is(.inventory-stocktake-panel,.stocktake-e-start,.stocktake-e-head,.stocktake-e-start-v5,.stocktake-e-start-v5>*) {box-sizing:border-box!important;max-width:100%!important;min-width:0!important;grid-template-columns:minmax(0,1fr)!important;flex-wrap:wrap!important;overflow-wrap:anywhere}
+ .erp-shell #inventory .stocktake-e-start {padding:8px!important}
+
  .erp-shell #inventory .stock-v14-page .inventory-calm-summary{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:4px!important}
  .erp-shell #inventory .stock-v14-page .inventory-calm-summary>div{padding:5px!important}
  .erp-shell #inventory .stock-v14-page .inventory-calm-summary>div>strong{font-size:clamp(13px,3.8vw,18px)!important;overflow-wrap:anywhere}
