@@ -1,0 +1,76 @@
+import {crmClosed,type CrmLead,type CrmEvent,type CrmOwner,type CrmStage,type CrmSource} from '../../../shared/crm'
+export type DemoMessage={id:string;direction:'in'|'out';body:string;createdAt:string}
+export type DemoConversation={leadId:string;messages:DemoMessage[];unread:number}
+const day=(offset=0)=>{const d=new Date();d.setUTCDate(d.getUTCDate()+offset);return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}
+const stamp=(offset=0)=>new Date(Date.now()+offset*60000).toISOString()
+const owners:CrmOwner[]=[{id:9001,name:'Менеджер А'},{id:9002,name:'Менеджер Б'},{id:9003,name:'Менеджер В'}]
+const examples:[string,string,CrmStage,CrmSource,number|null,string,number|null][]=[
+ ['Айгуль','Красный жилет · 48','new','instagram',null,'Ответить на сообщение',0],
+ ['Аружан','Бархатный камзол · 44','new','whatsapp',null,'Уточнить размер',0],
+ ['Дана','Подарок маме','new','instagram',null,'',null],
+ ['Мадина','Жакет на мероприятие','new','whatsapp',9001,'Отправить фото',0],
+ ['Алия','Комплект · 46','working','whatsapp',9002,'Проверить наличие',-1],
+ ['Сауле','Жилет с вышивкой · 50','working','instagram',9001,'Подобрать цвет',0],
+ ['Жанна','Доставка в Астану','working','telegram',9003,'Уточнить адрес',1],
+ ['Асем','Синий камзол','contacted','instagram',9001,'Согласовать размер',-2],
+ ['Лаура','Платье · 46','contacted','whatsapp',9002,'Отправить варианты',0],
+ ['Гульмира','Жилет · 52','contacted','phone',9003,'Перезвонить',1],
+ ['Дина','Комплект для торжества','offer','whatsapp',9002,'Подтвердить предложение',0],
+ ['Назерке','Жакет · 44','offer','instagram',9001,'Уточнить решение',1],
+ ['Меруерт','Красный камзол','decision','whatsapp',9003,'Связаться повторно',-1],
+ ['Жазира','Комплект · 48','decision','instagram',9002,'Получить подтверждение',2],
+ ['Айнур','Жилет · 46','won','whatsapp',9001,'',null],
+ ['Камила','Камзол · 42','lost','instagram',9002,'',null]
+]
+export function createCrmDemo(){
+ const leads:CrmLead[]=examples.map(([name,subject,stage,source,ownerId,nextAction,offset],i)=>({id:'demo-'+(i+1),name,subject,stage,source,ownerId,ownerName:owners.find(x=>x.id===ownerId)?.name||'',phone:'demo_'+(i+1),nextAction,dueDate:offset===null?'':day(offset),lossReason:stage==='lost'?'Не подошёл размер':'',revision:1,createdAt:stamp(-1440-i*30),updatedAt:stamp(-i*22)}))
+ const events:Record<string,CrmEvent[]>={}
+ const conversations:DemoConversation[]=[]
+ for(const l of leads){
+  events[l.id]=[{id:crypto.randomUUID(),kind:'created',actorName:'Демо CRM',body:'',fromStage:null,toStage:'new',fromOwner:null,toOwner:l.ownerId,createdAt:l.createdAt}]
+  if(l.stage!=='new')events[l.id].unshift({id:crypto.randomUUID(),kind:'changed',actorName:l.ownerName||'Демо CRM',body:'',fromStage:'new',toStage:l.stage,fromOwner:l.ownerId,toOwner:l.ownerId,createdAt:stamp(-90)})
+  if(['instagram','whatsapp','telegram'].includes(l.source)){
+   const messages:DemoMessage[]=[{id:crypto.randomUUID(),direction:'in',body:'Здравствуйте! Интересует '+l.subject.toLowerCase()+'. Можно узнать подробнее?',createdAt:stamp(-160)}]
+   if(l.stage!=='new')messages.push({id:crypto.randomUUID(),direction:'out',body:'Здравствуйте! Конечно, подберём подходящий вариант. Уточните, пожалуйста, пожелания.',createdAt:stamp(-140)},{id:crypto.randomUUID(),direction:'in',body:'Спасибо! Хотелось бы посмотреть фото и уточнить наличие.',createdAt:stamp(-110)})
+   conversations.push({leadId:l.id,messages,unread:l.stage==='new'?1:0})
+  }
+ }
+ const event=(l:CrmLead,kind:CrmEvent['kind'],body='',old?:CrmLead)=>{(events[l.id]??=[]).unshift({id:crypto.randomUUID(),kind,actorName:'Демо менеджер',body,fromStage:old?.stage??null,toStage:l.stage,fromOwner:old?.ownerId??null,toOwner:l.ownerId,createdAt:stamp()})}
+ const result=(body:unknown,status=200)=>Response.json(body,{status})
+ const fail=(message:string,status=400)=>result({ok:false,message},status)
+ const fetcher=async(input:RequestInfo|URL,init:RequestInit={})=>{
+  const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,'https://demo.invalid'),m=init.method||'GET',p=url.searchParams
+  const match=url.pathname.match(/^\/api\/crm\/leads(?:\/([^/]+)(\/notes)?)?$/)
+  if(!match)return fail('Действие недоступно в демо.',404)
+  const body=init.body?JSON.parse(String(init.body)):{},id=match[1],l=leads.find(x=>x.id===id)
+  if(!id&&m==='GET'){
+   const q=(p.get('q')||'').toLowerCase(),status=p.get('status'),source=p.get('source'),owner=p.get('owner'),task=p.get('task'),offset=Number(p.get('offset')||0)
+   const rows=leads.filter(x=>(status==='closed'?crmClosed(x.stage):status==='all'||!crmClosed(x.stage))&&(!source||x.source===source)&&(!owner||(owner==='unassigned'?x.ownerId===null:x.ownerId===Number(owner)))&&(!q||[x.name,x.phone,x.subject].join(' ').toLowerCase().includes(q))&&(!task||!!x.dueDate&&(task==='today'?x.dueDate===day():task==='overdue'?x.dueDate<day():x.dueDate>day()))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))
+   const counts:Partial<Record<CrmStage,number>>={};rows.forEach(x=>counts[x.stage]=(counts[x.stage]||0)+1)
+   return result({ok:true,leads:rows.slice(offset,offset+100),owners,counts,total:rows.length,hasMore:rows.length>offset+100})
+  }
+  if(!id&&m==='POST'){
+   if(!String(body.name||'').trim())return fail('Укажите имя.')
+   const existing=leads.find(x=>x.id===body.id);if(existing)return result({ok:true,lead:existing})
+   const created:CrmLead={...body,stage:'new',ownerName:owners.find(x=>x.id===body.ownerId)?.name||'',revision:1,createdAt:stamp(),updatedAt:stamp()}
+   leads.unshift(created);event(created,'created');return result({ok:true,lead:created})
+  }
+  if(!l)return fail('Обращение не найдено.',404)
+  if(match[2]&&m==='POST'){
+   if(!String(body.body||'').trim())return fail('Введите заметку.')
+   if(!(events[l.id]||[]).some(e=>e.id===body.id)){event(l,'note',body.body);events[l.id][0].id=body.id}
+   return result({ok:true})
+  }
+  if(m==='PATCH'){
+   if(body.revision!==l.revision)return fail('Обращение изменено. Обновите карточку.',409)
+   const old={...l},next={...l,...body}
+   if(!String(next.name||'').trim())return fail('Укажите имя.')
+   if(next.stage==='lost'&&!String(next.lossReason||'').trim())return fail('Укажите причину закрытия.')
+   Object.assign(l,next,{revision:l.revision+1,ownerName:owners.find(x=>x.id===next.ownerId)?.name||'',updatedAt:stamp(),...(crmClosed(next.stage)?{nextAction:'',dueDate:''}:{}),...(next.stage!=='lost'?{lossReason:''}:{})});event(l,'changed','',old);return result({ok:true,lead:l})
+  }
+  if(m==='GET'){const offset=Number(p.get('offset')||0),list=events[l.id]||[];return result({ok:true,lead:l,events:list.slice(offset,offset+50),hasMore:list.length>offset+50})}
+  return fail('Действие недоступно.',405)
+ }
+ return {fetcher,conversations:()=>conversations.map(c=>({...c,lead:{...leads.find(l=>l.id===c.leadId)!},messages:[...c.messages]})),messages:(id:string)=>[...(conversations.find(c=>c.leadId===id)?.messages||[])],markRead:(id:string)=>{const c=conversations.find(x=>x.leadId===id);if(c)c.unread=0},send:(id:string,body:string)=>{const c=conversations.find(x=>x.leadId===id);if(!c||!body.trim())return false;c.messages.push({id:crypto.randomUUID(),direction:'out',body:body.trim().slice(0,3000),createdAt:stamp()});return true}}
+}
+export type CrmDemo=ReturnType<typeof createCrmDemo>
