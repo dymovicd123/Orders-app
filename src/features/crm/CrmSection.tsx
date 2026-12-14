@@ -28,6 +28,7 @@ export function CrmSection({apiFetch,isAdmin}:{apiFetch:Fetcher;isAdmin:boolean}
  const [detail,setDetail]=useState<CrmDetail|null>(null),[draft,setDraft]=useState<Draft|null>(null),[creating,setCreating]=useState(false),[note,setNote]=useState(''),[noteId,setNoteId]=useState(''),[busy,setBusy]=useState(false),[detailError,setDetailError]=useState(''),[detailLoading,setDetailLoading]=useState(false)
  const [dragged,setDragged]=useState<string|null>(null),[drop,setDrop]=useState<CrmStage|null>(null)
  const detailRef=useRef<HTMLElement>(null),detailSeq=useRef(0),listSeq=useRef(0),lock=useRef(false)
+ useEffect(()=>{if(draft||detailLoading)detailRef.current?.scrollIntoView({block:'nearest'})},[creating,detail?.lead.id,detailLoading])
  useEffect(()=>{const t=setTimeout(()=>setSearch(query.trim()),250);return()=>clearTimeout(t)},[query])
  const params=()=>new URLSearchParams({status:view==='tasks'?'active':status,...(source?{source}:{}),...(owner&&isAdmin?{owner}:{}),...(view==='tasks'?{task}:{}),...(search?{q:search}:{})})
  async function load(append=false){const seq=++listSeq.current;setLoading(true);setError('');try{const p=params();if(append&&data)p.set('offset',String(data.leads.length));const next=await request<CrmList>(apiFetch,'leads?'+p);if(seq===listSeq.current)setData(old=>append&&old?{...next,leads:[...old.leads,...next.leads.filter(l=>!old.leads.some(x=>x.id===l.id))]}:next)}catch(e){if(seq===listSeq.current)setError(textError(e))}finally{if(seq===listSeq.current)setLoading(false)}}
