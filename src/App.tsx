@@ -3570,11 +3570,13 @@ function removeDebtPayment(index: number) {
   if (!authUser) return <AuthGate stage="login" {...authGateProps} />
   if (authUser.mustChangePassword) return <AuthGate stage="change-password" {...authGateProps} />
 
-  if(isTargetOnly&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
+  if((isTargetOnly||activeSector==='crm')&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
   if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch}/></main>
   if (!canOpenWorkspaceSector(accessRole, activeSector) || (activeSector==='crm'&&!canUseCrm(authUser))) {
     return <main className="auth-shell" role="status">Открываем раздел «Заказы»…</main>
   }
+
+  if(activeSector==='crm'&&canUseCrm(authUser))return <Suspense fallback={<main className="auth-shell">Загрузка CRM…</main>}><CrmSection key={authUser.id} apiFetch={apiFetch} isAdmin={isAdmin} userName={authUser.displayName||authUser.login} accountControls={<><ThemeToggle/><button className="secondary compact" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary compact" onClick={()=>void logout()}>Выйти</button></>}/></Suspense>
 
   return (
     <main className="erp-shell" data-sector={activeSector}>
@@ -3648,7 +3650,8 @@ function removeDebtPayment(index: number) {
         </div>
 
         <nav className="erp-primary-nav" id="primary-workspace-navigation" aria-label="Основные разделы">
-          {workspaceModules.filter((module) => canSeeWorkspaceMenuItem(accessRole, module.id)&&(module.id!=='crm'||canUseCrm(authUser))).map((module) => (
+          {canUseCrm(authUser)&&<a href="#crm" className="erp-primary-nav-button crm-workspace-link" onClick={()=>setMobileNavOpen(false)}><span className="erp-nav-icon">▧</span><span>Перейти в CRM</span><span className="crm-switch-arrow">↗</span></a>}
+          {workspaceModules.filter((module) => canSeeWorkspaceMenuItem(accessRole, module.id)).map((module) => (
             <Fragment key={module.id}>
             <a
               key={module.id}
@@ -3990,7 +3993,6 @@ function removeDebtPayment(index: number) {
           </div>
         </header>
 
-        {activeSector==='crm'&&canUseCrm(authUser)&&<Suspense fallback={<section className="card">Загрузка CRM…</section>}><CrmSection key={authUser?.id} apiFetch={apiFetch} isAdmin={isAdmin}/></Suspense>}
         <DeferredSection active={activeSector === 'target'} label="Таргет">
           <div style={sectorStyle('target')}>
             <TargetSection apiFetch={apiFetch}/>
