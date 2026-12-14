@@ -94,3 +94,5 @@ jobs:
           PY
 
 # Retry with corrected UI fixture and task-response guard.
+
+# Retry after stable fixture selection and demo inbox filtering.
