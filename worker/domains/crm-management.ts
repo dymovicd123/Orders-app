@@ -31,6 +31,7 @@ async function permissionList(db:D1Database){
  return (await db.prepare('SELECT staff.id,staff.name,COALESCE(p.mask,31) AS mask,COALESCE(p.revision,0) AS revision FROM ('+activeManagers+') staff LEFT JOIN crm_manager_permissions p ON p.user_id=staff.id ORDER BY staff.name,staff.id').all<CrmPermissionRow>()).results||[]
 }
 export async function handleCrmPermissions(db:D1Database,request:Request,user:AuthUser):Promise<Response>{
+ if(!canUseCrm(user))return fail('Нет доступа к CRM.',403)
  const url=new URL(request.url),method=request.method
  try{
   if(url.pathname==='/api/crm/permissions/me'&&method==='GET')return reply({ok:true,mask:await readCrmMask(db,user)})
@@ -74,6 +75,7 @@ function notificationQuery(user:AuthUser){
  return {cte,args}
 }
 export async function handleCrmNotifications(db:D1Database,request:Request,user:AuthUser):Promise<Response>{
+ if(!canUseCrm(user))return fail('Нет доступа к CRM.',403)
  const url=new URL(request.url),method=request.method
  try{
   const {cte,args}=notificationQuery(user)

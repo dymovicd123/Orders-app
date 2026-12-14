@@ -110,3 +110,5 @@ jobs:
 # Retry with corrected UI fixture and task-response guard.
 
 # Retry after stable fixture selection and demo inbox filtering.
+
+# Retry after TypeScript guard correction; all functional tests passed.
