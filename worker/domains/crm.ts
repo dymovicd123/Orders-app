@@ -1,3 +1,4 @@
+import {readCrmLeadCustomer} from './crm-customer-history.ts'
 import {json} from '../core/http.ts'
 import type {AuthUser} from '../core/types.ts'
 import {canUseCrm,crmStages,crmSources,crmClosed,type CrmStage,type CrmSource,type CrmLead,type CrmEvent,type CrmOwner} from '../../shared/crm.ts'
@@ -66,11 +67,12 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).bind(input.id,f.name,f.phone,f.source,f.stage,assigned,[f.name,f.phone,f.subject].join(' ').toLowerCase(),f.subject,f.nextAction,f.dueDate,'',now,now,user.id,user.displayName||user.login).run()
   const lead=await getLead(db,user,input.id as string);return lead?json({ok:true,lead}):response('Обращение недоступно.',404)
  }
- const match=path.match(/^\/api\/crm\/leads\/([^/]+)(\/notes)?$/)
+ const match=path.match(/^\/api\/crm\/leads\/([^/]+)(\/notes|\/customer)?$/)
  if(!match||!isId(match[1]))return response('Обращение не найдено.',404)
  const id=match[1],lead=await getLead(db,user,id)
  if(!lead)return response('Обращение не найдено.',404)
- if(match[2]&&method==='POST'){
+ if(match[2]==='/customer'&&method==='GET')return readCrmLeadCustomer(db,lead)
+ if(match[2]==='/notes'&&method==='POST'){
   const input=await request.json() as Record<string,unknown>;if(!isId(input.id))error('Неверный идентификатор заметки.')
   const body=field(input.body,3000,'Заметка');if(!body)error('Введите заметку.')
   await db.prepare(`INSERT INTO crm_events(id,lead_id,kind,actor_id,actor_name,body,created_at)
