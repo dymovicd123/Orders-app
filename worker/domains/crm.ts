@@ -93,5 +93,5 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
   return json({ok:true,lead:await getLead(db,user,id)})
  }
  return response('Действие не поддерживается.',405)
- }catch(e){if(e instanceof SyntaxError)return response('Неверные данные запроса.',400);if(e&&typeof e==='object'&&'status' in e&&e.status===400)return response((e as Error).message,400);console.error('CRM request failed');return response('Не удалось выполнить запрос CRM.',503)}
+ }catch(e){if(e instanceof SyntaxError)return response('Неверные данные запроса.',400);if(e instanceof Error&&'status' in e&&e.status===400)return response(e.message,400);console.error('CRM request failed');return response('Не удалось выполнить запрос CRM.',503)}
 }
