@@ -27,3 +27,5 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
 .crm-task-row small,.crm-task-history small{display:block}
 .crm-task-history{display:grid;gap:6px;padding:8px;border:1px solid var(--border,#8884);border-radius:6px}
 @media(max-width:600px){.crm-task-form{grid-template-columns:minmax(0,1fr)}}
+
+.crm-task-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}

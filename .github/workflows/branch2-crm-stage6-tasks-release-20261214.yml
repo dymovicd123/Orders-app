@@ -95,3 +95,5 @@ jobs:
           assert {x['name'] for x in rows}=={'crm_tasks','crm_task_events','crm_task_created','crm_task_changed'}
           print('PASS: active Branch2, isolated CRM R2 and task schema')
           PY
+
+# Retry with corrected UI fixture and task-response guard.
