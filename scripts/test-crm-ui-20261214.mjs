@@ -24,14 +24,16 @@ const checks=String.raw`
 const q=s=>document.querySelector(s),btn=t=>[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===t),wait=n=>new Promise(r=>setTimeout(r,n)),check=(v,m)=>{if(!v)throw Error(m)}
 const until=async(fn,msg)=>{for(let i=0;i<60;i++){if(fn())return;await wait(50)}throw Error(msg)}
 const click=async(t)=>{await until(()=>btn(t)&&!btn(t).disabled,'button not ready '+t);btn(t).click();await wait(50)}
-const inputFor=(label)=>[...document.querySelectorAll('label')].find(l=>l.firstChild?.textContent?.trim()===label)?.querySelector('input,select,textarea')
+const inputFor=(label)=>[...document.querySelectorAll('label')].filter(l=>l.firstChild?.textContent?.trim()===label).find(l=>l.getClientRects().length>0)?.querySelector('input,select,textarea')
 const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,v);el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));await wait(50)}
 (async()=>{try{
  await until(()=>q('.crm-stage-new .crm-lead'),'board missing')
  check(q('.crm-stage-new .crm-lead').textContent.includes('Айгуль'),'lead missing')
+ check(q('.crm-shell[data-workspace=crm] .crm-sidebar a[href="#orders"]'),'separate CRM workspace / return switch missing')
  check(document.querySelectorAll('.crm-column').length===5,'active stages missing')
  await click('Список');await until(()=>q('.crm-list tbody tr'),'list missing')
  await click('Айгуль');await until(()=>inputFor('Этап'),'detail missing')
+ check(q('.crm-workspace.crm-focused')&&getComputedStyle(q('.crm-results-head')).display==='none','deal must have focused workspace')
  await change(inputFor('Этап'),'contacted')
  await click('Сохранить');await until(()=>window.calls.some(c=>c.method==='PATCH'&&c.body.stage==='contacted')&&inputFor('Этап')?.value==='contacted'&&!btn('Сохранить')?.disabled,'stage save missing')
  await change(inputFor('Что интересует'),'Черновик')
