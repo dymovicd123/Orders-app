@@ -116,3 +116,5 @@ jobs:
 # Retry after stable fixture selection and demo inbox filtering.
 
 # Retry after TypeScript guard correction; all functional tests passed.
+
+# Retry with accessible settings labels and dedicated task panel.
