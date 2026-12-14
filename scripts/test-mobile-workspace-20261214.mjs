@@ -37,7 +37,7 @@ const click=async(t)=>{await until(()=>btn(t)&&!btn(t).disabled,'button '+t);btn
   await click('Финансы');check(cols().length===4&&table.getBoundingClientRect().width<=shell.clientWidth+2,'financial mode overflow')
   await click('Доставка');check(cols().length===4&&table.getBoundingClientRect().width<=shell.clientWidth+2,'delivery mode overflow')
   await click('Все');check(cols().length===12&&shell.scrollWidth>shell.clientWidth,'full mode missing');check(getComputedStyle(q('th[data-col=order]')).position==='sticky','full mode not pinned')
-  await click('Открыть заказ O-2841');check(row().length===1&&visible(q('td[data-col=actions]')),'order details not isolated')
+  await click('Открыть заказ O-2841');check(!q('.order-list-table')&&visible(q('.mobile-order-command')),'independent order screen missing');check(q('.mobile-order-money').textContent.includes('Получено'),'money summary missing');check(visible(q('.mobile-order-command button')),'actions missing');await click('Информация');check(q('.mobile-order-info').textContent.includes('O-2841'),'info missing');await click('Оплаты');check(q('.mobile-detail-content'),'payment tab missing')
   check(visible(btn('Редактировать')),'edit action missing');await click('Редактировать');check(window.edited===1,'wrong order action')
   await click('← К заказам');check(row().length===5,'back failed');await click('Основное')
   check(document.documentElement.scrollWidth<=innerWidth+2,'page overflow '+document.documentElement.scrollWidth+'/'+innerWidth)

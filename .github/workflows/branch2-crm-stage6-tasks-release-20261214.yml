@@ -121,3 +121,5 @@ jobs:
 
 # November shipment guards predate the current distinction between stock issue and delivery.
 # Canonical partial and unshipped issue cases are covered by the new mobile fixture.
+
+# Mobile screen v2: independent order details and draft steps.

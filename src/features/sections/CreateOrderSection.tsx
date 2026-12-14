@@ -50,6 +50,8 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     updateCreatePayment,
   } = ctx
 
+  const [mobileStep,setMobileStep]=useState(1)
+  function goStep(step:number){setMobileStep(step);requestAnimationFrame(()=>document.querySelector('.mobile-create-steps')?.scrollIntoView({block:'start',behavior:'auto'}))}
   const [workshopOpen,setWorkshopOpen]=useState(false)
   const [manualSource,setManualSource]=useState<ManualSource>('workshop')
   const [manualPreset,setManualPreset]=useState<ManualOrderPreset|null>(null)
@@ -130,7 +132,8 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
   }
 
   return (
-    <article className="card wide sector-orders" id={wholesaleMode ? 'wholesale-create' : 'create'} style={{ ...sectorStyle('orders'), ...orderPanelStyle(wholesaleMode ? 'wholesale-create' : 'create') }}>
+    <article className="card wide sector-orders mobile-create-workspace" data-mobile-step={mobileStep} id={wholesaleMode ? 'wholesale-create' : 'create'} style={{ ...sectorStyle('orders'), ...orderPanelStyle(wholesaleMode ? 'wholesale-create' : 'create') }}>
+              <div className="mobile-create-steps"><div className="mobile-create-title"><strong>{wholesaleMode?'Новый оптовый заказ':'Новый заказ'}</strong><span>Шаг {mobileStep} из 4</span></div><div className="mobile-create-progress" role="group" aria-label="Шаги создания заказа">{['Клиент','Товары','Оплата','Проверка'].map((label,i)=><button type="button" key={label} aria-current={mobileStep===i+1?'step':undefined} disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(i+1)}><span>{i+1}</span>{label}</button>)}</div></div>
               <div className="create-hero">
                 <div>
                   <div className="card-label">{wholesaleMode ? 'Новый оптовый заказ' : 'Новый заказ'}</div>
@@ -153,7 +156,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
               </div>
     
               {!wholesaleMode&&createDraft.crmLeadId&&<div className="order-step-card" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><div><strong>Заказ из CRM · {createDraft.crmLeadName||"Сделка"}</strong><div className="card-meta">Связь сохранится после оформления заказа.</div></div><button type="button" className="secondary compact" disabled={orderBusy} onClick={()=>onReturnCrmDeal?.(createDraft.crmLeadId)}>Вернуться в сделку</button></div>}
-              <section className="order-step-card" id="sale-client-details">
+              <section className="order-step-card" data-create-step="1" id="sale-client-details">
                 <div className="order-step-head">
                   <div className="order-step-index">1</div>
                   <div>
@@ -233,7 +236,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 </div>
               </section>
     
-              <section className="order-step-card">
+              <section className="order-step-card" data-create-step="2">
                 <div className="order-step-head order-step-head-split">
                   <div className="order-step-head-main">
                     <div className="order-step-index">2</div>
@@ -306,7 +309,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                   <button type="button" className="primary" style={{width:'100%'}}
                     disabled={editingIndex!==null||pickerPending}
-                    onClick={()=>document.getElementById('sale-payments')?.scrollIntoView({behavior:'smooth',block:'start'})}>
+                    onClick={()=>{if(window.matchMedia('(max-width:820px)').matches)goStep(3);else document.getElementById('sale-payments')?.scrollIntoView({behavior:'smooth',block:'start'})}}>
                     Перейти к оплатам
                   </button>
                   </aside>
@@ -314,7 +317,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 
               </section>
     
-              <section className="order-step-card" id="sale-payments">
+              <section className="order-step-card" data-create-step="3" id="sale-payments">
                 <div className="order-step-head order-step-head-split">
                   <div className="order-step-head-main">
                     <div className="order-step-index">3</div>
@@ -338,12 +341,12 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                     ))}
                   </div>
               </section>
-              <section className="order-step-card">
+              <section className="order-step-card" data-create-step="3">
                 <DeliveryExpenseFields step={4} entries={createDraft.deliveryExpenses||[]} methods={suggestionValues.paymentMethods}
                   defaultDate={createDraft.orderDate} disabled={orderBusy}
                   onChange={entries=>updateCreateDraft('deliveryExpenses',entries)}/>
               </section>
-              <section className="order-step-card">
+              <section className="order-step-card" data-create-step="4">
                 <div className="order-step-head">
                   <div className="order-step-index">5</div>
                   <div>
@@ -434,7 +437,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   >
                     {orderBusy ? 'Создаю...' : 'Сохранить заказ'}
                   </button>
-                  <button className="secondary" type="button" onClick={()=>{setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);resetCreateOrderDraft()}}>
+                  <button className="secondary" type="button" onClick={()=>{setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);setMobileStep(1);resetCreateOrderDraft()}}>
                     Очистить форму
                   </button>
                   <button className="secondary back-action" type="button" onClick={() => setOrderPanel(wholesaleMode ? 'wholesale-list' : 'list')} disabled={orderBusy}>
@@ -442,6 +445,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   </button>
                 </div>
               </section>
+              <div className="mobile-create-footer"><div><small>Итого</small><strong>{createPricing?.totalAmount===null?'—':formatMoney(createTotals.totalAmount)}</strong></div>{mobileStep>1&&<button type="button" className="secondary" disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(mobileStep-1)}>Назад</button>}{mobileStep<4&&<button type="button" className="primary" disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(mobileStep+1)}>Далее</button>}</div>
               {workshopOpen&&<MainWorkshopOrderModal
                 initial={workshopEditing===null?null:createDraft.items[workshopEditing]}
                 source={manualSource}

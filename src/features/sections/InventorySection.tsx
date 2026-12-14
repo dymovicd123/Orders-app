@@ -296,6 +296,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     source: 'warehouse' | 'boutique'; status: 'loading' | 'ready' | 'error'
   } | null>(null)
   const simpleStockSourceRequestRef = useRef(0)
+  const [mobileWarehouseMore,setMobileWarehouseMore]=useState(false)
   const [stockOverviewRetryBusy, setStockOverviewRetryBusy] = useState(false)
   const [simpleStockSearch, setSimpleStockSearch] = useState('')
   const [simpleStockAvailabilityFilter, setSimpleStockAvailabilityFilter] = useState<'all' | 'withStock'>('withStock')
@@ -2330,7 +2331,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
               </div>
 
               <div className="warehouse-w2-navigation" data-w2-human-warehouse="task-navigation" data-cleanup-navigation="true">
-                <div className="warehouse-w2-primary" aria-label="Разделы склада">
+                <div className={'warehouse-w2-primary'+(mobileWarehouseMore?' warehouse-mobile-expanded':'')} aria-label="Разделы склада">
                   {[
                     { value: 'overview' as const, label: 'Остатки', hint: 'Что сейчас есть на складе и в бутике' },
                     ...(isAdmin ? [{ value: 'catalog' as const, label: 'Товары', hint: 'Каталог, цвета, размеры и характеристики' },
@@ -2342,11 +2343,12 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                     { value: 'statistics' as const, label: 'Статистика', hint: 'Популярность товаров, цветов и размеров' },
                     ...(isFinanceAdmin ? [{ value: 'reports' as const, label: 'Финансы склада', hint: 'Капитал, потенциальная выручка и замороженные средства' }] : []),
                   ].map((entry) => (
-                    <button key={entry.value} type="button" className={inventoryPanel === entry.value ? 'is-active' : ''} onClick={() => openInventoryPanel(entry.value)} title={entry.hint}>
+                    <button key={entry.value} data-warehouse-tab={entry.value} type="button" className={inventoryPanel === entry.value ? 'is-active' : ''} onClick={() => {openInventoryPanel(entry.value);setMobileWarehouseMore(false)}} title={entry.hint}>
                       <strong>{entry.label}</strong>
                       {entry.value === 'receiving' && warehousePhysicalReceivingCount > 0 ? <b className="warehouse-receiving-nav-count" aria-label={`${warehousePhysicalReceivingCount} товаров ждут приёмки`}>{warehousePhysicalReceivingCount}</b> : null}
                     </button>
                   ))}
+                  <button type="button" className="warehouse-mobile-more" aria-expanded={mobileWarehouseMore} onClick={()=>setMobileWarehouseMore(v=>!v)}><strong>{mobileWarehouseMore?'Свернуть':'Все разделы'}</strong></button>
                 </div>
                 {(warehousePendingIntakeCount > 0 || warehouseClarificationCount > 0) ? (
                   <div className="warehouse-w2-secondary">
