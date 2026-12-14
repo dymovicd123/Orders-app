@@ -54,6 +54,22 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  check(q('.crm-inbox').textContent.includes('Не подключён')&&q('.crm-inbox').textContent.includes('Нет переписок'),'disconnected inbox missing')
  check(!q('.crm-inbox textarea'),'fake message composer')
  check(document.documentElement.scrollWidth<=window.innerWidth+2,'mobile horizontal page overflow')
+ const beforeDemo=window.calls.length;
+ await click('Демо-режим');await until(()=>q('.crm-shell[data-demo=true]')&&document.querySelectorAll('.crm-lead').length>=10,'demo populated board missing')
+ check(q('.crm-demo-banner').textContent.includes('Вымышленные данные'),'demo boundary missing')
+ q('.crm-stage-new .crm-lead').click();await until(()=>q('.crm-detail .crm-message'),'demo conversation missing in deal')
+ await change(q('textarea[aria-label="Тестовое сообщение"]'),'Проверка демо')
+ await click('Отправить в демо');await until(()=>[...document.querySelectorAll('.crm-message')].some(e=>e.textContent.includes('Проверка демо')),'demo send not rendered')
+ await click('Закрыть');await until(()=>!q('.crm-detail'),'demo detail not closed')
+ await click('Переписки');await until(()=>q('.crm-conversation'),'demo inbox empty')
+ q('.crm-conversation').click();await until(()=>q('.crm-chat-panel .crm-message'),'demo inbox conversation missing')
+ await click('Открыть сделку');await until(()=>q('.crm-detail .crm-message'),'inbox-to-deal missing')
+ check(window.calls.length===beforeDemo,'demo leaked requests to actual API')
+ document.documentElement.dataset.ordersTheme='dark';await wait(30)
+ check(getComputedStyle(q('.crm-shell')).getPropertyValue('--crm-bg').trim()==='#151b23','dark theme not applied')
+ check(document.documentElement.scrollWidth<=window.innerWidth+2,'demo mobile overflow')
+ await click('Выйти из демо');await until(()=>q('.crm-shell[data-demo=false]')&&q('.crm-stage-contacted .crm-lead'),'real workspace not restored')
+ check(!q('.crm-demo-banner')&&document.querySelectorAll('.crm-lead').length===2,'demo data leaked into real view')
  document.body.dataset.pass='yes'
 }catch(e){document.body.dataset.error=e.message}})()
 `
