@@ -20,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 1654db1fd6477b7b3bccdec6aa980f750d35cb49
+          ref: 54f0e096d8d1e982aa2ed772c8c12a96e203164f
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - name: Verify already published CRM Branch2 version (read only)
+      - name: Publish CRM customer and order linkage to Branch2 only
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
@@ -100,6 +100,7 @@ jobs:
             npm ci --no-audit --no-fund
             node scripts/test-crm-foundation-20261214.mjs
             node scripts/test-crm-ui-20261214.mjs
+            node scripts/test-crm-orders-20261214.mjs
             node scripts/test-target-rnp-20261128.mjs
             node scripts/test-target-creatives-20261211.mjs
             node scripts/test-creative-date-ui-20261213.mjs
@@ -118,7 +119,7 @@ jobs:
             test "$(git rev-parse FETCH_HEAD)" = "$commit"
             test "$name" = orders-app-branch2
             test "$db" = "$TEST_DB"
-            # Read-only verification of existing schemas; no migrations or data changes.
+            # Verify existing schemas and apply only the reviewed additive CRM order linkage migration.
             d1query() {
               jq -n --arg sql "$1" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query"
             }
@@ -137,7 +138,30 @@ jobs:
             echo CRM_BRANCH2_SCHEMA_VERIFIED
             verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
             verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
-            local v="$TEST_BEFORE"
+            # Apply only the two reviewed, idempotent statements, from the exact release tree.
+            python3 - <<'PY' >/tmp/crm-link-migration-statements.txt
+          import pathlib,re
+          text=pathlib.Path('migrations/0156_crm_order_links.sql').read_text()
+          text=re.sub(r'(?m)^--[^\n]*','',text)
+          statements=[' '.join(x.split()) for x in text.split(';') if x.strip()]
+          assert len(statements)==2
+          assert statements[0].startswith('CREATE TABLE IF NOT EXISTS crm_order_links (')
+          assert statements[1]=='CREATE INDEX IF NOT EXISTS idx_crm_order_links_lead ON crm_order_links(lead_id,created_at DESC)'
+          for statement in statements: print(statement)
+          PY
+            while IFS= read -r statement; do
+              d1query "$statement" | jq -e '.success==true and ([.result[].success]|all)'
+            done </tmp/crm-link-migration-statements.txt
+            d1query "SELECT COUNT(*) AS n FROM pragma_table_info('crm_order_links') WHERE name IN ('order_id','order_ref','lead_id','customer_id','actor_id','created_at')" | jq -e '.success==true and .result[0].results[0].n==6'
+            d1query "SELECT COUNT(*) AS n FROM pragma_table_info('crm_order_links') WHERE name='order_id' AND pk=1" | jq -e '.success==true and .result[0].results[0].n==1'
+            d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='index' AND name='idx_crm_order_links_lead' AND tbl_name='crm_order_links'" | jq -e '.success==true and .result[0].results[0].n==1'
+            echo CRM_ORDER_LINKS_BRANCH2_SCHEMA_VERIFIED
+            verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
+            verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
+            npx --no-install wrangler deploy --config .order-cohort-release.jsonc --name "$name" --keep-vars --strict | tee /tmp/"$name"-deploy.log
+            local v
+            v=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/"$name"-deploy.log | tail -1)
+            test -n "$v"
             verify "$name" "$db" "$v"
             get "$API/$name/versions/$v" | jq -e '.success and ([.result.resources.bindings[]|select(.name=="CREATIVE_REQUIRED" and .text=="true")]|length==1)' >/dev/null
             local host="https://$name.orders-clothes.workers.dev"
@@ -169,7 +193,7 @@ jobs:
               echo "ASSET_VERIFIED $(basename "$file")"
             }
             verify_asset "dist/client$asset" "$host$asset"
-            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle|creative-daily-table|Продажи по датам|crm-shell|Воронка продаж|Перейти в CRM|Демонстрационный режим|crm-inbox-demo' dist/client/assets >/tmp/"$name"-assets.txt
+            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle|creative-daily-table|Продажи по датам|crm-shell|Воронка продаж|Перейти в CRM|Демонстрационный режим|crm-inbox-demo|crm-deal-customer|Заказ из CRM|Заказы этой сделки' dist/client/assets >/tmp/"$name"-assets.txt
             test -s /tmp/"$name"-assets.txt
             grep -R -q --include='*.js' 'Добавить крео' dist/client/assets
             grep -R -q --include='*.js' 'Выберите крео или источник' dist/client/assets
@@ -181,11 +205,14 @@ jobs:
             grep -R -q --include='*.js' 'Воронка продаж' dist/client/assets
             grep -R -q --include='*.js' 'Демонстрационный режим' dist/client/assets
             grep -R -q --include='*.css' 'crm-inbox-demo' dist/client/assets
+            grep -R -q --include='*.css' 'crm-deal-customer' dist/client/assets
+            grep -R -q --include='*.js' 'Заказ из CRM' dist/client/assets
+            grep -R -q --include='*.js' 'Заказы этой сделки' dist/client/assets
             while IFS= read -r file; do
               echo "VERIFY_ASSET $(basename "$file")"
               verify_asset "$file" "$host/assets/$(basename "$file")"
             done </tmp/"$name"-assets.txt
-            for route in /api/reports/business-performance /api/reports/warehouse-capital /api/wholesale/capabilities '/api/target/creatives?month=2026-12&channel=retail' '/api/creative-options?channel=retail' /api/orders/1/creative /api/crm/leads; do
+            for route in /api/reports/business-performance /api/reports/warehouse-capital /api/wholesale/capabilities '/api/target/creatives?month=2026-12&channel=retail' '/api/creative-options?channel=retail' /api/orders/1/creative /api/crm/leads /api/crm/leads/00000000-0000-4000-8000-000000000001/customer; do
               local status
               status=$(curl -sS -o /dev/null -w '%{http_code}' "$host$route")
               echo "ANONYMOUS_STATUS $name $route $status"
@@ -200,6 +227,6 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 1654db1fd6477b7b3bccdec6aa980f750d35cb49 179222cc69703ca90c7e63152ac1b13ac65b22f5 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 54f0e096d8d1e982aa2ed772c8c12a96e203164f 96e4fac25e66c59c7b1b03231279befa8ad2349c orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
           echo CRM_BRANCH2_ONLY_RELEASE_VERIFIED
