@@ -1,3 +1,4 @@
+import {handleCrmInboxRoute} from './crm-inbox.ts'
 import {readCrmLeadCustomer} from './crm-customer-history.ts'
 import {json} from '../core/http.ts'
 import type {AuthUser} from '../core/types.ts'
@@ -39,6 +40,7 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(!url.pathname.startsWith('/api/crm/'))return null
  if(!user)return response('Войдите в систему.',401)
  if(!canUseCrm(user))return response('CRM доступна администраторам и менеджерам по продажам.',403)
+ if(url.pathname.startsWith('/api/crm/inbox'))return handleCrmInboxRoute(db,request,user)
  try{
  const method=request.method,path=url.pathname,s=scope(user)
  if(path==='/api/crm/leads'&&method==='GET'){

@@ -1,0 +1,79 @@
+import {useEffect,useRef,useState} from 'react'
+import {crmChannels,inboxStatusLabel,type InboxList,type InboxDetail,type InboxMessage,type InboxConversation} from '../../../shared/crm-inbox'
+import type {CrmList} from '../../../shared/crm'
+type Fetcher=(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>
+const time=(s:string)=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Almaty',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(s))
+const label=(channel:string)=>crmChannels.find(c=>c[0]===channel)?.[1]||channel
+const errorText=(e:unknown)=>e instanceof Error?e.message:'Не удалось загрузить переписки.'
+const send=(body:unknown):RequestInit=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+async function api<T>(fetcher:Fetcher,path:string,init?:RequestInit):Promise<T>{const r=await fetcher('/api/crm/'+path,{cache:'no-store',...init}),d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'Не удалось выполнить запрос.');return d as T}
+const mediaLabel={text:'Сообщение',image:'Фото',video:'Видео',audio:'Голосовое сообщение',document:'Документ',unsupported:'Неподдерживаемое сообщение'}
+export function CrmMessageBubble({message:m,onReply}:{message:InboxMessage;onReply?:(m:InboxMessage)=>void}){
+ return <div className={'crm-message '+(m.direction==='out'?'crm-message-out':'crm-message-in')}>{m.replyToId&&<small className="crm-reply-label">Ответ на сообщение</small>}{m.kind!=='text'&&<strong className="crm-media-placeholder">{mediaLabel[m.kind]} · вложение пока недоступно</strong>}{m.body&&<span>{m.body}</span>}<small>{time(m.occurredAt)}{m.direction==='out'?' · '+(m.origin==='provider'?'Из внешнего приложения':m.actorName||'CRM')+(inboxStatusLabel(m.status)?' · '+inboxStatusLabel(m.status):''):''}</small>{onReply&&['received','sent','delivered','read'].includes(m.status)&&<button type="button" className="crm-reply-button" onClick={()=>onReply(m)}>Ответить</button>}</div>
+}
+export function useCrmThread(fetcher:Fetcher,id:string,connected:boolean,onRead?:()=>void){
+ const [data,setData]=useState<InboxDetail|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false)
+ const sequence=useRef(0),readThrough=useRef(0),lock=useRef(false),onReadRef=useRef(onRead),loaded=useRef<InboxDetail|null>(null)
+ onReadRef.current=onRead
+ async function load(older=false,quiet=false){
+  if(!id||lock.current)return
+  const seq=++sequence.current;lock.current=true;if(!quiet)setLoading(true);setError('')
+  try{
+   const before=older?loaded.current?.messages[0]?.seq:null
+   const d=await api<InboxDetail>(fetcher,'inbox/'+encodeURIComponent(id)+(before?'?before='+before:''))
+   if(seq!==sequence.current)return
+   const previous=loaded.current
+   const combined=older||quiet&&previous?Array.from(new Map([...(previous?.messages||[]),...d.messages].map(m=>[m.id,m])).values()).sort((a,b)=>a.seq-b.seq):d.messages
+   // A refreshed page can replace a superseded local echo; retain only older rows outside the refreshed range.
+   const messages=quiet&&!older&&d.messages.length?combined.filter(m=>m.seq<d.messages[0].seq||d.messages.some(x=>x.id===m.id)):combined
+   const next={...d,messages,hasMore:older?d.hasMore:quiet&&previous?previous.hasMore||d.hasMore:d.hasMore}
+   loaded.current=next;setData(next)
+   const through=Math.max(0,...d.messages.map(m=>m.seq))
+   if(!older&&through>readThrough.current&&document.visibilityState==='visible'){
+    await api(fetcher,'inbox/'+encodeURIComponent(id)+'/read',send({throughSeq:through}))
+    if(seq===sequence.current){readThrough.current=through;setData(old=>old?{...old,conversation:{...old.conversation,unread:0}}:old);onReadRef.current?.()}
+   }
+  }catch(e){if(seq===sequence.current){setError(errorText(e));if(!older){setData(null);loaded.current=null}}}finally{if(seq===sequence.current){lock.current=false;setLoading(false)}}
+ }
+ useEffect(()=>{++sequence.current;lock.current=false;readThrough.current=0;loaded.current=null;setData(null);setError('');setLoading(false);if(id)void load();return()=>{++sequence.current;lock.current=false}},[fetcher,id])
+ useEffect(()=>{if(!id||!connected)return;const t=setInterval(()=>{if(document.visibilityState==='visible')void load(false,true)},30000);return()=>clearInterval(t)},[fetcher,id,connected])
+ return {data:data?.conversation.id===id?data:null,error,loading,refresh:()=>load(false,true),older:()=>load(true)}
+}
+export function CrmComposer({fetcher,conversation,onSent,replyTo,onClearReply}:{fetcher:Fetcher;conversation:InboxConversation;onSent:()=>void;replyTo:InboxMessage|null;onClearReply:()=>void}){
+ const [body,setBody]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[templateOpen,setTemplateOpen]=useState(false)
+ const requestId=useRef(''),lock=useRef(false)
+ const connected=conversation.accountState==='connected'
+ function change(v:string){setBody(v);requestId.current=''}
+ useEffect(()=>{requestId.current=''},[replyTo?.id])
+ async function submit(){if(lock.current||!connected||!body.trim())return;lock.current=true;setBusy(true);setError('');const id=requestId.current||crypto.randomUUID();requestId.current=id;try{await api(fetcher,'inbox/'+encodeURIComponent(conversation.id)+'/messages',send({id,body,replyToId:replyTo?.id??null}));change('');onClearReply();onSent()}catch(e){setError(errorText(e))}finally{lock.current=false;setBusy(false)}}
+ if(!connected)return <div className="crm-channel-offline">Канал не подключён. История доступна для просмотра.</div>
+ return <div className="crm-live-composer">{replyTo&&<div className="crm-reply-draft"><span>Ответ: {replyTo.body||mediaLabel[replyTo.kind]}</span><button type="button" className="secondary compact" disabled={busy} onClick={onClearReply}>Отмена</button></div>}<div className="crm-template-tools"><button type="button" className="secondary compact" disabled={busy} onClick={()=>setTemplateOpen(x=>!x)}>Шаблоны ответов</button>{templateOpen&&['Здравствуйте! Чем могу помочь?','Сейчас уточню наличие и вернусь с ответом.','Спасибо за обращение!'].map(t=><button type="button" className="secondary compact" key={t} onClick={()=>{change(t);setTemplateOpen(false)}}>{t}</button>)}</div>{error&&<p role="alert" className="error">{error}</p>}<form className="crm-composer" onSubmit={e=>{e.preventDefault();void submit()}}><textarea aria-label="Сообщение клиенту" rows={2} maxLength={3000} disabled={busy} placeholder="Сообщение…" value={body} onChange={e=>change(e.target.value)}/><button type="submit" className="primary" disabled={busy||!body.trim()}>Отправить</button></form><small>Статус доставки появится после подтверждения канала.</small></div>
+}
+function LinkDeal({fetcher,conversation,onLinked}:{fetcher:Fetcher;conversation:InboxConversation;onLinked:()=>void}){
+ const [query,setQuery]=useState(''),[rows,setRows]=useState<CrmList['leads']>([]),[selected,setSelected]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ useEffect(()=>{let alive=true;setSelected('');setRows([]);setError('');const t=setTimeout(()=>{if(query.trim().length>=2)void api<CrmList>(fetcher,'leads?status=all&q='+encodeURIComponent(query.trim())).then(d=>{if(alive)setRows(d.leads.slice(0,20))}).catch(e=>{if(alive)setError(errorText(e))})},250);return()=>{alive=false;clearTimeout(t)}},[query,fetcher])
+ async function link(){setBusy(true);setError('');try{await api(fetcher,'inbox/'+conversation.id+'/lead',send({leadId:selected}));onLinked()}catch(e){setError(errorText(e))}finally{setBusy(false)}}
+ return <div className="crm-link-deal"><strong>Связать с существующей сделкой</strong><input aria-label="Поиск сделки для диалога" placeholder="Имя или номер клиента" value={query} onChange={e=>setQuery(e.target.value)}/>{rows.length>0&&<select aria-label="Сделка для диалога" value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Выберите сделку</option>{rows.map(l=><option key={l.id} value={l.id}>{l.name} · {l.phone||'Без номера'}</option>)}</select>}{error&&<p className="error">{error}</p>}<button type="button" className="secondary compact" disabled={!selected||busy} onClick={()=>void link()}>Связать</button></div>
+}
+export function CrmLiveInbox({fetcher,isAdmin,open}:{fetcher:Fetcher;isAdmin:boolean;open:(id:string)=>void}){
+ const [data,setData]=useState<InboxList|null>(null),[channel,setChannel]=useState(''),[query,setQuery]=useState(''),[search,setSearch]=useState(''),[unread,setUnread]=useState(false),[selected,setSelected]=useState(''),[loading,setLoading]=useState(true),[error,setError]=useState(''),[replyTo,setReplyTo]=useState<InboxMessage|null>(null)
+ const seq=useRef(0),latest=useRef<InboxList|null>(null)
+ async function load(append=false,quiet=false){const token=++seq.current;if(!quiet)setLoading(true);setError('');try{const p=new URLSearchParams({...channel?{channel}:{},...search?{q:search}:{},...unread?{unread:'1'}:{},...append?{offset:String(latest.current?.conversations.length||0)}:{}}),d=await api<InboxList>(fetcher,'inbox?'+p);if(token===seq.current){const next=append&&latest.current?{...d,conversations:[...latest.current.conversations,...d.conversations.filter(c=>!latest.current?.conversations.some(x=>x.id===c.id))]}:d;latest.current=next;setData(next)}}catch(e){if(token===seq.current){setError(errorText(e));setData(null);latest.current=null}}finally{if(token===seq.current)setLoading(false)}}
+ useEffect(()=>{const t=setTimeout(()=>setSearch(query.trim()),300);return()=>clearTimeout(t)},[query])
+ useEffect(()=>{latest.current=null;setData(null);setSelected('');void load();return()=>{++seq.current}},[fetcher,channel,search,unread])
+ const connected=!!data?.accounts.some(a=>a.state==='connected')
+ useEffect(()=>{if(!connected)return;const t=setInterval(()=>{if(document.visibilityState==='visible')void load(false,true)},30000);return()=>clearInterval(t)},[connected,fetcher,channel,search,unread])
+ const thread=useCrmThread(fetcher,selected,connected,()=>{void load(false,true)})
+ const active=thread.data?.conversation
+ useEffect(()=>setReplyTo(null),[selected])
+ const messages=[...(thread.data?.messages||[])].sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt)||a.seq-b.seq)
+ const stream=useRef<HTMLDivElement>(null)
+ useEffect(()=>{if(stream.current)stream.current.scrollTop=stream.current.scrollHeight},[selected,messages.at(-1)?.id])
+ return <section className={'crm-inbox crm-inbox-demo crm-inbox-live'+(selected?' crm-chat-open':'')}><aside className="crm-inbox-filters"><h3>Каналы</h3><button className={!channel?'crm-nav-active':'secondary'} onClick={()=>setChannel('')}>Все каналы</button>{crmChannels.map(([id,name])=><button key={id} className={channel===id?'crm-nav-active':'secondary'} onClick={()=>setChannel(id)}><span>{name}<small className="crm-channel-state">{data?.accounts.some(a=>a.channel===id&&a.state==='connected')?'Подключён':'Не подключён'}</small></span></button>)}<label className="crm-check"><input type="checkbox" checked={unread} onChange={e=>setUnread(e.target.checked)}/> Непрочитанные</label></aside><div className="crm-conversations"><header><h3>Все диалоги</h3><input aria-label="Поиск диалога" placeholder="Имя или сообщение" value={query} onChange={e=>setQuery(e.target.value)}/><button type="button" className="secondary compact" disabled={loading} onClick={()=>void load()}>Обновить</button></header><div className="crm-conversation-list">{error&&<p role="alert" className="error">{error}</p>}{data?.conversations.map(c=><button type="button" key={c.id} className={'crm-conversation '+(selected===c.id?'is-selected':'')} onClick={()=>setSelected(c.id)}><span className="crm-avatar">{c.name.slice(0,1)}</span><span className="crm-conversation-copy"><strong>{c.name}</strong><small>{label(c.channel)} · {c.ownerName||'Не назначен'}</small><span>{c.preview}</span></span>{c.unread>0&&<b className="crm-unread">{c.unread}</b>}</button>)}{!data?.conversations.length&&!error&&<p className="crm-muted">{loading?'Загрузка…':'Нет переписок'}</p>}{data?.hasMore&&<button type="button" className="secondary" disabled={loading} onClick={()=>void load(true)}>Ещё диалоги</button>}</div></div>{selected?<div className="crm-chat-panel"><header className="crm-chat-header"><button className="secondary compact crm-mobile-chat-back" onClick={()=>setSelected('')}>← Диалоги</button><div><strong>{active?.name||'Диалог'}</strong>{active&&<small>{label(active.channel)} · {active.accountLabel}</small>}</div>{active?.leadId&&<button className="secondary compact" onClick={()=>open(active.leadId!)}>Открыть сделку</button>}<button className="secondary compact" disabled={thread.loading} onClick={()=>void thread.refresh()}>Обновить</button></header>{thread.error&&<p role="alert" className="error">{thread.error}</p>}{active&&<div className="crm-demo-chat">{isAdmin&&!active.leadId&&<LinkDeal fetcher={fetcher} conversation={active} onLinked={()=>{void thread.refresh();void load(false,true)}}/>}{thread.data?.hasMore&&<button className="secondary compact" disabled={thread.loading} onClick={()=>void thread.older()}>Более ранние сообщения</button>}<div ref={stream} className="crm-chat-stream">{messages.map(m=><CrmMessageBubble key={m.id} message={m} onReply={active.accountState==='connected'?setReplyTo:undefined}/>)}</div><CrmComposer key={active.id} fetcher={fetcher} conversation={active} replyTo={replyTo} onClearReply={()=>setReplyTo(null)} onSent={()=>{void thread.refresh();void load(false,true)}}/></div>}</div>:<div className="crm-chat-empty"><h3>{connected?'Выберите диалог':'Входящие сообщения'}</h3><p>{connected?'Откройте переписку с клиентом.':'После подключения каналов здесь будут отображаться диалоги с клиентами.'}</p></div>}</section>
+}
+export function useCrmLeadInbox(fetcher:Fetcher,leadId:string|null){
+ const [rows,setRows]=useState<InboxConversation[]>([]),[selected,setSelected]=useState(''),[error,setError]=useState('')
+ useEffect(()=>{let alive=true;setRows([]);setSelected('');setError('');if(leadId)void api<InboxList>(fetcher,'inbox?leadId='+encodeURIComponent(leadId)).then(d=>{if(alive){setRows(d.conversations);setSelected(d.conversations[0]?.id||'')}}).catch(e=>{if(alive)setError(errorText(e))});return()=>{alive=false}},[fetcher,leadId])
+ const visible=rows.filter(c=>c.leadId===leadId),active=visible.find(c=>c.id===selected),thread=useCrmThread(fetcher,active?.id||'',active?.accountState==='connected')
+ return {rows:visible,selected:active?.id||'',setSelected,error:error||thread.error,thread}
+}

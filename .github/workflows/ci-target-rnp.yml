@@ -4,6 +4,11 @@ on:
     branches: [branch2]
     paths:
       - 'shared/crm.ts'
+      - 'shared/crm-inbox.ts'
+      - 'worker/domains/crm-inbox*.ts'
+      - 'worker/domains/crm-outbox.ts'
+      - 'migrations/0157_crm_inbox.sql'
+      - 'scripts/test-crm-inbox-20261214.mjs'
       - 'worker/domains/crm.ts'
       - 'migrations/0155_crm_foundation.sql'
       - 'src/features/crm/**'
@@ -55,6 +60,7 @@ jobs:
       - run: node scripts/test-required-order-customer-name-20261130.mjs
       - run: node scripts/test-order-metadata-client-name-snapshot-20261017.mjs
       - run: node scripts/test-crm-foundation-20261214.mjs
+      - run: node scripts/test-crm-inbox-20261214.mjs
       - run: node scripts/test-crm-ui-20261214.mjs
       - run: node scripts/test-crm-orders-20261214.mjs
       - run: npm run build
