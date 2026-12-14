@@ -882,6 +882,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         }
         const customerName = typeof input.customerName === 'string' ? cleanText(input.customerName) : '';
         if (!customerName) throw new OrderInputValidationError('Укажите имя клиента перед созданием заказа.');
+        const crmLink=input.crmLeadId!==undefined?await validateCrmOrderLink(db,input.crmLeadId,actor,customerPhone,wholesale):undefined;
         const city = cleanText(input.city);
         const deliveryType = cleanText(input.deliveryType);
         const orderPaymentMethod = upperText(input.orderPaymentMethod);
@@ -1058,7 +1059,6 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
           readWholesaleOrderItemCost(db, identity.productId || 0, identity.variantId || 0, normalizedItems[index]))) : undefined;
         let creative:Awaited<ReturnType<typeof validateOrderCreative>>|undefined;
         if(input.creativeChoice!==undefined){try{creative=await validateOrderCreative(db,requestedChannel,input.creativeChoice)}catch(error){throw new OrderInputValidationError(error instanceof Error?error.message:'Проверьте крео.')}}
-        const crmLink=input.crmLeadId!==undefined?await validateCrmOrderLink(db,input.crmLeadId,actor,customerPhone,wholesale):undefined;
         const customerId = await upsertCustomerIdentityForOrderCreate(db, customerPhone, customerName, city, createdAt);
         plan = {
           externalId,
