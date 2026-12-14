@@ -1206,7 +1206,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
 
     await saveCreatedOrderDeliveryExpenses(db,orderId,(plan.deliveryExpenses||[]) as DeliveryExpense[],plan.deliveryExpenseActorId??null,criticalOperation);
     if(plan.creative)await saveCreatedOrderCreative(db,orderId,externalId,requestedChannel,plan.creative,plan.creativeActorId??null,criticalOperation);
-    if(plan.crmLink)await saveCrmOrderLink(db,plan.crmLink as CrmOrderLinkPlan,orderId,externalId,customerId,createdAt);
+    if(plan.crmLink)await saveCrmOrderLink(db,plan.crmLink as CrmOrderLinkPlan,orderId,externalId,customerId,createdAt,criticalOperation);
     const stockResults = Array.isArray(insertedContent?.stockResults) ? insertedContent.stockResults : [];
     const workshopCount = Math.max(0, toInt(insertedContent?.workshopCount, normalizedItems.filter(item => item.isWorkshop).length));
     const response = {
