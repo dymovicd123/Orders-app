@@ -1,5 +1,6 @@
+import {crmMediaKind,type CrmMediaFile} from '../../../shared/crm-media'
 import {crmClosed,type CrmLead,type CrmEvent,type CrmOwner,type CrmStage,type CrmSource} from '../../../shared/crm'
-export type DemoMessage={id:string;direction:'in'|'out';body:string;createdAt:string}
+export type DemoMessage={id:string;direction:'in'|'out';body:string;createdAt:string;attachment?:CrmMediaFile;attachmentUrl?:string}
 export type DemoConversation={leadId:string;messages:DemoMessage[];unread:number}
 const day=(offset=0)=>{const d=new Date();d.setUTCDate(d.getUTCDate()+offset);return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}
 const stamp=(offset=0)=>new Date(Date.now()+offset*60000).toISOString()
@@ -23,6 +24,7 @@ const examples:[string,string,CrmStage,CrmSource,number|null,string,number|null]
  ['Камила','Камзол · 42','lost','instagram',9002,'',null]
 ]
 export function createCrmDemo(){
+ const urls:string[]=[]
  const leads:CrmLead[]=examples.map(([name,subject,stage,source,ownerId,nextAction,offset],i)=>({id:'demo-'+(i+1),name,subject,stage,source,ownerId,ownerName:owners.find(x=>x.id===ownerId)?.name||'',phone:'demo_'+(i+1),nextAction,dueDate:offset===null?'':day(offset),lossReason:stage==='lost'?'Не подошёл размер':'',revision:1,createdAt:stamp(-1440-i*30),updatedAt:stamp(-i*22)}))
  const events:Record<string,CrmEvent[]>={}
  const conversations:DemoConversation[]=[]
@@ -71,6 +73,6 @@ export function createCrmDemo(){
   if(m==='GET'){const offset=Number(p.get('offset')||0),list=events[l.id]||[];return result({ok:true,lead:l,events:list.slice(offset,offset+50),hasMore:list.length>offset+50})}
   return fail('Действие недоступно.',405)
  }
- return {fetcher,conversations:()=>conversations.map(c=>({...c,lead:{...leads.find(l=>l.id===c.leadId)!},messages:[...c.messages]})),messages:(id:string)=>[...(conversations.find(c=>c.leadId===id)?.messages||[])],markRead:(id:string)=>{const c=conversations.find(x=>x.leadId===id);if(c)c.unread=0},send:(id:string,body:string)=>{const c=conversations.find(x=>x.leadId===id);if(!c||!body.trim())return false;c.messages.push({id:crypto.randomUUID(),direction:'out',body:body.trim().slice(0,3000),createdAt:stamp()});return true}}
+ return {fetcher,conversations:()=>conversations.map(c=>({...c,lead:{...leads.find(l=>l.id===c.leadId)!},messages:[...c.messages]})),messages:(id:string)=>[...(conversations.find(c=>c.leadId===id)?.messages||[])],markRead:(id:string)=>{const c=conversations.find(x=>x.leadId===id);if(c)c.unread=0},dispose:()=>{for(const u of urls)URL.revokeObjectURL(u);urls.length=0},send:(id:string,body:string,file?:File|null)=>{const c=conversations.find(x=>x.leadId===id);if(!c||(!body.trim()&&!file))return false;const kind=file?crmMediaKind(file.type):null;let attachment:CrmMediaFile|undefined,attachmentUrl:string|undefined;if(file&&kind){attachmentUrl=URL.createObjectURL(file);urls.push(attachmentUrl);attachment={id:crypto.randomUUID(),name:file.name,mime:file.type,kind,bytes:file.size,state:'ready',createdAt:stamp()}}c.messages.push({id:crypto.randomUUID(),direction:'out',body:body.trim().slice(0,3000),createdAt:stamp(),attachment,attachmentUrl});return true}}
 }
 export type CrmDemo=ReturnType<typeof createCrmDemo>
