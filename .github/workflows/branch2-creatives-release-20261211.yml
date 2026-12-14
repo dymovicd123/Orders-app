@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - name: Verify existing CRM schema and publish only Branch2
+      - name: Verify already published CRM Branch2 version (read only)
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
@@ -64,6 +64,8 @@ jobs:
           echo NATIVE_BUILDS_SETTLED_BOTH
           MAIN_BEFORE=$(version orders-app)
           TEST_BEFORE=$(version orders-app-branch2)
+          test "$TEST_BEFORE" = 0764ade7-4b73-4f31-878f-0872db42c616
+          test "$MAIN_BEFORE" = 56657804-86fb-418d-89e9-832d7dc3420e
           for worker in orders-app orders-app-branch2; do
             get "$API/$worker/deployments" | jq -c --arg worker "$worker" '{worker:$worker,recent:[.result.deployments[0:5][]|{id,source,created_on,versions}]}'
           done
@@ -135,10 +137,7 @@ jobs:
             echo CRM_BRANCH2_SCHEMA_VERIFIED
             verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
             verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
-            npx --no-install wrangler deploy --config .order-cohort-release.jsonc --name "$name" --keep-vars --strict | tee /tmp/"$name"-deploy.log
-            local v
-            v=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/"$name"-deploy.log | tail -1)
-            test -n "$v"
+            local v="$TEST_BEFORE"
             verify "$name" "$db" "$v"
             get "$API/$name/versions/$v" | jq -e '.success and ([.result.resources.bindings[]|select(.name=="CREATIVE_REQUIRED" and .text=="true")]|length==1)' >/dev/null
             local host="https://$name.orders-clothes.workers.dev"
@@ -154,8 +153,22 @@ jobs:
             done
             test "$index_ok" = 1
             echo "LIVE_INDEX_MATCH $name $asset"
-            curl -fsS --compressed --retry 3 "$host$asset" -o /tmp/"$name"-asset
-            cmp "dist/client$asset" /tmp/"$name"-asset
+            verify_asset() {
+              local file="$1" url="$2" matched=0 mime
+              case "$file" in *.js) mime='application/javascript, text/javascript, */*;q=0.1';; *.css) mime='text/css, */*;q=0.1';; *) mime='*/*';; esac
+              for attempt in $(seq 1 8); do
+                if curl -fsS --compressed --retry 2 -H "Accept: $mime" -D /tmp/"$name"-asset-headers "$url" -o /tmp/"$name"-asset; then
+                  if cmp -s "$file" /tmp/"$name"-asset; then matched=1; break; fi
+                  echo "VERIFY_RETRY $(basename "$file") $attempt"
+                  grep -iE '^(content-type|content-length|cf-cache-status|content-encoding|HTTP/)' /tmp/"$name"-asset-headers || true
+                  sha256sum "$file" /tmp/"$name"-asset
+                fi
+                sleep 4
+              done
+              test "$matched" = 1 || { echo "ASSET_MISMATCH $(basename "$file")" >&2; return 1; }
+              echo "ASSET_VERIFIED $(basename "$file")"
+            }
+            verify_asset "dist/client$asset" "$host$asset"
             grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle|creative-daily-table|Продажи по датам|crm-shell|Воронка продаж|Перейти в CRM|Демонстрационный режим|crm-inbox-demo' dist/client/assets >/tmp/"$name"-assets.txt
             test -s /tmp/"$name"-assets.txt
             grep -R -q --include='*.js' 'Добавить крео' dist/client/assets
@@ -170,14 +183,7 @@ jobs:
             grep -R -q --include='*.css' 'crm-inbox-demo' dist/client/assets
             while IFS= read -r file; do
               echo "VERIFY_ASSET $(basename "$file")"
-              matched=0
-              for attempt in 1 2 3; do
-                curl -fsS --compressed --retry 3 "$host/assets/$(basename "$file")" -o /tmp/"$name"-asset
-                if cmp -s "$file" /tmp/"$name"-asset; then matched=1; break; fi
-                sleep 2
-              done
-              if [ "$matched" != 1 ]; then sha256sum "$file" /tmp/"$name"-asset; echo "ASSET_MISMATCH $(basename "$file")" >&2; exit 1; fi
-              echo "ASSET_VERIFIED $(basename "$file")"
+              verify_asset "$file" "$host/assets/$(basename "$file")"
             done </tmp/"$name"-assets.txt
             for route in /api/reports/business-performance /api/reports/warehouse-capital /api/wholesale/capabilities '/api/target/creatives?month=2026-12&channel=retail' '/api/creative-options?channel=retail' /api/orders/1/creative /api/crm/leads; do
               local status
