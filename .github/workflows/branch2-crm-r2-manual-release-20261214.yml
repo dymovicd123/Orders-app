@@ -1,0 +1,68 @@
+name: Branch2 CRM R2 controlled release
+on:
+  push:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-crm-r2-manual-release-20261214.yml']
+permissions:
+  contents: read
+concurrency:
+  group: orders-app-branch2-crm-r2-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: explicitly deploy CRM R2 20261214'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact test Worker and isolated resources
+        run: |
+          python3 - <<'PY'
+          import json
+          c=json.load(open('wrangler.jsonc'))
+          assert c['name']=='orders-app-branch2' and not c.get('env')
+          assert c['d1_databases']==[{'binding':'DB','database_name':'orders_db_branch2_mirror_20261027','database_id':'0904a573-21ff-44d8-93b0-c9200f771702'}]
+          assert c['r2_buckets']==[{'binding':'CRM_MEDIA','bucket_name':'orders-app-branch2-media'}]
+          print('PASS: test Worker, test D1, private CRM bucket')
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: CRM regression and build
+        run: |
+          set -e
+          shopt -s nullglob
+          for f in scripts/test-crm*.mjs; do node "$f"; done
+          npm run build
+      - name: Deploy test Worker only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict --dry-run
+          npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict
+      - name: Verify active version and R2 binding
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()+'/workers/scripts/orders-app-branch2'
+          def get(path):
+              req=urllib.request.Request(root+path,headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip()})
+              with urllib.request.urlopen(req,timeout=30) as response: data=json.load(response)
+              assert data['success']
+              return data['result']
+          versions=get('/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(versions)==1 and float(versions[0]['percentage'])==100
+          bindings=get('/versions/'+versions[0]['version_id'])['resources']['bindings']
+          assert any(b.get('name')=='CRM_MEDIA' and b.get('type')=='r2_bucket' and b.get('bucket_name')=='orders-app-branch2-media' for b in bindings)
+          assert any(b.get('name')=='DB' and (b.get('database_id') or b.get('id'))=='0904a573-21ff-44d8-93b0-c9200f771702' for b in bindings)
+          print('PASS: active Branch2 version, CRM_MEDIA and isolated test D1')
+          PY
