@@ -34,6 +34,7 @@ type OrderCreationActionsArgs = {
   refreshOrderList: () => void
   refreshWorkshop: () => void
   refreshOrderFinance: () => void
+  onCrmOrderCreated?: (leadId: string) => void
 }
 
 // One behavior-preserving create-order boundary: exact SKU, historical catalog price,
@@ -65,6 +66,7 @@ export function createOrderCreationActions({
   refreshOrderList,
   refreshWorkshop,
   refreshOrderFinance,
+  onCrmOrderCreated,
 }: OrderCreationActionsArgs) {
   function updateCreateDraft<K extends keyof EditorDraft>(key: K, value: EditorDraft[K]) {
     setCreateDraft((current) => {
@@ -220,8 +222,9 @@ export function createOrderCreationActions({
     return draft
   }
 
-  function resetCreateOrderDraft() {
-    setCreateDraft(createOrderDraftWithDefaultManager())
+  function resetCreateOrderDraft(preserveCrm = true) {
+    const next=createOrderDraftWithDefaultManager()
+    setCreateDraft(current=>preserveCrm&&orderPanel==='create'&&current.crmLeadId?{...next,crmLeadId:current.crmLeadId,crmLeadName:current.crmLeadName,customerName:current.customerName,customerPhone:current.customerPhone,city:current.city}:next)
   }
 
 
@@ -268,6 +271,7 @@ export function createOrderCreationActions({
         ...(deliveryExpenses.length ? {deliveryExpenses} : {}),
         orderDate: createDraft.orderDate,
         ...(wholesale ? {salesChannel:'wholesale' as const} : {managerId: createDraft.managerId || undefined,managerName: createDraft.managerName}),
+        ...(!wholesale&&createDraft.crmLeadId?{crmLeadId:createDraft.crmLeadId}:{}),
         customerPhone: createDraft.customerPhone,
         customerName: String(createDraft.customerName || '').trim(),
         ...(!wholesale?{creativeChoice:createDraft.creativeChoice}:{}),
@@ -413,7 +417,7 @@ export function createOrderCreationActions({
         setSelectedOrderId(null)
         setEditorOpen(false)
         setOrderPanel('wholesale-list')
-        resetCreateOrderDraft()
+        resetCreateOrderDraft(false)
         refreshWorkshop()
         return
       }
@@ -430,7 +434,7 @@ export function createOrderCreationActions({
           setMessage('Заказ сохранён. Обновляю список заказов.')
         }
         setOrderPanel('list')
-        resetCreateOrderDraft()
+        resetCreateOrderDraft(false)
         refreshOrderList()
         refreshWorkshop()
         return
@@ -513,8 +517,9 @@ export function createOrderCreationActions({
       setEditorDraft(createEditorDraft(createdOrder))
       setEditorOpen(false)
       setOrderPanel('list')
-      resetCreateOrderDraft()
+      resetCreateOrderDraft(false)
       if (activeSector === 'orders') refreshOrderFinance()
+      if(createDraft.crmLeadId)onCrmOrderCreated?.(createDraft.crmLeadId)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error')
     } finally {

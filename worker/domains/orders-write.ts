@@ -1,3 +1,4 @@
+import {validateCrmOrderLink,saveCrmOrderLink,type CrmOrderLinkPlan} from './crm-order-links.ts'
 import {parseCreativeChoice} from '../../shared/creativeMetrics.ts'
 import {validateOrderCreative,saveCreatedOrderCreative} from './target-creatives.ts'
 import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
@@ -721,6 +722,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
   try { requestedChannel = normalizeSalesChannel(input.salesChannel) }
   catch { throw new OrderInputValidationError('Неизвестное направление продаж.'); }
   const wholesale = requestedChannel === 'wholesale';
+  if(input.crmLeadId!==undefined&&(wholesale||!actor))throw new OrderInputValidationError('Связь CRM доступна только для розничного заказа.');
   if(wholesale&&input.creativeChoice!==undefined)throw new OrderInputValidationError('Крео для оптовки пока недоступны.');
   if(!wholesale&&(options.requireCreative||input.creativeChoice!==undefined)){
     try{parseCreativeChoice(input.creativeChoice)}catch{throw new OrderInputValidationError('Выберите крео, «Без таргета» или «Неизвестно».');}
@@ -746,7 +748,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
       db,
       'order_create',
       input.requestId,
-      wholesale ? { ...input, wholesaleActorId: actor!.id } : input,
+      wholesale ? { ...input, wholesaleActorId: actor!.id } : input.crmLeadId!==undefined ? {...input,crmActorId:actor!.id} : input,
       { externalId: proposedExternalId, createdAt: requestedAt },
     );
     if (criticalOperation.cachedResponse) return criticalOperation.cachedResponse;
@@ -880,6 +882,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
         }
         const customerName = typeof input.customerName === 'string' ? cleanText(input.customerName) : '';
         if (!customerName) throw new OrderInputValidationError('Укажите имя клиента перед созданием заказа.');
+        const crmLink=input.crmLeadId!==undefined?await validateCrmOrderLink(db,input.crmLeadId,actor,customerPhone,wholesale):undefined;
         const city = cleanText(input.city);
         const deliveryType = cleanText(input.deliveryType);
         const orderPaymentMethod = upperText(input.orderPaymentMethod);
@@ -1077,6 +1080,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
           deliveryExpenses,
           deliveryExpenseActorId:actor?.id??null,
           ...(creative?{creative,creativeActorId:actor?.id??null}:{}),
+          ...(crmLink?{crmLink}:{}),
           ...(wholesale ? {salesChannel:'wholesale',wholesaleActorId:actor!.id,wholesaleUnitCosts} : {}),
           pricingMode,
           itemizedWritePlan,
@@ -1202,6 +1206,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
 
     await saveCreatedOrderDeliveryExpenses(db,orderId,(plan.deliveryExpenses||[]) as DeliveryExpense[],plan.deliveryExpenseActorId??null,criticalOperation);
     if(plan.creative)await saveCreatedOrderCreative(db,orderId,externalId,requestedChannel,plan.creative,plan.creativeActorId??null,criticalOperation);
+    if(plan.crmLink)await saveCrmOrderLink(db,plan.crmLink as CrmOrderLinkPlan,orderId,externalId,customerId,createdAt,criticalOperation);
     const stockResults = Array.isArray(insertedContent?.stockResults) ? insertedContent.stockResults : [];
     const workshopCount = Math.max(0, toInt(insertedContent?.workshopCount, normalizedItems.filter(item => item.isWorkshop).length));
     const response = {

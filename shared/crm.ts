@@ -15,3 +15,7 @@ export type CrmOwner={id:number;name:string}
 export type CrmEvent={id:string;kind:'created'|'changed'|'note';actorName:string;body:string;fromStage:CrmStage|null;toStage:CrmStage|null;fromOwner:number|null;toOwner:number|null;createdAt:string}
 export type CrmList={ok:true;leads:CrmLead[];owners:CrmOwner[];total:number;counts:Partial<Record<CrmStage,number>>;hasMore:boolean}
 export type CrmDetail={ok:true;lead:CrmLead;events:CrmEvent[];hasMore:boolean}
+
+// Match the ERP's digits-only identity, but never interpret a social handle as a phone.
+export function crmContactPhone(value:unknown){if(typeof value!=='string'||!/^\+?[\d\s().-]+$/.test(value.trim()))return '';const n=value.replace(/\D/g,'');return n.length>=7&&n.length<=15?n:''}
+export type CrmLinkedOrder={id:number;externalId:string;createdAt:string;status:string;orderDate:string;shippingStatus:string;totalAmount:number;receivedAmount:number;debtAmount:number;returnAmount:number;customerChanged:number}
