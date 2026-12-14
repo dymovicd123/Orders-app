@@ -3,6 +3,12 @@ on:
   pull_request:
     branches: [branch2]
     paths:
+      - 'shared/crm.ts'
+      - 'worker/domains/crm.ts'
+      - 'migrations/0155_crm_foundation.sql'
+      - 'src/features/crm/**'
+      - 'src/styles/crm.css'
+      - 'scripts/test-crm-foundation-20261214.mjs'
       - 'worker/domains/target.ts'
       - 'worker/domains/target-creatives.ts'
       - 'shared/creativeMetrics.ts'
@@ -43,4 +49,5 @@ jobs:
       - run: node scripts/test-creative-editors-20261211.mjs
       - run: node scripts/test-required-order-customer-name-20261130.mjs
       - run: node scripts/test-order-metadata-client-name-snapshot-20261017.mjs
+      - run: node scripts/test-crm-foundation-20261214.mjs
       - run: npm run build
