@@ -1,4 +1,5 @@
 import type {DistributionLead,DistributionOwner,DistributionList} from '../../shared/crm-distribution.ts'
+import {handleCrmPipeline} from './crm-pipeline.ts'
 import {handleCrmTasksRoute} from './crm-tasks.ts'
 import {handleCrmMediaRoute} from './crm-media.ts'
 import {handleCrmInboxRoute} from './crm-inbox.ts'
@@ -43,6 +44,7 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(!url.pathname.startsWith('/api/crm/'))return null
  if(!user)return response('Войдите в систему.',401)
  if(!canUseCrm(user))return response('CRM доступна администраторам и менеджерам по продажам.',403)
+ if(url.pathname==='/api/crm/pipeline')return handleCrmPipeline(db,request,user)
  if(url.pathname==='/api/crm/tasks'||url.pathname.startsWith('/api/crm/tasks/'))return handleCrmTasksRoute(db,request,user)
  if(url.pathname.startsWith('/api/crm/media'))return handleCrmMediaRoute(db,bucket,request,user)
  if(url.pathname.startsWith('/api/crm/inbox'))return handleCrmInboxRoute(db,request,user)

@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: release CRM stage 6 distribution 20261214'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: release CRM stage 6 pipeline 20261214'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -33,7 +33,10 @@ jobs:
           migration=pathlib.Path('migrations/0159_crm_tasks.sql').read_text()
           assert 'CREATE TABLE IF NOT EXISTS crm_tasks' in migration
           assert 'CREATE TABLE IF NOT EXISTS crm_task_events' in migration
-          print('PASS: only test resources and additive tasks migration')
+          migration=pathlib.Path('migrations/0160_crm_pipeline_settings.sql').read_text()
+          assert 'CREATE TABLE IF NOT EXISTS crm_pipeline_settings' in migration
+          assert 'CREATE TABLE IF NOT EXISTS crm_pipeline_events' in migration
+          print('PASS: isolated resources and CRM pipeline migration')
           PY
       - uses: actions/setup-node@v4
         with:
@@ -67,8 +70,10 @@ jobs:
           assert {x['name'] for x in rows}=={'crm_leads','crm_events'}
           print('PASS: active test binding and existing CRM schema')
           PY
-      - name: Dry run without schema changes
-        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict --dry-run
+      - name: Dry run and apply only pipeline migration
+        run: |
+          npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict --dry-run
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --file migrations/0160_crm_pipeline_settings.sql --yes
       - name: Deploy test Worker only
         run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict
       - name: Verify active Branch2 binding and tasks schema
@@ -90,7 +95,10 @@ jobs:
           sql="SELECT name FROM sqlite_master WHERE name IN ('crm_tasks','crm_task_events','crm_task_created','crm_task_changed')"
           rows=call('/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query',{'sql':sql})[0]['results']
           assert {x['name'] for x in rows}=={'crm_tasks','crm_task_events','crm_task_created','crm_task_changed'}
-          print('PASS: active Branch2, isolated CRM R2 and task schema')
+          sql="SELECT name FROM sqlite_master WHERE name IN ('crm_pipeline_settings','crm_pipeline_events','crm_pipeline_changed')"
+          rows=call('/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query',{'sql':sql})[0]['results']
+          assert {x['name'] for x in rows}=={'crm_pipeline_settings','crm_pipeline_events','crm_pipeline_changed'}
+          print('PASS: active Branch2, R2, tasks and pipeline schema')
           PY
 
 # Retry with corrected UI fixture and task-response guard.

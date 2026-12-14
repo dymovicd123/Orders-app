@@ -39,3 +39,9 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
 .crm-distribution-row label{min-width:0;display:grid;gap:4px}
 .crm-distribution-row small{display:block}
 @media(max-width:760px){.crm-sidebar .crm-nav{flex-wrap:wrap}.crm-sidebar .crm-nav button{flex:1 1 95px}.crm-distribution-row{grid-template-columns:minmax(0,1fr)}}
+
+.crm-pipeline-settings{padding:12px;display:grid;gap:10px;min-width:0}
+.crm-pipeline-settings h3,.crm-pipeline-settings p{margin:0}
+.crm-pipeline-settings form{display:grid;gap:8px}
+.crm-pipeline-stage-setting{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.crm-pipeline-stage-setting label{display:grid;gap:4px;min-width:0}
