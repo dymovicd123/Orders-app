@@ -20,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8973640c9926fc0a1aaad89bbb968a5cc6666589
+          ref: 1654db1fd6477b7b3bccdec6aa980f750d35cb49
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - name: Verify CRM schema and publish only Branch2
+      - name: Verify existing CRM schema and publish only Branch2
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
@@ -116,7 +116,7 @@ jobs:
             test "$(git rev-parse FETCH_HEAD)" = "$commit"
             test "$name" = orders-app-branch2
             test "$db" = "$TEST_DB"
-            # Check existing schema, then apply only the isolated CRM migration to verified Branch2.
+            # Read-only verification of existing schemas; no migrations or data changes.
             d1query() {
               jq -n --arg sql "$1" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query"
             }
@@ -128,28 +128,6 @@ jobs:
             verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
             test "$db" = "$TEST_DB"
             test "$db" != "$MAIN_DB"
-            crm_state=$(d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('crm_leads','crm_events')" | jq -er 'select(.success==true)|.result[0].results[0].n')
-            test "$crm_state" = 0 || test "$crm_state" = 2
-            python3 - <<'PY' > /tmp/crm-migration-statements.jsonl
-          import sqlite3,json,pathlib
-          sql=pathlib.Path('migrations/0155_crm_foundation.sql').read_text()
-          buffer=''
-          statements=[]
-          for line in sql.splitlines(keepends=True):
-              if line.lstrip().startswith('--') and not buffer.strip(): continue
-              buffer+=line
-              if sqlite3.complete_statement(buffer):
-                  statement=buffer.strip()
-                  assert statement.startswith(('CREATE TABLE IF NOT EXISTS crm_', 'CREATE INDEX IF NOT EXISTS idx_crm_', 'CREATE TRIGGER IF NOT EXISTS crm_'))
-                  statements.append(statement)
-                  buffer=''
-          assert not buffer.strip() and len(statements)==8
-          for statement in statements: print(json.dumps(statement))
-          PY
-            while IFS= read -r line; do
-              stmt=$(jq -r . <<<"$line")
-              d1query "$stmt" | jq -e '.success==true and all(.result[];.success==true)' >/dev/null
-            done < /tmp/crm-migration-statements.jsonl
             d1query "SELECT COUNT(*) AS n FROM pragma_table_info('crm_leads') WHERE name IN ('id','name','phone','source','stage','owner_user_id','search_text','subject','next_action','due_date','loss_reason','revision','created_at','updated_at','actor_id','actor_name')" | jq -e '.success==true and .result[0].results[0].n==16'
             d1query "SELECT COUNT(*) AS n FROM pragma_table_info('crm_events') WHERE name IN ('id','lead_id','kind','actor_id','actor_name','body','from_stage','to_stage','from_owner','to_owner','created_at')" | jq -e '.success==true and .result[0].results[0].n==11'
             d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' AND name IN ('crm_lead_created','crm_lead_changed')" | jq -e '.success==true and .result[0].results[0].n==2'
@@ -178,7 +156,7 @@ jobs:
             echo "LIVE_INDEX_MATCH $name $asset"
             curl -fsS --compressed --retry 3 "$host$asset" -o /tmp/"$name"-asset
             cmp "dist/client$asset" /tmp/"$name"-asset
-            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle|creative-daily-table|Продажи по датам|crm-shell|Воронка продаж|Перейти в CRM' dist/client/assets >/tmp/"$name"-assets.txt
+            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle|creative-daily-table|Продажи по датам|crm-shell|Воронка продаж|Перейти в CRM|Демонстрационный режим|crm-inbox-demo' dist/client/assets >/tmp/"$name"-assets.txt
             test -s /tmp/"$name"-assets.txt
             grep -R -q --include='*.js' 'Добавить крео' dist/client/assets
             grep -R -q --include='*.js' 'Выберите крео или источник' dist/client/assets
@@ -188,6 +166,8 @@ jobs:
             grep -R -q --include='*.css' 'creative-daily-table' dist/client/assets
             grep -R -q --include='*.css' 'crm-shell' dist/client/assets
             grep -R -q --include='*.js' 'Воронка продаж' dist/client/assets
+            grep -R -q --include='*.js' 'Демонстрационный режим' dist/client/assets
+            grep -R -q --include='*.css' 'crm-inbox-demo' dist/client/assets
             while IFS= read -r file; do
               echo "VERIFY_ASSET $(basename "$file")"
               matched=0
@@ -214,6 +194,6 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 8973640c9926fc0a1aaad89bbb968a5cc6666589 d99788b1d88b5ae0cf53fdc73af1d4ec27a21d61 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 1654db1fd6477b7b3bccdec6aa980f750d35cb49 179222cc69703ca90c7e63152ac1b13ac65b22f5 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
           echo CRM_BRANCH2_ONLY_RELEASE_VERIFIED
