@@ -49,7 +49,7 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
   if(source){if(!crmSources.some(x=>x[0]===source))error('Неверный источник.');clauses.push('l.source=?');args.push(source)}
   if(ownerFilter){if(user.role!=='admin')return response('Недостаточно прав.',403);if(ownerFilter==='unassigned')clauses.push('l.owner_user_id IS NULL');else{const n=Number(ownerFilter);if(!Number.isSafeInteger(n)||n<=0)error('Неверный ответственный.');clauses.push('l.owner_user_id=?');args.push(n)}}
   if(task){if(!['today','overdue','upcoming'].includes(task))error('Неверный срок.');clauses.push("l.stage NOT IN ('won','lost') AND l.due_date<>'' AND l.due_date "+(task==='today'?'=':task==='overdue'?'<':'>')+' ?');args.push(businessDate())}
-  if(q){clauses.push("(instr(lower(l.name),lower(?))>0 OR instr(l.phone,?)>0 OR instr(lower(l.subject),lower(?))>0)");args.push(q,q,q)}
+  if(q){clauses.push('instr(l.search_text,?)>0');args.push(q.toLowerCase())}
   const where='WHERE '+clauses.join(' AND '),limit=100
   const [rows,counts,owners]=await Promise.all([
    db.prepare('SELECT '+leadProjection+leadFrom+where+' ORDER BY l.updated_at DESC,l.id LIMIT ? OFFSET ?').bind(...args,limit+1,offset).all<CrmLead>(),
@@ -62,8 +62,8 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(path==='/api/crm/leads'&&method==='POST'){
   const input=await request.json() as Record<string,unknown>;if(!isId(input.id))error('Неверный идентификатор обращения.')
   const f=fields({...input,stage:'new'}),assigned=await owner(db,user,input.ownerId),now=new Date().toISOString()
-  await db.prepare(`INSERT INTO crm_leads(id,name,phone,source,stage,owner_user_id,subject,next_action,due_date,loss_reason,created_at,updated_at,actor_id,actor_name)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).bind(input.id,f.name,f.phone,f.source,f.stage,assigned,f.subject,f.nextAction,f.dueDate,'',now,now,user.id,user.displayName||user.login).run()
+  await db.prepare(`INSERT INTO crm_leads(id,name,phone,source,stage,owner_user_id,search_text,subject,next_action,due_date,loss_reason,created_at,updated_at,actor_id,actor_name)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).bind(input.id,f.name,f.phone,f.source,f.stage,assigned,[f.name,f.phone,f.subject].join(' ').toLowerCase(),f.subject,f.nextAction,f.dueDate,'',now,now,user.id,user.displayName||user.login).run()
   const lead=await getLead(db,user,input.id as string);return lead?json({ok:true,lead}):response('Обращение недоступно.',404)
  }
  const match=path.match(/^\/api\/crm\/leads\/([^/]+)(\/notes)?$/)
@@ -86,9 +86,9 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(!match[2]&&method==='PATCH'){
   const input=await request.json() as Record<string,unknown>
   if(input.revision!==lead.revision)return response('Обращение уже изменено. Обновите карточку.',409)
-  const f=fields({...lead,...input}),assigned=input.ownerId===undefined?lead.ownerId:await owner(db,user,input.ownerId)
+  const f=fields({...lead,...input}),assigned=input.ownerId===undefined||input.ownerId===lead.ownerId?lead.ownerId:await owner(db,user,input.ownerId)
   if(user.role!=='admin'&&input.ownerId!==undefined&&input.ownerId!==user.id)return response('Назначение ответственного доступно администратору.',403)
-  const result=await db.prepare(`UPDATE crm_leads AS l SET name=?,phone=?,source=?,stage=?,owner_user_id=?,subject=?,next_action=?,due_date=?,loss_reason=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND `+s.sql).bind(f.name,f.phone,f.source,f.stage,assigned,f.subject,crmClosed(f.stage)?'':f.nextAction,crmClosed(f.stage)?'':f.dueDate,f.lossReason,new Date().toISOString(),user.id,user.displayName||user.login,id,lead.revision,...s.args).run()
+  const result=await db.prepare(`UPDATE crm_leads AS l SET name=?,phone=?,source=?,stage=?,owner_user_id=?,search_text=?,subject=?,next_action=?,due_date=?,loss_reason=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND `+s.sql).bind(f.name,f.phone,f.source,f.stage,assigned,[f.name,f.phone,f.subject].join(' ').toLowerCase(),f.subject,crmClosed(f.stage)?'':f.nextAction,crmClosed(f.stage)?'':f.dueDate,f.lossReason,new Date().toISOString(),user.id,user.displayName||user.login,id,lead.revision,...s.args).run()
   if(result.meta.changes!==1)return response('Обращение уже изменено. Обновите карточку.',409)
   return json({ok:true,lead:await getLead(db,user,id)})
  }
