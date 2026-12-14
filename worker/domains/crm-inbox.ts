@@ -16,7 +16,7 @@ const guardArgs=(u:AuthUser)=>u.role==='admin'?[]:[u.id]
 const unread="(SELECT COUNT(*) FROM crm_messages m WHERE m.conversation_id=c.id AND m.direction='in' AND m.seq>COALESCE(r.last_read_seq,0))"
 const projection=`c.id,c.account_id AS accountId,a.channel,a.label AS accountLabel,a.state AS accountState,
  p.name,c.lead_id AS leadId,COALESCE(l.name,'') AS leadName,COALESCE(NULLIF(u.display_name,''),u.login,'') AS ownerName,c.last_at AS lastAt,
- COALESCE((SELECT CASE WHEN m.body<>'' THEN m.body ELSE CASE m.kind WHEN 'image' THEN 'Фото' WHEN 'video' THEN 'Видео' WHEN 'audio' THEN 'Аудио' WHEN 'document' THEN 'Документ' ELSE 'Сообщение' END END FROM crm_messages m WHERE m.conversation_id=c.id ORDER BY m.occurred_at DESC,m.seq DESC LIMIT 1),'') AS preview,`+unread+' AS unread'
+ COALESCE((SELECT CASE WHEN m.body<>'' THEN m.body ELSE CASE m.kind WHEN 'image' THEN 'Фото' WHEN 'video' THEN 'Видео' WHEN 'audio' THEN 'Аудио' WHEN 'document' THEN 'Документ' ELSE 'Сообщение' END END FROM crm_messages m WHERE m.conversation_id=c.id AND m.merged_into_id IS NULL ORDER BY m.occurred_at DESC,m.seq DESC LIMIT 1),'') AS preview,`+unread+' AS unread'
 const messageProjection=`m.seq,m.id,m.direction,m.body,m.kind,m.origin,m.status,m.occurred_at AS occurredAt,COALESCE(NULLIF(u.display_name,''),u.login,'') AS actorName,m.reply_to_id AS replyToId`
 async function findConversation(db:D1Database,user:AuthUser,id:string){
  const s=scope(user)
@@ -34,7 +34,7 @@ export async function handleCrmInboxRoute(db:D1Database,request:Request,user:Aut
    if(channel){if(!crmChannels.some(c=>c[0]===channel))return fail('Неверный канал.');clauses.push('a.channel=?');args.push(channel)}
    if(leadId){if(!uuid(leadId))return fail('Неверная сделка.');clauses.push('c.lead_id=?');args.push(leadId)}
    if(p.get('unread')==='1')clauses.push(unread+'>0')
-   if(q){clauses.push("(instr(p.search_text,?)>0 OR instr(COALESCE(l.search_text,''),?)>0 OR EXISTS(SELECT 1 FROM crm_messages m WHERE m.conversation_id=c.id AND instr(m.search_text,?)>0))");args.push(q,q,q)}
+   if(q){clauses.push("(instr(p.search_text,?)>0 OR instr(COALESCE(l.search_text,''),?)>0 OR EXISTS(SELECT 1 FROM crm_messages m WHERE m.conversation_id=c.id AND m.merged_into_id IS NULL AND instr(m.search_text,?)>0))");args.push(q,q,q)}
    const rows=await db.prepare('SELECT '+projection+from+'WHERE '+clauses.join(' AND ')+' ORDER BY c.last_at DESC,c.id LIMIT 51 OFFSET ?').bind(...args,offset).all<InboxConversation>()
    const accounts=await db.prepare('SELECT id,channel,label,state FROM crm_channel_accounts ORDER BY channel,label,id LIMIT 100').all<InboxAccount>()
    return reply({ok:true,accounts:accounts.results||[],conversations:(rows.results||[]).slice(0,50),hasMore:(rows.results||[]).length>50})
@@ -46,7 +46,7 @@ export async function handleCrmInboxRoute(db:D1Database,request:Request,user:Aut
   if(!match[2]&&method==='GET'){
    const before=Number(url.searchParams.get('before')||Number.MAX_SAFE_INTEGER)
    if(!safeInt(before)||before===0)return fail('Неверная страница.')
-   const rows=await db.prepare('SELECT '+messageProjection+' FROM crm_messages m JOIN crm_conversations c ON c.id=m.conversation_id LEFT JOIN app_users u ON u.id=m.actor_id WHERE c.id=? AND m.seq<? AND '+guard(user)+' ORDER BY m.seq DESC LIMIT 51').bind(id,before,...guardArgs(user)).all<InboxMessage>()
+   const rows=await db.prepare('SELECT '+messageProjection+' FROM crm_messages m JOIN crm_conversations c ON c.id=m.conversation_id LEFT JOIN app_users u ON u.id=m.actor_id WHERE c.id=? AND m.seq<? AND m.merged_into_id IS NULL AND '+guard(user)+' ORDER BY m.seq DESC LIMIT 51').bind(id,before,...guardArgs(user)).all<InboxMessage>()
    const current=await findConversation(db,user,id);if(!current)return fail('Диалог не найден.',404)
    return reply({ok:true,conversation:current,messages:(rows.results||[]).slice(0,50).reverse(),hasMore:(rows.results||[]).length>50})
   }
