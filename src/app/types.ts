@@ -1149,7 +1149,7 @@ export type OrderPanel = 'wholesale-list' | 'wholesale-create' | 'create' | 'zam
 export type FinanceReportType = 'payments' | 'managers' | 'products' | 'cities' | 'returns' | 'debts' | 'leads' | 'callCentre'
 
 
-export type AppSector = 'overview' | 'orders' | 'kaspi' | 'clients' | 'workshop' | 'inventory' | 'finance' | 'references' | 'reports' | 'leads' | 'plan' | 'team' | 'target'
+export type AppSector = 'overview' | 'orders' | 'kaspi' | 'clients' | 'workshop' | 'inventory' | 'finance' | 'references' | 'reports' | 'leads' | 'plan' | 'team' | 'target' | 'crm'
 
 
 export type InventoryPanel = 'reports' | 'statistics' | 'overview' | 'receiving' | 'attention' | 'stocktake' | 'movement' | 'settings' | 'exact' | 'warehouse' | 'boutique' | 'catalog' | 'barcodes' | 'history' | 'audit'
