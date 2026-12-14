@@ -15,9 +15,12 @@ export async function validateCrmOrderLink(db:D1Database,leadId:unknown,actor:Au
  if((existing.results||[]).some(x=>x.phone!==customerPhone))throw new OrderInputValidationError('Сделка уже связана с другим клиентом.')
  return {leadId,actorId:actor.id}
 }
-export async function saveCrmOrderLink(db:D1Database,plan:CrmOrderLinkPlan,orderId:number,orderRef:string,customerId:number|null,createdAt:string){
+export async function saveCrmOrderLink(db:D1Database,plan:CrmOrderLinkPlan,orderId:number,orderRef:string,customerId:number|null,createdAt:string,lease:{requestId:string;leaseToken:string|null}){
  if(!customerId)throw new Error('Не удалось определить клиента заказа CRM.')
- await db.prepare('INSERT INTO crm_order_links(order_id,order_ref,lead_id,customer_id,actor_id,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(order_id) DO NOTHING').bind(orderId,orderRef,plan.leadId,customerId,plan.actorId,createdAt).run()
+ await db.prepare(`INSERT INTO crm_order_links(order_id,order_ref,lead_id,customer_id,actor_id,created_at)
+ SELECT o.id,o.external_id,?,o.customer_id,?,? FROM orders o WHERE o.id=? AND o.external_id=? AND o.customer_id=? AND o.sales_channel='retail'
+ AND EXISTS(SELECT 1 FROM critical_operations c WHERE c.request_id=? AND c.lease_token=? AND c.status='started' AND c.step='content_written' AND c.target_id=o.id)
+ ON CONFLICT(order_id) DO NOTHING`).bind(plan.leadId,plan.actorId,createdAt,orderId,orderRef,customerId,lease.requestId,lease.leaseToken).run()
  const row=await db.prepare('SELECT order_ref,lead_id,customer_id,actor_id FROM crm_order_links WHERE order_id=?').bind(orderId).first<{order_ref:string;lead_id:string;customer_id:number;actor_id:number}>()
  if(!row||row.order_ref!==orderRef||row.lead_id!==plan.leadId||row.customer_id!==customerId||row.actor_id!==plan.actorId)throw new Error('Не удалось подтвердить связь заказа с CRM.')
 }
