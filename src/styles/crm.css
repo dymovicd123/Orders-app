@@ -133,3 +133,33 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
 .crm-detail-info .crm-task-form input{max-width:100%}
 .crm-detail-info .crm-task-panel .crm-task-head{flex-wrap:wrap}
 @media(max-width:760px){.crm-detail-info{gap:10px}.crm-detail-grid>.crm-detail-info{padding:12px}}
+
+/* CRM phone shell: tab bar and separate table / chat views. */
+.crm-shell .crm-mobile-more{display:none!important}
+@media(max-width:760px){
+ .crm-shell{--crm-mobile-nav:calc(59px + env(safe-area-inset-bottom,0px));padding-bottom:var(--crm-mobile-nav)}
+ .crm-shell .crm-sidebar{position:relative;display:flex;min-height:44px;height:auto;padding:6px 9px!important;gap:4px;box-shadow:none}
+ .crm-shell .crm-brand-mark{width:28px;height:28px}.crm-shell .crm-brand strong{font-size:15px}
+ .crm-shell .crm-sidebar .crm-switch{margin-left:auto}
+ .crm-shell .crm-sidebar .crm-nav{position:fixed;inset:auto 0 0;z-index:70;box-sizing:border-box;padding:0 4px env(safe-area-inset-bottom,0px)!important;min-height:var(--crm-mobile-nav);display:flex!important;align-items:stretch;gap:2px!important;overflow:visible!important;background:var(--crm-panel);border-top:1px solid var(--crm-border)}
+ .crm-shell .crm-sidebar .crm-nav>button{flex:1 1 0!important;min-width:0!important;min-height:55px!important;padding:5px 2px!important;font-size:10px!important;gap:3px!important}
+ .crm-shell .crm-sidebar .crm-nav>button:is([aria-label=Аналитика],[aria-label="Настройки CRM"]){display:none!important}
+ .crm-shell .crm-sidebar .crm-nav.crm-mobile-more-open>button:is([aria-label=Аналитика],[aria-label="Настройки CRM"]){display:grid!important;position:absolute;bottom:calc(var(--crm-mobile-nav) + 4px);right:8px;width:144px;min-height:44px!important;background:var(--crm-panel);border:1px solid var(--crm-border);grid-auto-flow:column;justify-content:start!important;padding:8px!important}
+ .crm-shell .crm-sidebar .crm-nav.crm-mobile-more-open>button[aria-label=Аналитика]{bottom:calc(var(--crm-mobile-nav) + 52px)}
+ .crm-shell .crm-sidebar-bottom{display:none!important}
+ .crm-shell .crm-sidebar-bottom.crm-mobile-more-open{display:flex!important;position:fixed;bottom:calc(var(--crm-mobile-nav) + 104px);right:8px;width:min(290px,calc(100vw - 16px));z-index:71;padding:10px;background:var(--crm-panel);border:1px solid var(--crm-border);border-radius:9px;flex-wrap:wrap}
+ .crm-shell .crm-sidebar .crm-nav>.crm-mobile-more{display:grid!important}
+ .crm-shell .crm-workspace{padding:7px!important;gap:7px!important}
+ .crm-shell .crm-top{min-height:40px}.crm-shell .crm-top h1{font-size:19px}
+ .crm-shell .crm-detail-nav{font-size:11px}.crm-shell .crm-detail-grid .crm-history .crm-events{max-height:43dvh}
+ .crm-shell .crm-list{min-width:0!important;width:100%!important;table-layout:fixed}
+ .crm-shell .crm-list :is(th,td){padding:8px 5px!important;font-size:12px!important;white-space:normal!important;overflow-wrap:anywhere}
+ .crm-shell .crm-list tr>:nth-child(2),.crm-shell .crm-list tr>:nth-child(4){display:none!important}
+ .crm-shell .crm-list tr>:first-child{width:39%}.crm-shell .crm-list tr>:nth-child(3){width:27%}
+ .crm-shell .crm-list th button{padding:5px 3px!important;text-align:left;white-space:normal;min-height:36px;font-size:12px}
+ .crm-shell .crm-chat-panel{min-height:calc(100dvh - var(--crm-mobile-nav) - 145px)}
+ .crm-shell .crm-inbox .crm-chat-stream{max-height:calc(100dvh - var(--crm-mobile-nav) - 300px);min-height:190px}
+ .crm-shell .crm-composer textarea{font-size:16px!important;min-height:42px!important}
+ .crm-shell .crm-chat-header .crm-mobile-chat-back{font-size:12px}
+ .crm-shell .crm-customers-list{max-height:50dvh}
+}

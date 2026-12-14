@@ -1,5 +1,5 @@
 import {OrderCreativeCorrectionModal} from '../target/CreativePicker'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { OrderRecord } from '../../app/types'
 import type { RetiredExchangePriceOption } from '../orders/orderCorrectionsActions'
 import type { ReturnCancelChoice } from '../orders/orderDependentCancellationActions'
@@ -15,6 +15,9 @@ import './OrderShipmentStatus.css'
 type SectionContext = OrderTableSectionContext
 
 export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
+  const [mobileMode,setMobileMode]=useState<'main'|'finance'|'delivery'|'all'>('main')
+  const [mobileOrderId,setMobileOrderId]=useState<number|null>(null)
+  const mobileListRef=useRef<HTMLDivElement>(null)
   const [creativeOrder,setCreativeOrder]=useState<OrderRecord|null>(null)
   const [deliveryExpenseOrder,setDeliveryExpenseOrder]=useState<OrderRecord|null>(null)
   const [expandedOrderPaymentCounts, setExpandedOrderPaymentCounts] = useState<Record<number, number>>({})
@@ -201,6 +204,8 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     })()
   }
 
+  const mobileOrder=orders.find(order=>order.id===mobileOrderId)||null
+  function openMobileOrder(id:number|null){setMobileOrderId(id);requestAnimationFrame(()=>mobileListRef.current?.scrollIntoView({block:'start',behavior:'auto'}))}
   const kaspiAverageCheck = summary.count > 0 ? Math.round(summary.total / summary.count) : 0
 
   return (
@@ -282,23 +287,26 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   <span>Таблица заказов остаётся доступной; сводка появится автоматически.</span>
                 </div>
               )}
+              <div ref={mobileListRef} className={'mobile-order-workspace'+(mobileOrder?' mobile-order-detail-open':'')} data-mobile-mode={mobileMode}>
+              <div className="mobile-order-tools">{mobileOrder?<><button type="button" className="secondary compact" onClick={()=>openMobileOrder(null)}>← К заказам</button><strong>{mobileOrder.external_id}</strong></>:<div className="mobile-order-mode" role="group" aria-label="Столбцы заказов">{([["main","Основное"],["finance","Финансы"],["delivery","Доставка"],["all","Все"]] as const).map(([id,label])=><button key={id} type="button" className="secondary compact" aria-pressed={mobileMode===id} onClick={()=>setMobileMode(id)}>{label}</button>)}</div>}</div>
+              {!mobileOrder&&mobileMode==='all'&&<p className="mobile-order-scroll-note">Листайте таблицу в стороны · номер заказа закреплён</p>}
               <LinkedTableScroll className="orders-table-shell" ariaLabel="Горизонтальная прокрутка таблицы заказов">
                 <table className="data-table order-list-table">
                   <thead>
                     <tr>
-                      <th>Дата / заказ</th>
+                      <th data-col="order"><span className="order-desktop-copy">Дата / заказ</span><span className="order-mobile-copy">Заказ / клиент</span></th>
                       {!wholesaleMode && <th>Менеджер</th>}
-                      <th>Клиент</th>
-                      <th>Город</th>
-                      <th>Товары</th>
-                      <th>Доставка / комментарий</th>
-                      <th>Оплаты</th>
-                      <th>Сумма</th>
-                      <th>Получено</th>
-                      <th>Долг</th>
+                      <th data-col="client">Клиент</th>
+                      <th data-col="city">Город</th>
+                      <th data-col="items">Товары</th>
+                      <th data-col="delivery"><span className="order-desktop-copy">Доставка / комментарий</span><span className="order-mobile-copy">Доставка</span></th>
+                      <th data-col="payments">Оплаты</th>
+                      <th data-col="total">Сумма</th>
+                      <th data-col="received">Получено</th>
+                      <th data-col="debt">Долг</th>
                       {wholesaleMode && <th>Себестоимость / прибыль</th>}
-                      <th>Статус</th>
-                      <th>Действия</th>
+                      <th data-col="status">Статус</th>
+                      <th data-col="actions">Действия</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -325,10 +333,10 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                       <tr
                         key={order.id}
                         data-order-id={order.id}
-                        className={`${selectedOrderId === order.id ? 'row-active' : ''} ${archived ? 'row-archived' : ''} ${projection.hasCommittedDownstreamOperation ? 'row-returned' : ''}`}
+                        className={`${mobileOrder?.id===order.id?'mobile-order-selected':''} ${selectedOrderId === order.id ? 'row-active' : ''} ${archived ? 'row-archived' : ''} ${projection.hasCommittedDownstreamOperation ? 'row-returned' : ''}`}
                       >
-                        <td>
-                          <div className="order-cell-stack">
+                        <td data-col="order" data-label="Дата / заказ">
+                          <button className="mobile-order-open" type="button" aria-label={`Открыть заказ ${order.external_id}`} onClick={()=>openMobileOrder(order.id)}><strong>{order.external_id}</strong><span>{order.customer_name||order.customer_phone||'—'}</span><small>{formatDateShort(order.order_date)}</small></button><div className="order-cell-stack order-desktop-copy">
                             <strong>{order.order_date}</strong>
                             <span>{order.external_id}</span>
                             {retainedOnly
@@ -336,15 +344,15 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                               : archived ? <small>Архив{order.archived_at ? ` · ${formatDateShort(order.archived_at)}` : ''}</small> : null}
                           </div>
                         </td>
-                        {!wholesaleMode && <td><ManagerBadge name={order.manager_name} colorKey={order.manager_color} compact /></td>}
-                        <td>
+                        {!wholesaleMode && <td data-col="manager" data-label="Менеджер"><ManagerBadge name={order.manager_name} colorKey={order.manager_color} compact /></td>}
+                        <td data-col="client" data-label="Клиент">
                           <div className="order-cell-stack">
                             <strong>{order.customer_name || order.customer_phone || '—'}</strong>
                             <span>{order.customer_phone || '—'}</span>
                           </div>
                         </td>
-                        <td>{order.city || '—'}</td>
-                        <td>
+                        <td data-col="city" data-label="Город">{order.city || '—'}</td>
+                        <td data-col="items" data-label="Товары">
                           {retainedOnly ? (
                             <div className="order-cell-stack">
                               <span className="soft-badge">Краткая история</span>
@@ -415,14 +423,14 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                             </div>
                           )}
                         </td>
-                        <td>
+                        <td data-col="delivery" data-label="Доставка / комментарий">
                           <div className="order-cell-stack">
                             <strong>{order.delivery_type || '—'}</strong>
                             <small>{fullyShipped ? `Отправлено${order.shipping_date ? ` · ${order.shipping_date}` : ''}` : shipmentDisplay.label}</small>
                             <small>{order.comment || '—'}</small>
                           </div>
                         </td>
-                        <td>
+                        <td data-col="payments" data-label="Оплаты">
                           {retainedOnly ? (
                             <div className="order-cell-stack">
                               <small>Детали очищены</small>
@@ -463,8 +471,8 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                             </div>
                           )}
                         </td>
-                        <td>{formatMoney(order.total_amount)}</td>
-                        <td>
+                        <td data-col="total" data-label="Сумма">{formatMoney(order.total_amount)}</td>
+                        <td data-col="received" data-label="Получено">
                           <div className="order-cell-stack">
                             <strong>{formatMoney(projection.receivedAmount)}</strong>
                             {projection.refundAmount > 0 ? (
@@ -472,15 +480,15 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                             ) : null}
                           </div>
                         </td>
-                        <td>{formatMoney(projection.debtAmount)}</td>
-                        {wholesaleMode && <td><div className="order-cell-stack" style={{minWidth:145}}>
+                        <td data-col="debt" data-label="Долг">{formatMoney(projection.debtAmount)}</td>
+                        {wholesaleMode && <td data-col="margin" data-label="Себестоимость / прибыль"><div className="order-cell-stack" style={{minWidth:145}}>
                           <small>Себестоимость</small><strong>{order.wholesaleMargin?.cost==null?'—':formatMoney(order.wholesaleMargin.cost)}</strong>
                           <small>Валовая прибыль</small><strong>{order.wholesaleMargin?.grossProfit==null?'—':formatMoney(order.wholesaleMargin.grossProfit)}</strong>
                           <span>{order.wholesaleMargin?.marginPercent==null?'Маржа —':`Маржа ${order.wholesaleMargin.marginPercent.toFixed(2)}%`}</span>
                           <button className="secondary compact" type="button" onClick={()=>onWholesaleMargin?.(order.id)}>По товарам</button>
                         </div></td>}
-                        <td>
-                          {retainedOnly ? (
+                        <td data-col="status" data-label="Статус">
+                          <div className="order-mobile-status"><span className={retainedOnly||archived||projection.deleted?'mobile-status-neutral':fullyShipped?'mobile-status-sent':'mobile-status-neutral'}>{retainedOnly?'История':archived||projection.deleted?projection.lifecycleLabel:fullyShipped?'Отправлен':shipmentDisplay.state==='partial'?shipmentDisplay.label:projection.workshopPending?'В цехе':shipmentDisplay.label}</span>{!retainedOnly&&!archived&&!projection.deleted&&<small className={projection.debtAmount>0?'mobile-status-debt':''}>{projection.paymentLabel}</small>}{!retainedOnly&&projection.hasCommittedDownstreamOperation&&<small>{projection.hasCommittedExchange?'Обмен':'Возврат'}</small>}</div><div className="order-desktop-copy">{retainedOnly ? (
                             <div className="order-status-stack">
                               <span className="status-pill status-neutral">Краткая история</span>
                               <small>Без детальных операций</small>
@@ -493,9 +501,9 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                               {!fullyShipped ? <small>{waitingDaysLabel(order)}</small> : null}
                               {!(fullyShipped && projection.lifecycleLabel === 'Активен') ? <small>{projection.lifecycleLabel}</small> : null}
                             </div>
-                          )}
+                          )}</div>
                         </td>
-                        <td>
+                        <td data-col="actions" data-label="Действия">
                           <div className="order-table-actions">
                             {retainedOnly ? <span className="soft-badge">Только история</span> : null}
                             {projection.canOpenStockHandover && order.stock_handover_review_needed ? (
@@ -696,7 +704,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                     )}
                   </tbody>
                 </table>
-              </LinkedTableScroll>
+              </LinkedTableScroll></div>
               {<div className="clients-stream-footer orders-pagination-footer">
                 <span>
                   {orderPageInfo?.totalCount

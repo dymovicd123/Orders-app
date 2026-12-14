@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {useState} from 'react'
 type SectionContext = Record<string, any>
 
 export function OrderFiltersSection({ ctx }: { ctx: SectionContext }) {
@@ -19,6 +20,7 @@ export function OrderFiltersSection({ ctx }: { ctx: SectionContext }) {
     workspaceSector = 'orders',
   } = ctx
 
+  const [mobileFilters,setMobileFilters]=useState(false)
   const periodOptions = [
     ...(kaspiMode ? [{ value: 'all', label: 'Весь период' }] : []),
     { value: 'yesterday', label: 'Вчера' },
@@ -30,7 +32,8 @@ export function OrderFiltersSection({ ctx }: { ctx: SectionContext }) {
 
   return (
     <article className={`card wide sector-${workspaceSector} order-filter-card`} id={kaspiMode ? 'kaspi-filters' : 'filters'} style={{ ...sectorStyle(workspaceSector), ...(kaspiMode ? (orderPanel === 'list' ? {} : { display: 'none' }) : orderPanelStyle('list')) }}>
-      <div className="orders-filter-panel">
+      <div className={'orders-filter-panel'+(mobileFilters?' mobile-filters-open':'')}>
+        <button type="button" className="secondary compact mobile-filter-toggle" aria-expanded={mobileFilters} onClick={()=>setMobileFilters(v=>!v)}>{mobileFilters?'Скрыть фильтры':'Фильтры'}{filters.managerId||filters.shippingStatus!=='all'||filters.deliveryType&&filters.deliveryType!=='all'?' •':''}</button>
         <div className="orders-period-row">
           <span className="orders-filter-title">Период:</span>
           <ChoicePills value={orderPeriodPreset} onChange={(value) => applyOrderPeriodPreset(value)} options={periodOptions} />
