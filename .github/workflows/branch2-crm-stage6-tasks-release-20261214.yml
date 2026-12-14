@@ -1,0 +1,97 @@
+name: Branch2 CRM stage 6 tasks controlled release
+on:
+  push:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-crm-stage6-tasks-release-20261214.yml']
+permissions:
+  contents: read
+concurrency:
+  group: orders-app-branch2-crm-r2-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: release CRM stage 6 tasks 20261214'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Guard isolated test resources and migration
+        run: |
+          python3 - <<'PY'
+          import json,pathlib
+          c=json.load(open('wrangler.jsonc'))
+          assert c['name']=='orders-app-branch2' and not c.get('env')
+          assert c['d1_databases']==[{'binding':'DB','database_name':'orders_db_branch2_mirror_20261027','database_id':'0904a573-21ff-44d8-93b0-c9200f771702'}]
+          assert c['r2_buckets']==[{'binding':'CRM_MEDIA','bucket_name':'orders-app-branch2-media'}]
+          migration=pathlib.Path('migrations/0159_crm_tasks.sql').read_text()
+          assert 'CREATE TABLE IF NOT EXISTS crm_tasks' in migration
+          assert 'CREATE TABLE IF NOT EXISTS crm_task_events' in migration
+          print('PASS: only test resources and additive tasks migration')
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: CRM regression and build
+        run: |
+          set -e
+          test -f scripts/test-crm-tasks-20261214.mjs
+          for f in scripts/test-crm*.mjs; do node "$f"; done
+          npm run build
+      - name: Validate existing active Branch2 bindings and schema
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip(),'Content-Type':'application/json'}
+          def call(path,payload=None):
+              req=urllib.request.Request(root+path,data=json.dumps(payload).encode() if payload else None,headers=headers)
+              with urllib.request.urlopen(req,timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app-branch2'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='0904a573-21ff-44d8-93b0-c9200f771702' for x in b)
+          assert any(x.get('name')=='CRM_MEDIA' and x.get('bucket_name')=='orders-app-branch2-media' for x in b)
+          sql="SELECT name FROM sqlite_master WHERE type='table' AND name IN ('crm_leads','crm_events')"
+          rows=call('/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query',{'sql':sql})[0]['results']
+          assert {x['name'] for x in rows}=={'crm_leads','crm_events'}
+          print('PASS: active test binding and existing CRM schema')
+          PY
+      - name: Dry run and apply only CRM tasks migration
+        run: |
+          npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict --dry-run
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --file migrations/0159_crm_tasks.sql --yes
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --command "SELECT name FROM sqlite_master WHERE name IN ('crm_tasks','crm_task_events','crm_task_created','crm_task_changed')"
+      - name: Deploy test Worker only
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict
+      - name: Verify active Branch2 binding and tasks schema
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip(),'Content-Type':'application/json'}
+          def call(path,payload=None):
+              req=urllib.request.Request(root+path,data=json.dumps(payload).encode() if payload else None,headers=headers)
+              with urllib.request.urlopen(req,timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app-branch2'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='0904a573-21ff-44d8-93b0-c9200f771702' for x in b)
+          assert any(x.get('name')=='CRM_MEDIA' and x.get('bucket_name')=='orders-app-branch2-media' for x in b)
+          sql="SELECT name FROM sqlite_master WHERE name IN ('crm_tasks','crm_task_events','crm_task_created','crm_task_changed')"
+          rows=call('/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query',{'sql':sql})[0]['results']
+          assert {x['name'] for x in rows}=={'crm_tasks','crm_task_events','crm_task_created','crm_task_changed'}
+          print('PASS: active Branch2, isolated CRM R2 and task schema')
+          PY
