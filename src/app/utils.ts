@@ -887,6 +887,8 @@ export function sectorFromHash(hash: string): AppSector {
     case 'wholesale':
     case 'wholesale-editor':
       return 'orders'
+    case 'crm':
+      return 'crm'
     case 'target':
       return 'target'
     case 'references':
