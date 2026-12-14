@@ -1,3 +1,4 @@
+import {createDemoTasks} from './crmDemoTasks'
 import {createDemoStorage} from './crmDemoStorage'
 import {crmMediaKind,type CrmMediaFile} from '../../../shared/crm-media'
 import {crmClosed,type CrmLead,type CrmEvent,type CrmOwner,type CrmStage,type CrmSource} from '../../../shared/crm'
@@ -28,6 +29,7 @@ export function createCrmDemo(){
  const storage=createDemoStorage()
  const urls:string[]=[]
  const leads:CrmLead[]=examples.map(([name,subject,stage,source,ownerId,nextAction,offset],i)=>({id:'demo-'+(i+1),name,subject,stage,source,ownerId,ownerName:owners.find(x=>x.id===ownerId)?.name||'',phone:'demo_'+(i+1),nextAction,dueDate:offset===null?'':day(offset),lossReason:stage==='lost'?'Не подошёл размер':'',revision:1,createdAt:stamp(-1440-i*30),updatedAt:stamp(-i*22)}))
+ const demoTasks=createDemoTasks(leads)
  const events:Record<string,CrmEvent[]>={}
  const conversations:DemoConversation[]=[]
  for(const l of leads){
@@ -44,6 +46,7 @@ export function createCrmDemo(){
  const fail=(message:string,status=400)=>result({ok:false,message},status)
  const fetcher=async(input:RequestInfo|URL,init:RequestInit={})=>{
   const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,'https://demo.invalid'),m=init.method||'GET',p=url.searchParams
+  if(url.pathname==='/api/crm/tasks'||url.pathname.startsWith('/api/crm/tasks/'))return demoTasks(url,init)
   if(url.pathname.startsWith('/api/crm/media/'))return storage.fetcher(url,init)
   const match=url.pathname.match(/^\/api\/crm\/leads(?:\/([^/]+)(\/notes)?)?$/)
   if(!match)return fail('Действие недоступно в демо.',404)
