@@ -1,3 +1,4 @@
+import {canUseCrm} from '../shared/crm'
 import {canAccessWholesale} from '../shared/wholesaleAccess'
 import { retailOnlyReport, type SalesChannel } from './features/finance/SalesChannelSelector'
 import {TargetSection} from './features/sections/TargetSection'
@@ -35,7 +36,7 @@ import { createDebtClosePayment, createEditorDraft, createEmptyInventoryItem, cr
 import { ChoicePills, FriendlyNumberInput, ManagerBadge, ManagerPicker, SmartPickerInput, resolveManagerDisplayColor } from './components'
 import { TableDragScrollManager } from './components/tables/TableDragScrollManager'
 import { DatabaseStorageModal, DatabaseStorageWarning, useDatabaseStorageMaintenance } from './features/storage/DatabaseStorageMaintenance'
-import { DashboardSection, ClientsSection, ReferencesSection, InventorySection, WorkshopSection, OrdersHeaderSection, OrderFiltersSection, CreateOrderSection, WholesaleOrdersSection, OrderEditorSection, OrdersTableSection, OrderDetailsSection, OrderDebtSection, OrderReturnsSection, OrderExchangeSection, TeamSection, LeadsSection, PlanSection, FinanceSection, ReportsSection, OrderActivitySection, OrderCatalogResolutionModal, StockResolutionConfirmModal, ReturnedItemResolutionModal, ArrivalRecoveryDialog, DeferredSection } from './app/lazySections'
+import { DashboardSection, ClientsSection, ReferencesSection, InventorySection, WorkshopSection, OrdersHeaderSection, OrderFiltersSection, CreateOrderSection, WholesaleOrdersSection, OrderEditorSection, OrdersTableSection, OrderDetailsSection, OrderDebtSection, OrderReturnsSection, OrderExchangeSection, TeamSection, CrmSection, LeadsSection, PlanSection, FinanceSection, ReportsSection, OrderActivitySection, OrderCatalogResolutionModal, StockResolutionConfirmModal, ReturnedItemResolutionModal, ArrivalRecoveryDialog, DeferredSection } from './app/lazySections'
 import { InventoryStockGroupsRenderer } from './features/renderers/InventoryStockGroupsRenderer'
 import type { ArrivalRecoveryPrompt } from './features/inventory/views/ArrivalRecoveryDialog'
 import type { StockResolutionPrompt } from './features/orders/StockResolutionConfirmModal'
@@ -798,7 +799,7 @@ function App() {
         setWholesaleOrder(null)
         setOrderPanel(current=>activeWholesalePanel(current)||current==='edit'?'list':current)
       }
-      if (!canOpenWorkspaceSector(authUser.role, nextSector)) {
+      if (!canOpenWorkspaceSector(authUser.role, nextSector) || (nextSector==='crm'&&!canUseCrm(authUser))) {
         window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#orders`)
         setActiveSector('orders')
         return
@@ -829,7 +830,7 @@ function App() {
     syncSectorFromHash()
     window.addEventListener('hashchange', syncSectorFromHash)
     return () => window.removeEventListener('hashchange', syncSectorFromHash)
-  }, [authUser?.id, authUser?.role, authUser?.mustChangePassword,isTargetOnly,wholesaleAuthorized])
+  }, [authUser?.id, authUser?.role, authUser?.employeeRole, authUser?.managerId, authUser?.mustChangePassword,isTargetOnly,wholesaleAuthorized])
 
 
   useEffect(() => {
@@ -3569,11 +3570,13 @@ function removeDebtPayment(index: number) {
   if (!authUser) return <AuthGate stage="login" {...authGateProps} />
   if (authUser.mustChangePassword) return <AuthGate stage="change-password" {...authGateProps} />
 
-  if(isTargetOnly&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
+  if((isTargetOnly||activeSector==='crm')&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
   if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch}/></main>
-  if (!canOpenWorkspaceSector(accessRole, activeSector)) {
+  if (!canOpenWorkspaceSector(accessRole, activeSector) || (activeSector==='crm'&&!canUseCrm(authUser))) {
     return <main className="auth-shell" role="status">Открываем раздел «Заказы»…</main>
   }
+
+  if(activeSector==='crm'&&canUseCrm(authUser))return <Suspense fallback={<main className="auth-shell">Загрузка CRM…</main>}><CrmSection key={authUser.id} apiFetch={apiFetch} isAdmin={isAdmin} userName={authUser.displayName||authUser.login} accountControls={<><ThemeToggle/><button className="secondary compact" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary compact" onClick={()=>void logout()}>Выйти</button></>}/></Suspense>
 
   return (
     <main className="erp-shell" data-sector={activeSector}>
@@ -3647,6 +3650,7 @@ function removeDebtPayment(index: number) {
         </div>
 
         <nav className="erp-primary-nav" id="primary-workspace-navigation" aria-label="Основные разделы">
+          {canUseCrm(authUser)&&<a href="#crm" className="erp-primary-nav-button crm-workspace-link" onClick={()=>setMobileNavOpen(false)}><span className="erp-nav-icon">▧</span><span>Перейти в CRM</span><span className="crm-switch-arrow">↗</span></a>}
           {workspaceModules.filter((module) => canSeeWorkspaceMenuItem(accessRole, module.id)).map((module) => (
             <Fragment key={module.id}>
             <a

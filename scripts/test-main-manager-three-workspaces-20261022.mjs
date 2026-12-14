@@ -31,12 +31,12 @@ const orderCreation = readFileSync('src/features/orders/orderCreationActions.ts'
 const gate = app.slice(app.indexOf('const syncSectorFromHash = () => {'), app.indexOf('window.addEventListener(\'hashchange\', syncSectorFromHash)'))
 assert(gate.includes('!canOpenWorkspaceSector(authUser.role, nextSector)'), 'Deep links are not checked against authenticated role')
 assert(gate.includes('window.history.replaceState(') && gate.includes('#orders'), 'Forbidden hash must be replaced with orders, without a back-loop')
-assert(app.includes('[authUser?.id, authUser?.role, authUser?.mustChangePassword,isTargetOnly,wholesaleAuthorized]'), 'Role, wholesale eligibility and restricted employee changes must recheck navigation')
+assert(app.includes('[authUser?.id, authUser?.role, authUser?.employeeRole, authUser?.managerId, authUser?.mustChangePassword,isTargetOnly,wholesaleAuthorized]'), 'Role, wholesale eligibility and restricted employee changes must recheck navigation')
 assert(gate.includes('wholesaleHash && !wholesaleAuthorized'), 'Unauthorized wholesale deep links must be denied')
 assert(gate.includes('if(isTargetOnly)')&&gate.includes("setActiveSector('target')"), 'Restricted target employee must land only in target')
 assert(app.includes('if(isTargetOnly)return <main'), 'Restricted employee must not render operational workspace')
 assert(app.includes('workspaceModules.filter((module) => canSeeWorkspaceMenuItem(accessRole, module.id))'), 'Sidebar must use shared role policy')
-assert(app.includes('if (!canOpenWorkspaceSector(accessRole, activeSector))'), 'Forbidden content must not be shown before redirect')
+assert(app.includes('if (!canOpenWorkspaceSector(accessRole, activeSector) || (activeSector===\'crm\'&&!canUseCrm(authUser)))'), 'Forbidden content must not be shown before redirect')
 assert(gate.includes("if (authUser.role === 'admin')"), 'Warehouse admin links must honor session role')
 assert(gate.includes("setInventoryPanel('overview')") && gate.includes('#inventory'), 'Manager deep links into catalog/settings must land on normal warehouse')
 assert(app.includes('<DeferredSection active={activeSector === \'orders\'} label="Заказы">'), 'Orders still render')
@@ -45,7 +45,10 @@ assert(app.includes('<DeferredSection active={activeSector === \'inventory\'} la
 assert(app.includes('<DeferredSection active={activeSector === \'reports\'} label="Отчёты">'), 'Reports section must render for managers')
 assert(app.includes('createOrderCreationActions({') && orderCreation.includes("authUser?.role === 'manager'"), 'Manager session handling must stay active in delegated creation')
 assert(!app.includes('setActiveSector(\'finance\')'), 'Manager business flow may not bypass role guard by direct state set')
-// This change does not alter server roles, stock, finance, master-data or D1.
+assert(!workspaceModules.some(item=>item.id==='crm'), 'CRM must not be an ordinary order workspace module')
+assert(canOpenWorkspaceSector('manager','crm')&&gate.includes("nextSector==='crm'&&!canUseCrm(authUser)"), 'CRM deep links require separate employee-role gate')
+assert(app.includes("if(activeSector==='crm'&&canUseCrm(authUser))return <Suspense")&&app.includes('href="#crm"'), 'CRM must own its shell and have a workspace switch')
+// Existing ERP roles and operational workspaces stay unchanged.
 
 // The archive preview remains a separate, non-destructive confirmation UI.
 assert(app.includes('<ArchiveMonthModal') && app.includes('archiveModalOpen ? ('),

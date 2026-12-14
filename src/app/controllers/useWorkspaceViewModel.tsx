@@ -99,6 +99,7 @@ const sectorStyle = (sector: typeof activeSector) => ({ display: activeSector ==
   })
 
   const pageTitleMap: Record<AppSector, { title: string; subtitle: string }> = {
+    crm: {title:'CRM',subtitle:'Обращения клиентов и работа с ними.'},
     target: {title:'Таргет',subtitle:'Рекламные расходы и результаты.'},
     overview: {
       title: 'Инфопанель',

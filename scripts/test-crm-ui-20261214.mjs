@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {spawn,spawnSync} from 'node:child_process'
+import {build} from 'esbuild'
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'crm-ui-'))
+const fixture=String.raw`
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {CrmSection} from './src/features/crm/CrmSection'
+const owners=[{id:11,name:'Менеджер А'},{id:12,name:'Менеджер Б'}],now='2026-12-14T09:00:00Z'
+const id='00000000-0000-4000-8000-000000000001'
+let leads=[{id,name:'Айгуль',phone:'+77001111111',source:'instagram',stage:'new',ownerId:11,ownerName:'Менеджер А',subject:'Красный жакет',nextAction:'Уточнить размер',dueDate:'2025-12-01',lossReason:'',revision:1,createdAt:now,updatedAt:now}]
+let events={[id]:[{id:'1',kind:'created',actorName:'Администратор',body:'',fromStage:null,toStage:'new',fromOwner:null,toOwner:11,createdAt:now}]}
+window.calls=[]
+const closed=l=>['won','lost'].includes(l.stage)
+async function apiFetch(input,init={}){const u=new URL(input,location.href),p=u.searchParams,m=init.method||'GET',body=init.body?JSON.parse(init.body):{},key=u.pathname.split('/')[4];window.calls.push({path:u.pathname+u.search,method:m,body});if(!key&&m==='GET'){const filtered=leads.filter(l=>(p.get('status')==='closed'?closed(l):p.get('status')==='all'?true:!closed(l))&&(!p.get('task')||p.get('task')==='overdue'&&l.dueDate==='2025-12-01')&&(!p.get('source')||p.get('source')===l.source)&&(!p.get('q')||l.name.toLowerCase().includes(p.get('q').toLowerCase())));const counts={};filtered.forEach(l=>counts[l.stage]=(counts[l.stage]||0)+1);return Response.json({ok:true,leads:filtered,owners,counts,total:filtered.length,hasMore:false})}if(!key&&m==='POST'){const lead={...body,ownerName:owners.find(x=>x.id===body.ownerId)?.name||'',revision:1,createdAt:now,updatedAt:now};leads.push(lead);events[lead.id]=[];return Response.json({ok:true,lead})}let lead=leads.find(l=>l.id===key);if(u.pathname.endsWith('/notes')){events[key].unshift({id:body.id,kind:'note',actorName:'Менеджер А',body:body.body,createdAt:now});return Response.json({ok:true})}if(m==='PATCH'){if(body.revision!==lead.revision)return Response.json({ok:false,message:'Конфликт'},{status:409});Object.assign(lead,body,{revision:lead.revision+1,ownerName:owners.find(x=>x.id===(body.ownerId??lead.ownerId))?.name||''});return Response.json({ok:true,lead})}return Response.json({ok:true,lead,events:events[key],hasMore:false})}
+createRoot(document.getElementById('root')).render(<CrmSection apiFetch={apiFetch} isAdmin={true}/>)
+`
+const bundle=await build({stdin:{contents:fixture,sourcefile:'crm-fixture.jsx',resolveDir:process.cwd(),loader:'jsx'},bundle:true,platform:'browser',format:'iife',outdir:dir,write:false,target:'chrome120',jsx:'automatic',logLevel:'error'})
+for(const f of bundle.outputFiles)fs.writeFileSync(path.join(dir,f.path.endsWith('.js')?'bundle.js':'bundle.css'),f.contents)
+const checks=String.raw`
+const q=s=>document.querySelector(s),btn=t=>[...document.querySelectorAll('button')].find(x=>(x.getAttribute('aria-label')||x.textContent.trim())===t),wait=n=>new Promise(r=>setTimeout(r,n)),check=(v,m)=>{if(!v)throw Error(m)}
+const until=async(fn,msg)=>{for(let i=0;i<60;i++){if(fn())return;await wait(50)}throw Error(msg)}
+const click=async(t)=>{await until(()=>btn(t)&&!btn(t).disabled,'button not ready '+t);btn(t).click();await wait(50)}
+const inputFor=(label)=>[...document.querySelectorAll('label')].filter(l=>l.firstChild?.textContent?.trim()===label).find(l=>l.getClientRects().length>0)?.querySelector('input,select,textarea')
+const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof HTMLSelectElement?HTMLSelectElement.prototype:el instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,v);el.dispatchEvent(new Event(el instanceof HTMLSelectElement?'change':'input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));await wait(50)}
+(async()=>{try{
+ await until(()=>q('.crm-stage-new .crm-lead'),'board missing')
+ check(q('.crm-stage-new .crm-lead').textContent.includes('Айгуль'),'lead missing')
+ check(q('.crm-shell[data-workspace=crm] .crm-sidebar a[href="#orders"]'),'separate CRM workspace / return switch missing')
+ check(document.querySelectorAll('.crm-column').length===5,'active stages missing')
+ await click('Список');await until(()=>q('.crm-list tbody tr'),'list missing')
+ await click('Айгуль');await until(()=>inputFor('Этап'),'detail missing')
+ check(q('.crm-workspace.crm-focused')&&getComputedStyle(q('.crm-results-head')).display==='none','deal must have focused workspace')
+ await change(inputFor('Этап'),'contacted')
+ await click('Сохранить');await until(()=>window.calls.some(c=>c.method==='PATCH'&&c.body.stage==='contacted')&&inputFor('Этап')?.value==='contacted'&&!btn('Сохранить')?.disabled,'stage save missing')
+ await change(inputFor('Что интересует'),'Черновик')
+ await change(inputFor('Новая заметка'),'Уточнили размер')
+ await click('Добавить заметку');await until(()=>[...document.querySelectorAll('.crm-events p')].some(e=>e.textContent==='Уточнили размер'),'note missing')
+ check(inputFor('Что интересует').value==='Черновик','note erased unsaved form')
+ await click('Закрыть');await until(()=>!q('.crm-detail'),'detail not closed')
+ await click('+ Новый лид');await until(()=>inputFor('Имя / обращение'),'new form missing')
+ await change(inputFor('Имя / обращение'),'Новый клиент')
+ await change(inputFor('Источник'),'whatsapp')
+ await change(inputFor('Ответственный'),'12')
+ await click('Создать лид');await until(()=>window.calls.some(c=>c.method==='POST'&&c.body.name==='Новый клиент'&&c.body.ownerId===12)&&btn('Сохранить'),'create missing')
+ await click('Закрыть');await until(()=>!q('.crm-detail'),'detail not closed')
+ await click('Задачи');await until(()=>inputFor('Срок'),'tasks missing')
+ await change(inputFor('Срок'),'overdue');await until(()=>q('.crm-list tbody tr')&&q('.crm-list').textContent.includes('Айгуль'),'overdue filter missing')
+ check(!q('.crm-list').textContent.includes('Новый клиент'),'task incorrectly included')
+ await click('Переписки');await until(()=>q('.crm-inbox'),'inbox missing')
+ check(q('.crm-inbox').textContent.includes('Не подключён')&&q('.crm-inbox').textContent.includes('Нет переписок'),'disconnected inbox missing')
+ check(!q('.crm-inbox textarea'),'fake message composer')
+ check(document.documentElement.scrollWidth<=window.innerWidth+2,'mobile horizontal page overflow')
+ document.body.dataset.pass='yes'
+}catch(e){document.body.dataset.error=e.message}})()
+`
+fs.writeFileSync(path.join(dir,'index.html'),'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="bundle.css"><body><div id="root"></div><script src="bundle.js"></script><script>'+checks+'</script>')
+const server=spawn('python3',['-m','http.server','38981','--bind','127.0.0.1','--directory',dir],{stdio:'ignore'})
+await new Promise(r=>setTimeout(r,700))
+try{for(const width of [390,1440]){const result=spawnSync(process.env.CHROME_BIN||'/usr/bin/google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--window-size='+width+',900','--virtual-time-budget=20000','--dump-dom','http://127.0.0.1:38981/'],{encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024});assert.equal(result.status,0,result.stderr?.slice(-1500));assert.match(result.stdout,/data-pass="yes"/,result.stdout.match(/data-error="([^"]*)"/)?.[1]||result.stdout.slice(-3000))}}finally{server.kill();fs.rmSync(dir,{recursive:true,force:true})}
+console.log('CRM_BOARD_LIST_CREATE_EDIT_NOTES_TASKS_INBOX_MOBILE_DESKTOP_PASS')
