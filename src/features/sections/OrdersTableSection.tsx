@@ -1,5 +1,7 @@
+import {useOrderColumns} from '../../components/mobile/OrderColumns'
+import {usePhone} from '../../components/mobile/MobileWorkspace'
 import {OrderCreativeCorrectionModal} from '../target/CreativePicker'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { OrderRecord } from '../../app/types'
 import type { RetiredExchangePriceOption } from '../orders/orderCorrectionsActions'
 import type { ReturnCancelChoice } from '../orders/orderDependentCancellationActions'
@@ -15,10 +17,9 @@ import './OrderShipmentStatus.css'
 type SectionContext = OrderTableSectionContext
 
 export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
-  const [phone,setPhone]=useState(()=>typeof window!=='undefined'&&window.matchMedia('(max-width:820px)').matches)
-  useEffect(()=>{const m=window.matchMedia('(max-width:820px)');const update=()=>setPhone(m.matches);m.addEventListener('change',update);return()=>m.removeEventListener('change',update)},[])
+  const phone=usePhone()
   const [detailTab,setDetailTab]=useState<'items'|'payments'|'info'>('items')
-  const [mobileMode,setMobileMode]=useState<'main'|'finance'|'delivery'|'all'>('main')
+  const {mode:mobileMode, columns, picker}=useOrderColumns(ctx.wholesaleMode?'wholesale':ctx.kaspiMode?'kaspi':'retail')
   const [mobileOrderId,setMobileOrderId]=useState<number|null>(null)
   const mobileListRef=useRef<HTMLDivElement>(null)
   const [creativeOrder,setCreativeOrder]=useState<OrderRecord|null>(null)
@@ -208,7 +209,19 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
   }
 
   const mobileOrder=phone?orders.find(order=>order.id===mobileOrderId)||null:null
-  function openMobileOrder(id:number|null){setMobileOrderId(id);setDetailTab('items');setExtraActionsOrderId(null);requestAnimationFrame(()=>mobileListRef.current?.scrollIntoView({block:'start',behavior:'auto'}))}
+  function openMobileOrder(id:number|null){
+    const previous=mobileOrderId
+    setMobileOrderId(id)
+    setDetailTab('items')
+    setExtraActionsOrderId(null)
+    requestAnimationFrame(()=>{
+      const region=mobileListRef.current
+      const target=region?.querySelector<HTMLElement>(id===null?
+        `tr[data-order-id="${previous}"] .mobile-order-open`:'.mobile-order-tools button')
+      target?.focus({preventScroll:true})
+      ;(id===null?target:region)?.scrollIntoView({block:id===null?'center':'start',behavior:'instant'})
+    })
+  }
   function renderOrder(order:OrderRecord,detail=false){
                       const projection = projectOrderOperationalState(order, { isAdmin })
                       const editProjection = canManageOrderEdit ? projectOrderOperationalState(order, { isAdmin: true }) : projection
@@ -357,7 +370,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                               </button>
                             ) : null}
                             {!retainedOnly && !archived && !projection.deleted && !fullyShipped ? (
-                              <button className="secondary compact" type="button"
+                              <button className="secondary compact mobile-dispatch" type="button"
                                 disabled={savingOrder} onClick={event=>{event.stopPropagation();openDispatchDraft(order)}}>
                                 Отправить товары
                               </button>
@@ -554,7 +567,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                         className={`${mobileOrder?.id===order.id?'mobile-order-selected':''} ${selectedOrderId === order.id ? 'row-active' : ''} ${archived ? 'row-archived' : ''} ${projection.hasCommittedDownstreamOperation ? 'row-returned' : ''}`}
                       >
                         <td data-col="order" data-label="Дата / заказ">
-                          <button className="mobile-order-open" type="button" aria-label={`Открыть заказ ${order.external_id}`} onClick={()=>openMobileOrder(order.id)}><strong>{order.external_id}</strong><span>{order.customer_name||order.customer_phone||'—'}</span><small>{formatDateShort(order.order_date)}</small></button><div className="order-cell-stack order-desktop-copy">
+                          <button className="mobile-order-open" type="button" aria-label={`Открыть заказ ${order.external_id}`} onClick={()=>openMobileOrder(order.id)}><strong>{order.external_id}</strong><span>{order.customer_name||order.customer_phone||'—'}</span><small>{formatDateShort(order.order_date)}</small><span className="mobile-open-label">Действия ›</span></button><div className="order-cell-stack order-desktop-copy">
                             <strong>{order.order_date}</strong>
                             <span>{order.external_id}</span>
                             {retainedOnly
@@ -690,15 +703,15 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   <span>Таблица заказов остаётся доступной; сводка появится автоматически.</span>
                 </div>
               )}
-              <div ref={mobileListRef} className={'mobile-order-workspace'+(mobileOrder?' mobile-order-detail-open':'')} data-mobile-mode={mobileMode}>
-              <div className="mobile-order-tools">{mobileOrder?<><button type="button" className="secondary compact" onClick={()=>openMobileOrder(null)}>← К заказам</button><strong className="mobile-detail-id">{mobileOrder.external_id}</strong></>:<div className="mobile-order-mode" role="group" aria-label="Столбцы заказов">{([["main","Основное"],["finance","Финансы"],["delivery","Доставка"],["all","Все"]] as const).map(([id,label])=><button key={id} type="button" className="secondary compact" aria-pressed={mobileMode===id} onClick={()=>setMobileMode(id)}>{label}</button>)}</div>}</div>
+              <div ref={mobileListRef} className={'mobile-order-workspace'+(mobileOrder?' mobile-order-detail-open':'')} data-mobile-mode={mobileMode} data-columns={columns.join(" ")} data-count={columns.length}>
+              <div className="mobile-order-tools">{mobileOrder?<><button type="button" className="secondary compact" onClick={()=>openMobileOrder(null)}>← К заказам</button><strong className="mobile-detail-id">{mobileOrder.external_id}</strong></>:picker}</div>
               {!mobileOrder&&mobileMode==='all'&&<p className="mobile-order-scroll-note">Листайте таблицу в стороны · номер заказа закреплён</p>}
               {mobileOrder?renderOrder(mobileOrder,true):<LinkedTableScroll className="orders-table-shell" ariaLabel="Горизонтальная прокрутка таблицы заказов">
                 <table className="data-table order-list-table">
                   <thead>
                     <tr>
                       <th data-col="order"><span className="order-desktop-copy">Дата / заказ</span><span className="order-mobile-copy">Заказ / клиент</span></th>
-                      {!wholesaleMode && <th>Менеджер</th>}
+                      {!wholesaleMode && <th data-col="manager">Менеджер</th>}
                       <th data-col="client">Клиент</th>
                       <th data-col="city">Город</th>
                       <th data-col="items">Товары</th>
@@ -707,7 +720,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                       <th data-col="total">Сумма</th>
                       <th data-col="received">Получено</th>
                       <th data-col="debt">Долг</th>
-                      {wholesaleMode && <th>Себестоимость / прибыль</th>}
+                      {wholesaleMode && <th data-col="margin">Себестоимость / прибыль</th>}
                       <th data-col="status">Статус</th>
                       <th data-col="actions">Действия</th>
                     </tr>

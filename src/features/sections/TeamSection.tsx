@@ -318,6 +318,13 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
                 <div className="summary-card"><span>Бывших</span><strong>{teamEmployees.filter((employee) => !employee.isActive).length}</strong></div>
               </div>
     
+              <label className="mobile-field">Раздел команды
+                <select value={teamMode} onChange={e=>setTeamMode(e.target.value)}>
+                  <option value="employees">Сотрудники</option><option value="timesheet">Табель</option>
+                  <option value="plan">Выполнение плана</option><option value="salary">Зарплата</option>
+                  <option value="activity">Работа с заказами</option>
+                </select>
+              </label>
               <div className="order-panel-tabs team-mode-tabs" role="tablist" aria-label="Раздел команды">
                 <button className={`secondary compact ${teamMode === 'employees' ? 'is-active' : ''}`} type="button" onClick={() => setTeamMode('employees')}>Сотрудники</button>
                 <button className={`secondary compact ${teamMode === 'timesheet' ? 'is-active' : ''}`} type="button" onClick={() => setTeamMode('timesheet')}>Табель</button>

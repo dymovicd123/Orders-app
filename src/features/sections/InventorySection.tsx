@@ -2343,12 +2343,13 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                     { value: 'statistics' as const, label: 'Статистика', hint: 'Популярность товаров, цветов и размеров' },
                     ...(isFinanceAdmin ? [{ value: 'reports' as const, label: 'Финансы склада', hint: 'Капитал, потенциальная выручка и замороженные средства' }] : []),
                   ].map((entry) => (
-                    <button key={entry.value} data-warehouse-tab={entry.value} type="button" className={inventoryPanel === entry.value ? 'is-active' : ''} onClick={() => {openInventoryPanel(entry.value);setMobileWarehouseMore(false)}} title={entry.hint}>
+                    <button key={entry.value} data-warehouse-tab={entry.value} aria-pressed={inventoryPanel===entry.value} type="button" className={inventoryPanel === entry.value ? 'is-active' : ''} onClick={() => {openInventoryPanel(entry.value);setMobileWarehouseMore(false)}} title={entry.hint}>
                       <strong>{entry.label}</strong>
+                      <small className="warehouse-choice-hint">{entry.hint}</small>
                       {entry.value === 'receiving' && warehousePhysicalReceivingCount > 0 ? <b className="warehouse-receiving-nav-count" aria-label={`${warehousePhysicalReceivingCount} товаров ждут приёмки`}>{warehousePhysicalReceivingCount}</b> : null}
                     </button>
                   ))}
-                  <button type="button" className="warehouse-mobile-more" aria-expanded={mobileWarehouseMore} onClick={()=>setMobileWarehouseMore(v=>!v)}><strong>{mobileWarehouseMore?'Свернуть':'Все разделы'}</strong></button>
+                  <button type="button" className="warehouse-mobile-more" aria-expanded={mobileWarehouseMore} onClick={()=>setMobileWarehouseMore(v=>!v)}><strong>{mobileWarehouseMore?'Свернуть':'Ещё на складе'}</strong></button>
                 </div>
                 {(warehousePendingIntakeCount > 0 || warehouseClarificationCount > 0) ? (
                   <div className="warehouse-w2-secondary">

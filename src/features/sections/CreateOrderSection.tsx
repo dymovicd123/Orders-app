@@ -1,5 +1,6 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
-import {useEffect,useState} from 'react'
+import {readDraft,saveDraft} from '../../components/mobile/orderDraft'
+import {useEffect,useState,useRef} from 'react'
 import {CreativePicker} from '../target/CreativePicker'
 import { DeliveryExpenseFields } from '../orders/DeliveryExpenseFields'
 import {pickerKey,type OrderPickerChoice,type SourceKey} from '../orders/MainOrderSourcePicker'
@@ -50,7 +51,13 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     updateCreatePayment,
   } = ctx
 
-  const [mobileStep,setMobileStep]=useState(1)
+  const [resume,setResume]=useState(()=>createDraft.crmLeadId?null:readDraft(ctx.draftUserId,wholesaleMode))
+  const [mobileStep,setMobileStep]=useState(resume?.step||1)
+  const initialDraft=useRef(createDraft)
+  useEffect(()=>{
+    if(initialDraft.current===createDraft || orderBusy)return
+    saveDraft(ctx.draftUserId,wholesaleMode,createDraft,mobileStep)
+  },[ctx.draftUserId,createDraft,mobileStep,wholesaleMode,orderBusy])
   function goStep(step:number){setMobileStep(step);requestAnimationFrame(()=>document.querySelector('.mobile-create-steps')?.scrollIntoView({block:'start',behavior:'auto'}))}
   const [workshopOpen,setWorkshopOpen]=useState(false)
   const [manualSource,setManualSource]=useState<ManualSource>('workshop')
@@ -133,7 +140,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
 
   return (
     <article className="card wide sector-orders mobile-create-workspace" data-mobile-step={mobileStep} id={wholesaleMode ? 'wholesale-create' : 'create'} style={{ ...sectorStyle('orders'), ...orderPanelStyle(wholesaleMode ? 'wholesale-create' : 'create') }}>
-              <div className="mobile-create-steps"><div className="mobile-create-title"><strong>{wholesaleMode?'Новый оптовый заказ':'Новый заказ'}</strong><span>Шаг {mobileStep} из 4</span></div><div className="mobile-create-progress" role="group" aria-label="Шаги создания заказа">{['Клиент','Товары','Оплата','Проверка'].map((label,i)=><button type="button" key={label} aria-current={mobileStep===i+1?'step':undefined} disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(i+1)}><span>{i+1}</span>{label}</button>)}</div></div>
+              <div className="mobile-create-steps">{resume&&!createDraft.crmLeadId&&<div className="mobile-resume" role="status">Черновик восстановлен<button type="button" disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>{resetCreateOrderDraft();setResume(null);goStep(1);setPickerRevision(x=>x+1)}}>Начать заново</button></div>}<div className="mobile-create-title"><strong>{wholesaleMode?'Новый оптовый заказ':'Новый заказ'}</strong><span>Шаг {mobileStep} из 4</span></div><div className="mobile-create-progress" role="group" aria-label="Шаги создания заказа">{['Клиент','Товары','Оплата','Проверка'].map((label,i)=><button type="button" key={label} aria-current={mobileStep===i+1?'step':undefined} disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(i+1)}><span>{i+1}</span>{label}</button>)}</div></div>
               <div className="create-hero">
                 <div>
                   <div className="card-label">{wholesaleMode ? 'Новый оптовый заказ' : 'Новый заказ'}</div>
@@ -191,7 +198,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   <label>
                     <span>Телефон клиента <b className="required-mark">*</b></span>
                     <input
-                      type="tel" required value={createDraft.customerPhone}
+                      type="tel" inputMode="tel" required value={createDraft.customerPhone}
                       onChange={(event) => updateCreateDraft('customerPhone', event.target.value)}
                       placeholder="Например: +7 777 123 45 67"
                     />
@@ -351,6 +358,10 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   <div className="order-step-index">5</div>
                   <div>
                     <h3>Проверка заказа</h3>
+                    <div className="mobile-order-review"><strong>{createDraft.customerName} · {createDraft.customerPhone}</strong>
+                      <span>{[createDraft.city,createDraft.deliveryType,createDraft.orderDate].filter(Boolean).join(' · ')}</span>
+                      <button className="secondary compact" type="button" disabled={orderBusy} onClick={()=>goStep(1)}>Изменить данные</button>
+                    </div>
                     <p>Перед сохранением сверьте цены позиций и оплаты. Итог заказа и долг рассчитываются автоматически.</p>
                   </div>
                 </div>
@@ -437,7 +448,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   >
                     {orderBusy ? 'Создаю...' : 'Сохранить заказ'}
                   </button>
-                  <button className="secondary" type="button" onClick={()=>{setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);setMobileStep(1);resetCreateOrderDraft()}}>
+                  <button className="secondary" type="button" onClick={()=>{setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);setMobileStep(1);setResume(null);resetCreateOrderDraft()}}>
                     Очистить форму
                   </button>
                   <button className="secondary back-action" type="button" onClick={() => setOrderPanel(wholesaleMode ? 'wholesale-list' : 'list')} disabled={orderBusy}>

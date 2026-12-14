@@ -76,7 +76,8 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
     { id: 'methods', label: 'Способы оплаты', hint: 'Справочник оплат' },
   ]
 
-  const financeTabsNode = (
+  const financeTabsNode = (<>
+    <label className="mobile-field">Раздел финансов<select value={financeMode} onChange={e=>setFinanceMode(e.target.value)}>{financeTabs.map(tab=><option key={tab.id} value={tab.id}>{tab.label}</option>)}</select></label>
     <div className="order-panel-tabs finance-tabs" role="tablist" aria-label="Разделы финансов">
       {financeTabs.map((tab) => (
         <button key={`finance-tab-${tab.id}`} className={`secondary compact ${financeMode === tab.id ? 'is-active' : ''}`} type="button" onClick={() => setFinanceMode(tab.id)}>
@@ -85,7 +86,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
         </button>
       ))}
     </div>
-  )
+  </>)
 
 
   if (financeMode === 'profitability') return <div className="finance-tabs-shell finance-truth-shell">{financeTabsNode}{isAdmin&&ctx.financeActive!==false?<BusinessPerformanceWorkspace startDate={ctx.performancePeriod.dateFrom} endDate={ctx.performancePeriod.dateTo} channel={ctx.performanceChannel||'all'}/>:null}</div>

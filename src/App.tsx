@@ -1,3 +1,4 @@
+import {clearTabDrafts, readDraft} from './components/mobile/orderDraft'
 import {canUseCrm} from '../shared/crm'
 import type {CrmOrderSeed,CrmOrderTarget} from './features/crm/CrmCustomers'
 import {canAccessWholesale} from '../shared/wholesaleAccess'
@@ -457,6 +458,7 @@ function App() {
         signal: controller.signal,
       })
       await readJsonResponse(response, 'Выход')
+      clearTabDrafts()
       if (sectorFromHash(window.location.hash) === 'crm') window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + '#orders')
       setAuthUser(null)
       setAuthUsersOpen(false)
@@ -2771,7 +2773,8 @@ function App() {
     }
     if (orderPanel === 'create' || orderPanel === 'wholesale-create') {
       const crmSeed=crmCreateSeedRef.current;crmCreateSeedRef.current=null
-      const base=createOrderDraftWithDefaultManager()
+      const saved=readDraft(authUser?.id||0,orderPanel==='wholesale-create')
+      const base=saved?.draft||createOrderDraftWithDefaultManager()
       setCreateDraft(current=>orderPanel==='create'?(crmSeed||(current.crmLeadId?current:base)):base)
     }else {crmCreateSeedRef.current=null;setCreateDraft(current=>current.crmLeadId?createEmptyOrderDraft():current)}
   }, [orderPanel, wholesalePreview, wholesaleAuthorized, wholesaleCapability?.userId])
@@ -4099,7 +4102,7 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && (orderPanel === 'create' || (wholesalePreview && orderPanel === 'wholesale-create'))} label="Создание заказа">
-        <CreateOrderSection key={orderPanel} ctx={{ wholesaleMode: orderPanel === 'wholesale-create', wholesaleCreateEnabled, onReturnCrmDeal:returnToCrmDeal, addCreateItem, addCreatePayment, applyCreateProductPick, ChoicePills, createDraft, createOrderFromDraft, createPricing, createTotals, resetCreateOrderDraft, formatMoney, formatOrderItemDetails, formatOrderItemTitle, FriendlyNumberInput, ManagerPicker, normalizeAudienceTypeValue, normalizeSuggestion, orderBusy, orderPanelStyle, references, removeCreateItem, removeCreatePayment, renderOrderSizeSelect, renderOrderSourceAvailability, sectorStyle, setCreateDraft, setOrderPanel, SmartPickerInput, sourceLabel, suggestionValues, updateCreateDraft, updateCreateItem, updateCreatePayment, apiFetch }} />
+        <CreateOrderSection key={orderPanel} ctx={{ draftUserId:authUser?.id, wholesaleMode: orderPanel === 'wholesale-create', wholesaleCreateEnabled, onReturnCrmDeal:returnToCrmDeal, addCreateItem, addCreatePayment, applyCreateProductPick, ChoicePills, createDraft, createOrderFromDraft, createPricing, createTotals, resetCreateOrderDraft, formatMoney, formatOrderItemDetails, formatOrderItemTitle, FriendlyNumberInput, ManagerPicker, normalizeAudienceTypeValue, normalizeSuggestion, orderBusy, orderPanelStyle, references, removeCreateItem, removeCreatePayment, renderOrderSizeSelect, renderOrderSourceAvailability, sectorStyle, setCreateDraft, setOrderPanel, SmartPickerInput, sourceLabel, suggestionValues, updateCreateDraft, updateCreateItem, updateCreatePayment, apiFetch }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && orderPanel === 'edit'} label="Редактирование заказа">

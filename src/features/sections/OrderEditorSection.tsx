@@ -3,6 +3,7 @@ import {OrderCreativeCorrection} from '../target/CreativePicker'
 import {useState} from 'react'
 import { projectOrderOperationalState } from '../../app/orderOperationalProjection'
 import {ItemizedOrderEditorWorkspace} from '../orders/ItemizedOrderEditorWorkspace'
+import {SectionJump} from '../../components/mobile/MobileWorkspace'
 type SectionContext = Record<string, any>
 
 export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
@@ -139,7 +140,8 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                     </div>
                   </div>
     
-                  <section className="order-step-card">
+                  <SectionJump sections={[[ "edit-contact","Клиент" ],["edit-items","Товары"],["edit-pay","Оплаты"],["edit-save","Итог"]]}/>
+                  <section id="edit-contact" className="order-step-card">
                     <div className="order-step-head"><div className="order-step-index">1</div><div><h3>Клиент и условия заказа</h3></div></div>
                   <div className="form-grid edit-grid">
                     <label>
@@ -258,6 +260,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                   </div>
     
                   </section>
+                  <span className="mobile-anchor" id="edit-items" />
                   {compositionLockedAfterShipping && <section className="mini-panel" role="status">
                     <div className="mini-panel-head"><h3>Состав заказа защищён после отправки</h3></div>
                     <p className="mini-panel-note">
@@ -475,7 +478,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                       </div>
                     </section>}
 
-                    <section className="mini-panel">
+                    <section id="edit-pay" className="mini-panel">
                       <div className="mini-panel-head">
                         <h3>Оплаты</h3>
                         <div className="actions">
@@ -575,7 +578,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                     </section>
                   </div>
     
-                  <div className="actions form-bottom-actions">
+                  <div id="edit-save" className="actions form-bottom-actions">
                     <button className="primary" type="button" onClick={saveSelectedOrder} disabled={savingOrder||Boolean(itemizedMode&&itemPickerBlocking)||creativePending}>
                       {savingOrder ? 'Сохраняю...' : 'Сохранить изменения'}
                     </button>

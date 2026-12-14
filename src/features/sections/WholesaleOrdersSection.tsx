@@ -1,3 +1,4 @@
+import {MobileFold} from '../../components/mobile/MobileWorkspace'
 import {useEffect,useRef,useState} from 'react'
 import type {WholesaleOrderPage} from '../../app/types'
 import {formatLocalDateInput,formatMoney} from '../../app/utils'
@@ -61,6 +62,7 @@ export function WholesaleOrdersSection({apiFetch,costCorrectionEnabled=false,onC
  },[apiFetch,selected,revision,refreshRevision])
  return <article className="card wide sector-orders" id="wholesale-list">
   <div className="card-label">Фильтры оптовых заказов</div>
+  <MobileFold title={'Фильтры · '+from.split('-').reverse().join('.')+' — '+to.split('-').reverse().join('.')+(search?' · '+search:'')+(shippingStatus==='all'?'':shippingStatus==='sent'?' · Отправлен':' · Не отправлен')}>
   <div className="orders-filter-panel">
    <div className="form-grid">
     <label><span>С</span><input type="date" value={from} disabled={costBusy} onChange={e=>{setFrom(e.target.value);onOffsetChange(0);onSelect(null)}}/></label>
@@ -70,6 +72,7 @@ export function WholesaleOrdersSection({apiFetch,costCorrectionEnabled=false,onC
    </div>
    <div className="actions"><button type="button" className="secondary" disabled={costBusy} onClick={()=>{setFrom(today.slice(0,4)+'-01-01');setTo(today);onOffsetChange(0);onSelect(null);setRevision(v=>v+1)}}>Год</button><button type="button" className="secondary" disabled={costBusy} onClick={()=>{onOffsetChange(0);onSelect(null);setSearch(query.trim());setRevision(v=>v+1)}}>Показать</button><button type="button" className="secondary" disabled={costBusy} onClick={()=>{setFrom(today.slice(0,7)+'-01');setTo(today);setQuery('');setSearch('');setShippingStatus('all');onOffsetChange(0);onSelect(null)}}>Сбросить</button><button type="button" className="primary" onClick={onCreate}>Создать оптовый заказ</button></div>
   </div>
+  </MobileFold>
   {error?<p role="alert">{error}</p>:loading?<p role="status">Загрузка заказов…</p>:null}
   {selected!==null&&<dialog ref={dialogRef} className="order-step-card" id="wholesale-cost-details" aria-labelledby="wholesale-cost-title" onCancel={e=>{e.preventDefault();if(!costBusy)onSelect(null)}} onClick={e=>{if(e.target===e.currentTarget&&!costBusy)onSelect(null)}} style={{width:'min(980px, calc(100vw - 32px))',maxHeight:'85dvh',overflow:'auto',margin:'auto',padding:20,border:'1px solid #cbd5e1',borderRadius:16,boxShadow:'0 20px 80px #0004',color:'inherit',background:'var(--card, #fff)'}}><style>{'#wholesale-cost-details::backdrop{background:rgba(15,23,42,.55)}'}</style><div className="actions" style={{justifyContent:'space-between',alignItems:'center'}}><h3 id="wholesale-cost-title">Себестоимость и прибыль по товарам</h3><button className="secondary compact" disabled={costBusy} onClick={()=>{onSelect(null);setCostDraft(null)}}>Закрыть</button></div>
    {detailError?<p role="alert">{detailError}</p>:!detail?<p>Загрузка…</p>:!detail.reconciled?<p>Расчёт требует проверки.</p>:<div className="table-shell" style={{overflowX:'auto'}}><table className="data-table" style={{minWidth:760,width:'100%'}}><thead><tr>{['Товар','Кол-во','Продажа','Себест. за шт.','Себестоимость','Прибыль','Маржа'].map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{detail.lines.map(l=><tr key={l.itemId}><td>{l.productName}</td><td>{l.quantity}</td><td>{money(l.saleAmount)}</td><td>{money(l.unitCostSnapshot)}{costCorrectionEnabled&&<div><button type="button" className="secondary compact" disabled={costBusy} onClick={()=>{setCostError('');setCostDraft({line:l,value:l.unitCostSnapshot===null?'':String(l.unitCostSnapshot),reason:'',requestId:crypto.randomUUID()})}}>Исправить</button></div>}</td><td>{money(l.cost)}</td><td>{money(l.grossProfit)}</td><td>{percent(l.marginPercent)}</td></tr>)}</tbody></table></div>}

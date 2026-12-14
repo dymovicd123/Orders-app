@@ -99,6 +99,11 @@ export function ReferencesSection({ ctx }: { ctx: SectionContext }) {
                 <span><strong>Команда</strong> — сотрудники и их доступ.</span>
               </div>
     
+              <label className="mobile-field">Справочник
+                <select value={referenceKind} onChange={event=>selectReferenceKind(event.target.value)}>
+                  {referenceGroups.map(group=><option key={group.kind} value={group.kind}>{group.label} · {group.count}</option>)}
+                </select>
+              </label>
               <div className="reference-kind-grid">
                 {referenceGroups.map((group) => (
                   <button

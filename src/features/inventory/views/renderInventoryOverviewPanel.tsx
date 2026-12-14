@@ -165,7 +165,7 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                       </details>
                     </div>
 
-                    <div className="stock-v13-browse catalog-master-detail" data-stock-browser="catalog-master-detail">
+                    <div className="stock-v13-browse catalog-master-detail" data-stock-browser="catalog-master-detail" data-focus-model={!!simpleStockOpenProductKey && selectedGroup?.key === simpleStockOpenProductKey}>
                       <aside className="stock-v13-master" aria-label="Каталог моделей с остатками">
                         <div className="stock-v13-master-head">
                           <strong>{simpleStockGroups.length} {w8Plural(simpleStockGroups.length, 'модель', 'модели', 'моделей')}</strong>
@@ -200,7 +200,11 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                             return <button type="button" role="listitem" key={group.key}
                               className={`stock-v13-master-item ${selected ? 'is-selected' : ''} ${free < 0 ? 'has-shortage' : ''}`}
                               aria-current={selected ? 'true' : undefined}
-                              onClick={() => setSimpleStockOpenProductKey(group.key)}>
+                              onClick={() => {
+                          setSimpleStockOpenProductKey(group.key)
+                          if (window.matchMedia('(max-width:820px)').matches) requestAnimationFrame(() =>
+                            document.querySelector<HTMLElement>('.stock-v13-detail-pane .mobile-return')?.focus())
+                        }}>
                               <span className="stock-v13-master-identity">
                                 <strong>{group.productName}</strong>
                                 <small>{active} из {allRows.length} поз. с остатком или резервом</small>
@@ -215,6 +219,10 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                         </div>
                       </aside>
                       <div className="stock-v13-detail-pane">
+                      <button type="button" className="secondary mobile-return" onClick={()=>{
+                        setSimpleStockOpenProductKey('')
+                        requestAnimationFrame(()=>document.querySelector<HTMLElement>('.stock-v14-model-search input')?.scrollIntoView({block:'center',behavior:'instant'}))
+                      }}>← Все модели</button>
                         {selectedGroup ? <>
                           {simpleStockCatalogLoading ? <p className="stock-v13-load-note" role="status">Загружаем варианты модели…</p> : null}
                           {simpleStockCatalogError ? <p className="stock-v13-load-note is-error" role="alert">{simpleStockCatalogError}</p> : null}

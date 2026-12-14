@@ -1,3 +1,4 @@
+import {clearDraft} from '../../components/mobile/orderDraft'
 import type { Dispatch, SetStateAction } from 'react'
 import type { AppSector, AuthUser, CatalogResponse, EditorDraft, EditorItem, EditorPayment, OrderPanel, OrderRecord, ReferenceData } from '../../app/types'
 import {
@@ -223,6 +224,7 @@ export function createOrderCreationActions({
   }
 
   function resetCreateOrderDraft(preserveCrm = true) {
+    if(authUser && !createDraft.crmLeadId) clearDraft(authUser.id,orderPanel==='wholesale-create')
     const next=createOrderDraftWithDefaultManager()
     setCreateDraft(current=>preserveCrm&&orderPanel==='create'&&current.crmLeadId?{...next,crmLeadId:current.crmLeadId,crmLeadName:current.crmLeadName,customerName:current.customerName,customerPhone:current.customerPhone,city:current.city}:next)
   }

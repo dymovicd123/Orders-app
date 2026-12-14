@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {MobileFold} from '../../components/mobile/MobileWorkspace'
 type SectionContext = Record<string, any>
 
 export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
@@ -42,6 +43,7 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
               <div className="card-label">Закрытие долга</div>
               <div className="card-meta">Найдите заказ с долгом, добавьте одну или несколько оплат и сохраните. Остаток долга пересчитывается автоматически.</div>
     
+              <MobileFold key={debtSelectedOrder?.id||0} title={debtSelectedOrder?'Выбрать другой заказ':'Заказы с долгом'} initial={!debtSelectedOrder}>
               <div className="editor-summary debt-summary-panel">
                 <div className="editor-summary-grid">
                   <div>
@@ -170,6 +172,7 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                 ) : null}
               </section>
     
+              </MobileFold>
               <section className="mini-panel debt-form-panel" ref={debtFormRef}>
                 <div className="mini-panel-head">
                   <h3>Оплаты по долгу</h3>

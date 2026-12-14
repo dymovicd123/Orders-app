@@ -1,6 +1,7 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import { SalesChannelSelector } from '../finance/SalesChannelSelector'
 import { FinanceDashboardRenderer } from '../renderers/FinanceDashboardRenderer'
+import {MobileFold} from '../../components/mobile/MobileWorkspace'
 type SectionContext = Record<string, any>
 
 export function FinanceSection({ ctx }: { ctx: SectionContext }) {
@@ -23,6 +24,7 @@ export function FinanceSection({ ctx }: { ctx: SectionContext }) {
       {ctx.salesChannelsEnabled && periodApplies && <SalesChannelSelector value={ctx.salesChannel} onChange={ctx.setSalesChannel}/>}
       {ctx.salesChannelsEnabled && !periodApplies && <div className="muted-note">Общий учёт компании</div>}
       {periodApplies ? (
+        <MobileFold title={'Период · '+financeReportFilters.dateFrom.split('-').reverse().join('.')+' — '+financeReportFilters.dateTo.split('-').reverse().join('.')}>
         <div className="orders-filter-panel finance-workspace-panel">
           <div className="reports-filter-header">
             <div>
@@ -56,6 +58,7 @@ export function FinanceSection({ ctx }: { ctx: SectionContext }) {
             </div>}
           </div>
         </div>
+        </MobileFold>
       ) : financeMode === 'dds' ? null : (
         <div className="muted-note finance-current-scope-note">
           {financeMode === 'cash'
