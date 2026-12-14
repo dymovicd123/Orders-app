@@ -20,13 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8d89817747626e9effaba208d8bfd053fbce8090
+          ref: 8973640c9926fc0a1aaad89bbb968a5cc6666589
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - name: Verify existing creative schema and publish only Branch2
+      - name: Verify CRM schema and publish only Branch2
         run: |
           set -euo pipefail
           API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
@@ -96,6 +96,8 @@ jobs:
           pathlib.Path('.order-cohort-release.jsonc').write_text(json.dumps(cfg,indent=2))
           PY
             npm ci --no-audit --no-fund
+            node scripts/test-crm-foundation-20261214.mjs
+            node scripts/test-crm-ui-20261214.mjs
             node scripts/test-target-rnp-20261128.mjs
             node scripts/test-target-creatives-20261211.mjs
             node scripts/test-creative-date-ui-20261213.mjs
@@ -114,7 +116,7 @@ jobs:
             test "$(git rev-parse FETCH_HEAD)" = "$commit"
             test "$name" = orders-app-branch2
             test "$db" = "$TEST_DB"
-            # Existing creative schema is checked read-only; no migration or data writes.
+            # Check existing schema, then apply only the isolated CRM migration to verified Branch2.
             d1query() {
               jq -n --arg sql "$1" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query"
             }
@@ -122,6 +124,37 @@ jobs:
             d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='target_creative_daily'" | jq -e '.success==true and .result[0].results[0].n==0'
             d1query "SELECT COUNT(*) AS n FROM pragma_table_info('order_creative_attribution') WHERE name IN ('order_ref','creative_id','sales_channel','kind','revision')" | jq -e '.success==true and .result[0].results[0].n==5'
             echo "CREATIVE_SCHEMA_VERIFIED $name"
+            verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
+            verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
+            test "$db" = "$TEST_DB"
+            test "$db" != "$MAIN_DB"
+            crm_state=$(d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('crm_leads','crm_events')" | jq -er 'select(.success==true)|.result[0].results[0].n')
+            test "$crm_state" = 0 || test "$crm_state" = 2
+            python3 - <<'PY' > /tmp/crm-migration-statements.jsonl
+          import sqlite3,json,pathlib
+          sql=pathlib.Path('migrations/0155_crm_foundation.sql').read_text()
+          buffer=''
+          statements=[]
+          for line in sql.splitlines(keepends=True):
+              if line.lstrip().startswith('--') and not buffer.strip(): continue
+              buffer+=line
+              if sqlite3.complete_statement(buffer):
+                  statement=buffer.strip()
+                  assert statement.startswith(('CREATE TABLE IF NOT EXISTS crm_', 'CREATE INDEX IF NOT EXISTS idx_crm_', 'CREATE TRIGGER IF NOT EXISTS crm_'))
+                  statements.append(statement)
+                  buffer=''
+          assert not buffer.strip() and len(statements)==8
+          for statement in statements: print(json.dumps(statement))
+          PY
+            while IFS= read -r line; do
+              stmt=$(jq -r . <<<"$line")
+              d1query "$stmt" | jq -e '.success==true and all(.result[];.success==true)' >/dev/null
+            done < /tmp/crm-migration-statements.jsonl
+            d1query "SELECT COUNT(*) AS n FROM pragma_table_info('crm_leads') WHERE name IN ('id','name','phone','source','stage','owner_user_id','search_text','subject','next_action','due_date','loss_reason','revision','created_at','updated_at','actor_id','actor_name')" | jq -e '.success==true and .result[0].results[0].n==16'
+            d1query "SELECT COUNT(*) AS n FROM pragma_table_info('crm_events') WHERE name IN ('id','lead_id','kind','actor_id','actor_name','body','from_stage','to_stage','from_owner','to_owner','created_at')" | jq -e '.success==true and .result[0].results[0].n==11'
+            d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' AND name IN ('crm_lead_created','crm_lead_changed')" | jq -e '.success==true and .result[0].results[0].n==2'
+            d1query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='index' AND name IN ('idx_crm_leads_owner_stage_updated','idx_crm_leads_stage_updated','idx_crm_leads_owner_due','idx_crm_events_lead_date')" | jq -e '.success==true and .result[0].results[0].n==4'
+            echo CRM_BRANCH2_SCHEMA_VERIFIED
             verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
             verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
             npx --no-install wrangler deploy --config .order-cohort-release.jsonc --name "$name" --keep-vars --strict | tee /tmp/"$name"-deploy.log
@@ -145,7 +178,7 @@ jobs:
             echo "LIVE_INDEX_MATCH $name $asset"
             curl -fsS --compressed --retry 3 "$host$asset" -o /tmp/"$name"-asset
             cmp "dist/client$asset" /tmp/"$name"-asset
-            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle|creative-daily-table|Продажи по датам' dist/client/assets >/tmp/"$name"-assets.txt
+            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Добавить крео|Выберите крео или источник|Изменить крео|account-settings-toggle|creative-daily-table|Продажи по датам|crm-shell|Воронка продаж|Перейти в CRM' dist/client/assets >/tmp/"$name"-assets.txt
             test -s /tmp/"$name"-assets.txt
             grep -R -q --include='*.js' 'Добавить крео' dist/client/assets
             grep -R -q --include='*.js' 'Выберите крео или источник' dist/client/assets
@@ -153,6 +186,8 @@ jobs:
             grep -R -q --include='*.css' 'account-settings-toggle' dist/client/assets
             grep -R -q --include='*.js' 'Продажи по датам' dist/client/assets
             grep -R -q --include='*.css' 'creative-daily-table' dist/client/assets
+            grep -R -q --include='*.css' 'crm-shell' dist/client/assets
+            grep -R -q --include='*.js' 'Воронка продаж' dist/client/assets
             while IFS= read -r file; do
               echo "VERIFY_ASSET $(basename "$file")"
               matched=0
@@ -164,7 +199,7 @@ jobs:
               if [ "$matched" != 1 ]; then sha256sum "$file" /tmp/"$name"-asset; echo "ASSET_MISMATCH $(basename "$file")" >&2; exit 1; fi
               echo "ASSET_VERIFIED $(basename "$file")"
             done </tmp/"$name"-assets.txt
-            for route in /api/reports/business-performance /api/reports/warehouse-capital /api/wholesale/capabilities '/api/target/creatives?month=2026-12&channel=retail' '/api/creative-options?channel=retail' /api/orders/1/creative; do
+            for route in /api/reports/business-performance /api/reports/warehouse-capital /api/wholesale/capabilities '/api/target/creatives?month=2026-12&channel=retail' '/api/creative-options?channel=retail' /api/orders/1/creative /api/crm/leads; do
               local status
               status=$(curl -sS -o /dev/null -w '%{http_code}' "$host$route")
               echo "ANONYMOUS_STATUS $name $route $status"
@@ -179,6 +214,6 @@ jobs:
               TEST_BEFORE="$v"
             fi
           }
-          release branch2 8d89817747626e9effaba208d8bfd053fbce8090 61db280cea67fdfe8e2ab9b130ef3b7a5a0babc5 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release branch2 8973640c9926fc0a1aaad89bbb968a5cc6666589 d99788b1d88b5ae0cf53fdc73af1d4ec27a21d61 orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
           verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
-          echo CREATIVE_BRANCH2_ONLY_RELEASE_VERIFIED
+          echo CRM_BRANCH2_ONLY_RELEASE_VERIFIED
