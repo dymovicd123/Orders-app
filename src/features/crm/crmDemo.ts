@@ -1,3 +1,4 @@
+import {createDemoStorage} from './crmDemoStorage'
 import {crmMediaKind,type CrmMediaFile} from '../../../shared/crm-media'
 import {crmClosed,type CrmLead,type CrmEvent,type CrmOwner,type CrmStage,type CrmSource} from '../../../shared/crm'
 export type DemoMessage={id:string;direction:'in'|'out';body:string;createdAt:string;attachment?:CrmMediaFile;attachmentUrl?:string}
@@ -24,6 +25,7 @@ const examples:[string,string,CrmStage,CrmSource,number|null,string,number|null]
  ['Камила','Камзол · 42','lost','instagram',9002,'',null]
 ]
 export function createCrmDemo(){
+ const storage=createDemoStorage()
  const urls:string[]=[]
  const leads:CrmLead[]=examples.map(([name,subject,stage,source,ownerId,nextAction,offset],i)=>({id:'demo-'+(i+1),name,subject,stage,source,ownerId,ownerName:owners.find(x=>x.id===ownerId)?.name||'',phone:'demo_'+(i+1),nextAction,dueDate:offset===null?'':day(offset),lossReason:stage==='lost'?'Не подошёл размер':'',revision:1,createdAt:stamp(-1440-i*30),updatedAt:stamp(-i*22)}))
  const events:Record<string,CrmEvent[]>={}
@@ -42,6 +44,7 @@ export function createCrmDemo(){
  const fail=(message:string,status=400)=>result({ok:false,message},status)
  const fetcher=async(input:RequestInfo|URL,init:RequestInit={})=>{
   const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,'https://demo.invalid'),m=init.method||'GET',p=url.searchParams
+  if(url.pathname.startsWith('/api/crm/media/'))return storage.fetcher(url,init)
   const match=url.pathname.match(/^\/api\/crm\/leads(?:\/([^/]+)(\/notes)?)?$/)
   if(!match)return fail('Действие недоступно в демо.',404)
   const body=init.body?JSON.parse(String(init.body)):{},id=match[1],l=leads.find(x=>x.id===id)
@@ -73,6 +76,7 @@ export function createCrmDemo(){
   if(m==='GET'){const offset=Number(p.get('offset')||0),list=events[l.id]||[];return result({ok:true,lead:l,events:list.slice(offset,offset+50),hasMore:list.length>offset+50})}
   return fail('Действие недоступно.',405)
  }
- return {fetcher,conversations:()=>conversations.map(c=>({...c,lead:{...leads.find(l=>l.id===c.leadId)!},messages:[...c.messages]})),messages:(id:string)=>[...(conversations.find(c=>c.leadId===id)?.messages||[])],markRead:(id:string)=>{const c=conversations.find(x=>x.leadId===id);if(c)c.unread=0},dispose:()=>{for(const u of urls)URL.revokeObjectURL(u);urls.length=0},send:(id:string,body:string,file?:File|null)=>{const c=conversations.find(x=>x.leadId===id);if(!c||(!body.trim()&&!file))return false;const kind=file?crmMediaKind(file.type):null;let attachment:CrmMediaFile|undefined,attachmentUrl:string|undefined;if(file&&kind){attachmentUrl=URL.createObjectURL(file);urls.push(attachmentUrl);attachment={id:crypto.randomUUID(),name:file.name,mime:file.type,kind,bytes:file.size,state:'ready',createdAt:stamp()}}c.messages.push({id:crypto.randomUUID(),direction:'out',body:body.trim().slice(0,3000),createdAt:stamp(),attachment,attachmentUrl});return true}}
+ const resolveMedia=(m:DemoMessage):DemoMessage=>{if(!m.attachment)return m;const f=storage.get(m.attachment.id);return f?.state==='deleted'?{...m,attachment:{...m.attachment,state:'deleted'},attachmentUrl:undefined}:m}
+ return {fetcher,storage,conversations:()=>conversations.map(c=>({...c,lead:{...leads.find(l=>l.id===c.leadId)!},messages:c.messages.map(resolveMedia)})),messages:(id:string)=>(conversations.find(c=>c.leadId===id)?.messages||[]).map(resolveMedia),markRead:(id:string)=>{const c=conversations.find(x=>x.leadId===id);if(c)c.unread=0},dispose:()=>{for(const u of urls)URL.revokeObjectURL(u);urls.length=0},send:(id:string,body:string,file?:File|null)=>{const c=conversations.find(x=>x.leadId===id);if(!c||(!body.trim()&&!file))return false;const kind=file?crmMediaKind(file.type):null;let attachment:CrmMediaFile|undefined,attachmentUrl:string|undefined;if(file&&kind){attachment={id:crypto.randomUUID(),name:file.name,mime:file.type,kind,bytes:file.size,state:'ready',createdAt:stamp()};if(!storage.add({...attachment,contactName:leads.find(l=>l.id===id)?.name||'Клиент',conversationId:id,references:1,protected:false}))return false;attachmentUrl=URL.createObjectURL(file);urls.push(attachmentUrl)}c.messages.push({id:crypto.randomUUID(),direction:'out',body:body.trim().slice(0,3000),createdAt:stamp(),attachment,attachmentUrl});return true}}
 }
 export type CrmDemo=ReturnType<typeof createCrmDemo>
