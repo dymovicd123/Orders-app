@@ -1,4 +1,4 @@
-name: Branch2 CRM stage 6 controlled release
+name: Branch2 CRM stage 7 analytics release
 on:
   push:
     branches: [branch2]
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: complete CRM stage 6 management 20261214'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: complete CRM stage 7 analytics 20261214'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -39,7 +39,10 @@ jobs:
           migration=pathlib.Path('migrations/0161_crm_management.sql').read_text()
           assert 'CREATE TABLE IF NOT EXISTS crm_manager_permissions' in migration
           assert 'CREATE TABLE IF NOT EXISTS crm_notification_reads' in migration
-          print('PASS: isolated resources and CRM management migration')
+          migration=pathlib.Path('migrations/0162_crm_analytics_indexes.sql').read_text()
+          assert 'CREATE INDEX IF NOT EXISTS idx_crm_leads_created' in migration
+          assert 'CREATE INDEX IF NOT EXISTS idx_crm_messages_analytics_out' in migration
+          print('PASS: isolated resources and CRM analytics indexes')
           PY
       - uses: actions/setup-node@v4
         with:
@@ -73,10 +76,10 @@ jobs:
           assert {x['name'] for x in rows}=={'crm_leads','crm_events'}
           print('PASS: active test binding and existing CRM schema')
           PY
-      - name: Dry run and apply only management migration
+      - name: Dry run and apply only analytics indexes
         run: |
           npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict --dry-run
-          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --file migrations/0161_crm_management.sql --yes
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --file migrations/0162_crm_analytics_indexes.sql --yes
       - name: Deploy test Worker only
         run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict
       - name: Verify active Branch2 binding and tasks schema
@@ -104,7 +107,10 @@ jobs:
           sql="SELECT name FROM sqlite_master WHERE name IN ('crm_manager_permissions','crm_permission_events','crm_notification_reads','crm_permission_created','crm_permission_changed')"
           rows=call('/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query',{'sql':sql})[0]['results']
           assert {x['name'] for x in rows}=={'crm_manager_permissions','crm_permission_events','crm_notification_reads','crm_permission_created','crm_permission_changed'}
-          print('PASS: active Branch2, R2, tasks, pipeline, permissions and notifications schema')
+          sql="SELECT name FROM sqlite_master WHERE type='index' AND name IN ('idx_crm_leads_created','idx_crm_leads_owner_created','idx_crm_messages_analytics_in','idx_crm_messages_analytics_out')"
+          rows=call('/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query',{'sql':sql})[0]['results']
+          assert {x['name'] for x in rows}=={'idx_crm_leads_created','idx_crm_leads_owner_created','idx_crm_messages_analytics_in','idx_crm_messages_analytics_out'}
+          print('PASS: active Branch2, R2, management and CRM analytics indexes')
           PY
 
 # Retry with corrected UI fixture and task-response guard.

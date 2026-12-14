@@ -1,4 +1,5 @@
 import type {DistributionLead,DistributionOwner,DistributionList} from '../../shared/crm-distribution.ts'
+import {handleCrmAnalytics} from './crm-analytics.ts'
 import {checkCrmWrite,handleCrmPermissions,handleCrmNotifications} from './crm-management.ts'
 import {handleCrmPipeline} from './crm-pipeline.ts'
 import {handleCrmTasksRoute} from './crm-tasks.ts'
@@ -45,6 +46,7 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(!url.pathname.startsWith('/api/crm/'))return null
  if(!user)return response('Войдите в систему.',401)
  if(!canUseCrm(user))return response('CRM доступна администраторам и менеджерам по продажам.',403)
+ if(url.pathname==='/api/crm/analytics')return handleCrmAnalytics(db,request,user)
  if(url.pathname==='/api/crm/permissions'||url.pathname==='/api/crm/permissions/me')return handleCrmPermissions(db,request,user)
  if(url.pathname==='/api/crm/notifications'||url.pathname==='/api/crm/notifications/read')return handleCrmNotifications(db,request,user)
  const denied=await checkCrmWrite(db,user,url.pathname,request.method);if(denied)return denied

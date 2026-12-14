@@ -55,3 +55,26 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
 .crm-notification-unread{border-left:3px solid var(--crm-accent);padding-left:8px}
 .crm-sidebar .crm-nav .crm-unread{margin-left:auto}
 @media(max-width:600px){.crm-notification-row{grid-template-columns:minmax(0,1fr)}}
+
+/* CRM stage 7: bounded panels and local table/chart scrolling. Global redesign follows. */
+.crm-analytics,.crm-analytics-panel{display:grid;gap:12px;min-width:0;max-width:100%}
+.crm-analytics-panel{padding:14px}
+.crm-analytics-panel h3,.crm-analytics-panel p{margin:0}
+.crm-analytics-filters,.crm-analytics-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px;min-width:0}
+.crm-analytics-filters label{display:grid;gap:4px;min-width:0}
+.crm-analytics-filters input,.crm-analytics-filters select{width:100%;min-width:0;box-sizing:border-box}
+.crm-analytics-metric{display:grid;align-content:start;gap:4px;padding:10px;border:1px solid var(--crm-border);border-radius:8px;min-width:0;overflow-wrap:anywhere}
+.crm-analytics-metric strong{font-size:1.25rem;font-variant-numeric:tabular-nums}
+.crm-analytics-metric small,.crm-analytics-stage small{color:var(--crm-muted)}
+.crm-analytics-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.crm-analytics-scroll{width:100%;min-width:0;overflow-x:auto}
+.crm-analytics-table{min-width:980px;width:100%;font-variant-numeric:tabular-nums}
+.crm-analytics-table td{white-space:nowrap}
+.crm-analytics-stage{display:grid;gap:5px;min-width:0}
+.crm-analytics-stage>div:first-child{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:baseline;overflow-wrap:anywhere}
+.crm-analytics-bar{height:8px;background:var(--crm-bg);border-radius:5px;overflow:hidden}
+.crm-analytics-bar span,.crm-analytics-day i{display:block;background:var(--crm-accent,#64748b);border-radius:4px}
+.crm-analytics-daily{display:flex;gap:4px;align-items:flex-end;overflow-x:auto;max-width:100%;min-width:0;min-height:140px;padding-bottom:6px}
+.crm-analytics-day{flex:0 0 32px;display:flex;align-items:center;justify-content:flex-end;flex-direction:column;gap:3px;min-height:126px;font-size:10px;font-variant-numeric:tabular-nums}
+.crm-analytics-day i{width:20px;flex:none}
+@media(max-width:600px){.crm-analytics-panel{padding:10px}.crm-analytics-grid,.crm-analytics-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.crm-analytics-metric strong{font-size:1.05rem}}

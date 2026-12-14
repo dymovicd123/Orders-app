@@ -1,3 +1,4 @@
+import {createDemoAnalytics} from './crmDemoAnalytics'
 import {createDemoManagement} from './crmDemoManagement'
 import {createDemoPipeline} from './crmDemoPipeline'
 import {createDemoDistribution} from './crmDemoDistribution'
@@ -47,11 +48,13 @@ export function createCrmDemo(){
  const event=(l:CrmLead,kind:CrmEvent['kind'],body='',old?:CrmLead)=>{(events[l.id]??=[]).unshift({id:crypto.randomUUID(),kind,actorName:'Демо менеджер',body,fromStage:old?.stage??null,toStage:l.stage,fromOwner:old?.ownerId??null,toOwner:l.ownerId,createdAt:stamp()})}
  const result=(body:unknown,status=200)=>Response.json(body,{status})
  const fail=(message:string,status=400)=>result({ok:false,message},status)
+ const analytics=createDemoAnalytics(leads,owners,events,conversations,demoTasks)
  const management=createDemoManagement(leads,owners,conversations,demoTasks)
  const pipeline=createDemoPipeline()
  const distribution=createDemoDistribution(leads,owners,(lead,old)=>event(lead,'changed','',old))
  const fetcher=async(input:RequestInfo|URL,init:RequestInit={})=>{
   const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,'https://demo.invalid'),m=init.method||'GET',p=url.searchParams
+  if(url.pathname==='/api/crm/analytics')return analytics(url)
   if(url.pathname.startsWith('/api/crm/permissions')||url.pathname.startsWith('/api/crm/notifications'))return management(url,init)
   if(url.pathname==='/api/crm/pipeline')return pipeline(url,init)
   if(url.pathname==='/api/crm/distribution')return distribution(url,init)
