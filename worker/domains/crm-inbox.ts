@@ -71,7 +71,7 @@ export async function handleCrmInboxRoute(db:D1Database,request:Request,user:Aut
    await db.batch([
     db.prepare(`INSERT INTO crm_messages(id,conversation_id,account_id,direction,body,search_text,kind,origin,status,actor_id,occurred_at,created_at,reply_to_id)
  SELECT ?,c.id,c.account_id,'out',?,?,'text','crm','queued',?,?,?,? FROM crm_conversations c JOIN crm_channel_accounts a ON a.id=c.account_id
- WHERE c.id=? AND a.state='connected' AND (? IS NULL OR EXISTS(SELECT 1 FROM crm_messages WHERE id=? AND conversation_id=c.id)) AND `+guard(user)+' ON CONFLICT(id) DO NOTHING').bind(input.id,body,body.toLowerCase(),user.id,now,now,replyToId,id,replyToId,replyToId,...guardArgs(user)),
+ WHERE c.id=? AND a.state='connected' AND (? IS NULL OR EXISTS(SELECT 1 FROM crm_messages m LEFT JOIN crm_messages canonical ON canonical.id=m.merged_into_id WHERE m.id=? AND m.conversation_id=c.id AND COALESCE(m.external_message_id,canonical.external_message_id) IS NOT NULL)) AND `+guard(user)+' ON CONFLICT(id) DO NOTHING').bind(input.id,body,body.toLowerCase(),user.id,now,now,replyToId,id,replyToId,replyToId,...guardArgs(user)),
     db.prepare(`INSERT INTO crm_outbox(message_id,state,retry_at) SELECT m.id,'pending',? FROM crm_messages m JOIN crm_conversations c ON c.id=m.conversation_id
  WHERE m.id=? AND c.id=? AND m.actor_id=? AND m.origin='crm' AND m.direction='out' AND m.body=? AND m.reply_to_id IS ? AND `+guard(user)+' ON CONFLICT(message_id) DO NOTHING').bind(now,input.id,id,user.id,body,replyToId,...guardArgs(user)),
     db.prepare('UPDATE crm_conversations AS c SET last_at=MAX(last_at,COALESCE((SELECT occurred_at FROM crm_messages WHERE id=? AND conversation_id=c.id),last_at)) WHERE c.id=? AND '+guard(user)).bind(input.id,id,...guardArgs(user))
