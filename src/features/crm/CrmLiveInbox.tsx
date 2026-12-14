@@ -37,7 +37,7 @@ export function useCrmThread(fetcher:Fetcher,id:string,connected:boolean,onRead?
  }
  useEffect(()=>{++sequence.current;lock.current=false;readThrough.current=0;loaded.current=null;setData(null);setError('');setLoading(false);if(id)void load();return()=>{++sequence.current;lock.current=false}},[fetcher,id])
  useEffect(()=>{if(!id||!connected)return;const t=setInterval(()=>{if(document.visibilityState==='visible')void load(false,true)},30000);return()=>clearInterval(t)},[fetcher,id,connected])
- return {data,error,loading,refresh:()=>load(false,true),older:()=>load(true)}
+ return {data:data?.conversation.id===id?data:null,error,loading,refresh:()=>load(false,true),older:()=>load(true)}
 }
 export function CrmComposer({fetcher,conversation,onSent,replyTo,onClearReply}:{fetcher:Fetcher;conversation:InboxConversation;onSent:()=>void;replyTo:InboxMessage|null;onClearReply:()=>void}){
  const [body,setBody]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[templateOpen,setTemplateOpen]=useState(false)
@@ -74,6 +74,6 @@ export function CrmLiveInbox({fetcher,isAdmin,open}:{fetcher:Fetcher;isAdmin:boo
 export function useCrmLeadInbox(fetcher:Fetcher,leadId:string|null){
  const [rows,setRows]=useState<InboxConversation[]>([]),[selected,setSelected]=useState(''),[error,setError]=useState('')
  useEffect(()=>{let alive=true;setRows([]);setSelected('');setError('');if(leadId)void api<InboxList>(fetcher,'inbox?leadId='+encodeURIComponent(leadId)).then(d=>{if(alive){setRows(d.conversations);setSelected(d.conversations[0]?.id||'')}}).catch(e=>{if(alive)setError(errorText(e))});return()=>{alive=false}},[fetcher,leadId])
- const active=rows.find(c=>c.id===selected),thread=useCrmThread(fetcher,selected,active?.accountState==='connected')
- return {rows,selected,setSelected,error:error||thread.error,thread}
+ const visible=rows.filter(c=>c.leadId===leadId),active=visible.find(c=>c.id===selected),thread=useCrmThread(fetcher,active?.id||'',active?.accountState==='connected')
+ return {rows:visible,selected:active?.id||'',setSelected,error:error||thread.error,thread}
 }
