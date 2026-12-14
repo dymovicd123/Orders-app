@@ -37,7 +37,7 @@ export async function handleCrmMediaRoute(db:D1Database,bucket:R2Bucket|undefine
   if(user.role!=='admin')return fail('Только для администратора.',403)
   const p=await request.json() as {budgetBytes?:number;hardLimit?:boolean;retentionDays?:number}
   if(!Number.isSafeInteger(p.budgetBytes)||Number(p.budgetBytes)<1000000||Number(p.budgetBytes)>1000000000000||typeof p.hardLimit!=='boolean'||!Number.isInteger(p.retentionDays)||Number(p.retentionDays)<0||Number(p.retentionDays)>3650)return fail('Проверьте настройки хранения.')
-  await db.prepare('UPDATE crm_media_policy SET budget_bytes=?,hard_limit=?,retention_days=? WHERE id=1').bind(p.budgetBytes,p.hardLimit?1:0,p.retentionDays).run()
+  await db.prepare('UPDATE crm_media_policy SET budget_bytes=?,hard_limit=?,retention_days=? WHERE id=1').bind(Number(p.budgetBytes),p.hardLimit?1:0,Number(p.retentionDays)).run()
   return ok({})
  }
  if(path==='/api/crm/media/files'&&method==='GET'){
