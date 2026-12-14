@@ -10,7 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: explicitly deploy CRM R2 20261214'
+    if: >-
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: explicitly deploy CRM R2 20261214'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
