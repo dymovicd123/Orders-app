@@ -1,4 +1,4 @@
-name: Branch2 CRM workspace redesign
+name: Branch2 mobile workspace release
 on:
   push:
     branches: [branch2]
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: release CRM workspace redesign 20261214'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: mobile workspace release 20261214'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -53,7 +53,7 @@ jobs:
         run: |
           set -e
           test -f scripts/test-crm-tasks-20261214.mjs
-          for f in scripts/test-crm*.mjs; do node "$f"; done
+          for f in scripts/test-crm*.mjs scripts/test-mobile-workspace-20261214.mjs scripts/test-wholesale-operation-ui-20261204.mjs scripts/test-stage5-sent-actions-ui-20261101.mjs; do node "$f"; done
           npm run build
       - name: Validate existing active Branch2 bindings and schema
         run: |

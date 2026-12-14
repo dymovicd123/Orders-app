@@ -136,3 +136,13 @@
  .mobile-order-workspace:not(.mobile-order-detail-open):not([data-mobile-mode=all]) .order-list-table :is(th,td){padding:6px 3px!important}
  .erp-shell .reports-main-filter-grid{grid-template-columns:minmax(0,1fr)!important}
 }
+
+@media(max-width:820px){
+ .mobile-order-workspace:not(.mobile-order-detail-open):not([data-mobile-mode=all]) .table-scrollbar-top,.mobile-order-detail-open .table-scrollbar-top{display:none!important}
+ .mobile-order-detail-open .mobile-order-open{display:none!important}
+ .mobile-order-workspace:not(.mobile-order-detail-open):not([data-mobile-mode=all]) .order-list-table{border-collapse:collapse!important}
+ .mobile-order-workspace:not(.mobile-order-detail-open):not([data-mobile-mode=all]) .order-list-table tr{display:table-row!important}
+ .erp-shell .erp-sidebar.is-mobile-open .erp-sidebar-scroll{padding-bottom:16px!important}
+ .erp-shell .erp-sidebar.is-mobile-open .erp-primary-nav-button.is-current{color:var(--app-mobile-accent)!important}
+ .erp-shell .erp-sidebar.is-mobile-open .erp-brand-title{color:var(--app-mobile-text)!important}
+}

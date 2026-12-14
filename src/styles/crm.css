@@ -163,3 +163,9 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
  .crm-shell .crm-chat-header .crm-mobile-chat-back{font-size:12px}
  .crm-shell .crm-customers-list{max-height:50dvh}
 }
+
+@media(max-width:760px){
+ .crm-shell .crm-sidebar-bottom:not(.crm-mobile-more-open):has(.crm-storage-warning){display:flex!important;flex:1 0 100%;justify-content:flex-start;padding:0}
+ .crm-shell .crm-sidebar-bottom:not(.crm-mobile-more-open) > :not(.crm-storage-warning){display:none!important}
+ .crm-shell .crm-sidebar-bottom .crm-storage-warning{max-width:100%;font-size:11px}
+}
