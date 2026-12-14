@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS crm_leads (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '',
  source TEXT NOT NULL CHECK(source IN ('manual','whatsapp','instagram','telegram','phone','other')),
  stage TEXT NOT NULL DEFAULT 'new' CHECK(stage IN ('new','working','contacted','offer','decision','won','lost')),
- owner_user_id INTEGER, subject TEXT NOT NULL DEFAULT '', next_action TEXT NOT NULL DEFAULT '',
+ owner_user_id INTEGER, search_text TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL DEFAULT '', next_action TEXT NOT NULL DEFAULT '',
  due_date TEXT NOT NULL DEFAULT '', loss_reason TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>0),
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
