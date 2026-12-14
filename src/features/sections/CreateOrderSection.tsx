@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {MobileFold} from '../../components/mobile/MobileWorkspace'
 import {readDraft,saveDraft} from '../../components/mobile/orderDraft'
 import {useEffect,useState,useRef} from 'react'
 import {CreativePicker} from '../target/CreativePicker'
@@ -70,7 +71,13 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     const timer=setTimeout(()=>setNotice(null),2200)
     return ()=>clearTimeout(timer)
   },[notice])
-  const notify=(message:string)=>setNotice({message,id:Date.now()})
+  const [browse,setBrowse]=useState(false)
+  function showBasket(){
+    setBrowse(false)
+    if(window.matchMedia('(max-width:820px)').matches)requestAnimationFrame(()=>
+      document.querySelector('.mobile-create-steps')?.scrollIntoView({block:'start',behavior:'instant'}))
+  }
+  const notify=(message:string)=>{setNotice({message,id:Date.now()});showBasket()}
   const deliveryTotal=(createDraft.deliveryExpenses||[]).reduce((sum:number,row:any)=>sum+(Number(row.amount)||0),0)
   const actualItems=createDraft.items.filter((item:any)=>item.catalogVariantId||String(item.productName||'').trim())
   const [editingIndex,setEditingIndex]=useState<number|null>(null)
@@ -254,7 +261,11 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                   
                 </div>
-                <div className="main-sale-workspace">
+                <div className="main-sale-workspace" data-basket={actualItems.length>0&&!browse&&editingIndex===null&&!pickerPending}>
+                  {actualItems.length>0&&editingIndex===null&&<button type="button" className="secondary mobile-basket-toggle"
+                    disabled={pickerPending} onClick={()=>{setBrowse(!browse);if(browse)showBasket()}}>
+                    {browse?'← В заказ · '+actualItems.length:'+ Добавить ещё товар'}
+                  </button>}
                   <div className="main-sale-picker-pane">
                     <MainClothingSourcePicker key={pickerRevision} wholesaleMode={wholesaleMode} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
                       onVariantsLoaded={setCatalogChoices}
@@ -300,7 +311,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       {item.workshopComment&&item.sourceType==='workshop'&&<p className="main-basket-comment">Цеху: {item.workshopComment}</p>}
                       <div className="main-basket-actions">
                         <button type="button" className="secondary compact" onClick={()=>{
-                          if(item.catalogVariantId)setEditingIndex(index)
+                          if(item.catalogVariantId){setEditingIndex(index);goStep(2)}
                           else editManual(index)
                         }}>Изменить товар</button>
                         <button type="button" className="ghost danger compact" onClick={()=>{removeCreateItem(index);setEditingIndex(null)}}>Убрать</button>
@@ -349,9 +360,11 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   </div>
               </section>
               <section className="order-step-card" data-create-step="3">
+                <MobileFold title={deliveryTotal?'Расход на доставку · '+formatMoney(deliveryTotal):'Добавить расход на доставку'} initial={deliveryTotal>0}>
                 <DeliveryExpenseFields step={4} entries={createDraft.deliveryExpenses||[]} methods={suggestionValues.paymentMethods}
                   defaultDate={createDraft.orderDate} disabled={orderBusy}
                   onChange={entries=>updateCreateDraft('deliveryExpenses',entries)}/>
+                </MobileFold>
               </section>
               <section className="order-step-card" data-create-step="4">
                 <div className="order-step-head">

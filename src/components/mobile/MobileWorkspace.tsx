@@ -46,7 +46,7 @@ export function MobileViewport() {
       frame = requestAnimationFrame(() => {
         const field = document.activeElement
         const typing = field instanceof HTMLElement && field.matches('input:not([type=checkbox],[type=radio]),textarea,[contenteditable=true]')
-        html.classList.toggle('phone-typing', typing)
+        html.classList.toggle('phone-typing', typing && (!!view && window.innerHeight-view.height>90 || window.innerHeight<530))
         const height = view?.height ?? window.innerHeight
         html.style.setProperty('--phone-height', height + 'px')
         html.style.setProperty('--phone-top', (view?.offsetTop || 0) + 'px')

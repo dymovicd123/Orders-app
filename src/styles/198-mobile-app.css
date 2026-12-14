@@ -6,7 +6,7 @@
  .erp-shell .order-panel-tabs:not(.mobile-order-nav-expanded)>button:not([data-order-panel=list]):not([data-order-panel=wholesale-list]):not([data-order-panel=create]):not([data-order-panel=wholesale-create]):not(.is-active):not(.mobile-order-nav-more){display:none!important}
  .erp-shell .order-panel-tabs .mobile-order-nav-more{display:inline-flex!important;align-items:center;justify-content:center}
  .erp-shell .order-panel-tabs>button{border-radius:8px!important;white-space:normal!important;min-height:40px!important;min-width:0!important}
- .erp-shell .order-panel-tabs.mobile-order-nav-expanded{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .erp-shell .orders-workspace-header .order-panel-tabs:is(.mobile-order-nav-expanded,:has(>button.is-active:not([data-order-panel=list],[data-order-panel=wholesale-list],[data-order-panel=create],[data-order-panel=wholesale-create]))){grid-template-columns:repeat(2,minmax(0,1fr))!important}
  .erp-shell .order-filter-card,.erp-shell .order-filter-card .orders-filter-panel{background:var(--app-mobile-panel)!important;border:0!important;box-shadow:none!important;padding:5px!important;gap:5px!important}
  .erp-shell .order-filter-card .orders-period-row{border:0!important;box-shadow:none!important;background:transparent!important}
  .erp-shell .orders-filter-title{display:none!important}
@@ -107,7 +107,7 @@
 .mobile-order-workspace[data-mobile-mode=custom][data-columns~="debt"] .order-list-table tr>[data-col=debt],
 .mobile-order-workspace[data-mobile-mode=custom][data-columns~="margin"] .order-list-table tr>[data-col=margin],
 .mobile-order-workspace[data-mobile-mode=custom][data-columns~="status"] .order-list-table tr>[data-col=status] {display:table-cell!important;width:auto!important}
- .mobile-order-workspace[data-mobile-mode=custom]:not(.mobile-order-detail-open) .order-list-table tr>[data-col=order] {width:34%!important}
+ .mobile-order-workspace[data-mobile-mode=custom]:not(.mobile-order-detail-open) .order-list-table tr>[data-col=order] {width:31%!important}
  .mobile-order-workspace[data-mobile-mode=custom] td :is(div,span,small,button,strong) {min-width:0!important;max-width:100%!important;white-space:normal!important;overflow-wrap:anywhere!important}
  .mobile-order-workspace[data-mobile-mode=custom] td .order-cell-stack {display:flex;flex-direction:column;gap:4px}
  .mobile-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1;gap:4px;border:1px solid var(--app-mobile-line);border-radius:12px;margin:8px 0;padding:8px}
@@ -149,6 +149,27 @@
  .mobile-order-screen .order-item-card{padding:8px!important;box-shadow:none!important;border-radius:7px!important}
  .mobile-order-command .mobile-dispatch {background:var(--app-mobile-accent)!important;color:var(--app-mobile-panel)!important}
  /* Editor / creation */
+ .erp-main .main-sale-workspace[data-basket=true]>.main-sale-picker-pane,
+ .erp-main .main-sale-workspace[data-basket=false]>.main-sale-basket {display:none!important}
+ .erp-main .main-sale-workspace .mobile-basket-toggle {display:block;width:100%;margin-bottom:6px}
+ .erp-main .main-sale-workspace {display:flex!important;flex-direction:column!important;gap:6px!important}
+ .erp-main .main-sale-workspace>.main-sale-basket {position:static!important;max-height:none!important;padding:6px!important}
+ .erp-main .main-sale-workspace>.main-sale-basket>button.primary {display:none!important}
+ .erp-main .clothing-source-model-row:has(.clothing-source-detail) .clothing-source-model:not(.is-open) {display:none!important}
+ .erp-main .clothing-source-model-grid:has(.clothing-source-detail) .clothing-source-model-row:not(:has(.clothing-source-detail)) {display:none!important}
+ .erp-main .clothing-source-detail-title button {flex-shrink:0;white-space:nowrap!important;padding-inline:4px!important}
+ .erp-main .clothing-source-detail-title {align-items:start!important}
+ .erp-main .clothing-source-detail-title small {display:none}
+ .erp-main .order-payment-card .mini-item-head {display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important}
+ .erp-main .order-payment-card .mini-item-head button {width:auto!important;padding:6px!important}
+ .erp-main #sale-payments .order-payment-grid {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ .erp-main #sale-payments .order-payment-grid>label:nth-child(2) {grid-column:1/-1;grid-row:2}
+ .erp-main .mobile-create-workspace .mobile-create-footer {bottom:var(--app-mobile-nav)!important;box-shadow:0 -4px 12px #0001}
+ .erp-main .mobile-create-workspace .mobile-create-footer button {flex:0 1 auto;min-width:62px!important}
+ .erp-main .mobile-create-workspace .mobile-create-footer button.primary {flex:1}
+ .erp-main .mobile-create-workspace .form-bottom-actions {position:static}
+ .erp-main .mobile-create-workspace:has(.clothing-source-inline) .mobile-create-footer {position:static}
+
  .erp-shell .order-step-card{padding:10px!important;min-width:0!important;max-width:100%!important}
  .erp-shell .order-step-head h3{font-size:16px!important;line-height:1.25!important}
  .erp-shell .order-step-head{gap:7px!important}
@@ -177,7 +198,11 @@
  .mobile-resume,.mobile-order-review {display:flex;gap:4px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:13px;color:var(--app-mobile-text);overflow-wrap:anywhere}
  .mobile-order-review {align-items:start;flex-direction:column;margin-top:8px}
  .mobile-resume button {color:var(--app-mobile-accent);background:transparent;border:0;padding:4px}
- .erp-main :is(.debt-target-summary,.editor-summary-grid,.order-amounts,.history-detail-grid,.order-payment-grid,.return-workspace-tabs,.order-create-totals) {grid-template-columns:repeat(2,minmax(0,1fr))!important;overflow-wrap:anywhere}
+ .erp-main .editor-summary {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:8px!important;overflow-wrap:anywhere;padding:8px!important}
+ .erp-main .editor-summary-head {display:flex!important;align-items:start!important;flex-wrap:wrap;gap:4px!important}
+ .erp-main .editor-summary-grid>div {padding:7px!important;min-width:0!important}
+ .erp-main .editor-summary-grid > div > span {font-size:12px!important;letter-spacing:0!important;text-transform:none!important;white-space:normal!important}
+ .erp-main :is(.editor-summary-grid,.order-amounts,.history-detail-grid,.order-payment-grid,.return-workspace-tabs,.order-create-totals) {grid-template-columns:repeat(2,minmax(0,1fr))!important;overflow-wrap:anywhere}
  .erp-main :is(.order-payment-grid,.history-filter-bar,.return-workspace-tabs,.order-item-head,.mini-item-head,.order-extra-actions,.debt-form-panel .mini-panel-actions,.order-table-actions) {flex-wrap:wrap!important;gap:6px!important}
  .erp-main .order-payment-grid>* {min-width:0!important;max-width:100%!important}
  .erp-main .order-step-card {overflow:visible!important}
