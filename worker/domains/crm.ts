@@ -1,3 +1,4 @@
+import {handleCrmMediaRoute} from './crm-media.ts'
 import {handleCrmInboxRoute} from './crm-inbox.ts'
 import {readCrmLeadCustomer} from './crm-customer-history.ts'
 import {json} from '../core/http.ts'
@@ -35,11 +36,12 @@ function fields(input:Record<string,unknown>){
  if(stage==='lost'&&!lossReason)error('Укажите причину закрытия.')
  return{name,phone,subject,nextAction,dueDate,lossReason:stage==='lost'?lossReason:'',stage:stage as CrmStage,source:source as CrmSource}
 }
-export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser|null):Promise<Response|null>{
+export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser|null,bucket?:R2Bucket):Promise<Response|null>{
  const url=new URL(request.url)
  if(!url.pathname.startsWith('/api/crm/'))return null
  if(!user)return response('Войдите в систему.',401)
  if(!canUseCrm(user))return response('CRM доступна администраторам и менеджерам по продажам.',403)
+ if(url.pathname.startsWith('/api/crm/media'))return handleCrmMediaRoute(db,bucket,request,user)
  if(url.pathname.startsWith('/api/crm/inbox'))return handleCrmInboxRoute(db,request,user)
  try{
  const method=request.method,path=url.pathname,s=scope(user)
