@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS crm_messages (
  direction TEXT NOT NULL CHECK(direction IN ('in','out')), body TEXT NOT NULL, search_text TEXT NOT NULL DEFAULT '',
  kind TEXT NOT NULL DEFAULT 'text' CHECK(kind IN ('text','image','video','audio','document','unsupported')),
  origin TEXT NOT NULL CHECK(origin IN ('provider','crm')), status TEXT NOT NULL CHECK(status IN ('received','queued','sent','delivered','read','failed','uncertain')),
- actor_id INTEGER, occurred_at TEXT NOT NULL, created_at TEXT NOT NULL, reply_to_id TEXT REFERENCES crm_messages(id),
+ actor_id INTEGER, occurred_at TEXT NOT NULL, created_at TEXT NOT NULL, reply_to_id TEXT REFERENCES crm_messages(id), merged_into_id TEXT REFERENCES crm_messages(id),
  UNIQUE(account_id,external_message_id)
 );
 CREATE INDEX IF NOT EXISTS idx_crm_messages_thread_seq ON crm_messages(conversation_id,seq DESC);
