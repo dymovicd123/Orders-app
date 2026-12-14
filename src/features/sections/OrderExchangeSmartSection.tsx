@@ -1,6 +1,7 @@
 // @ts-nocheck -- Exchange Set V2 is intentionally isolated from the legacy pair view while the old compatibility flow remains available.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ExchangeReplacementSelector } from '../orders/ExchangeReplacementSelector'
+import {SectionJump,MobileFold} from '../../components/mobile/MobileWorkspace'
 import {pickerKey} from '../orders/MainOrderSourcePicker'
 import '../../styles/193-exchange-set-v2.css'
 import '../inventory/views/warehouseReceiving.css'
@@ -230,7 +231,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
         <button className="secondary compact" type="button" onClick={() => setOrderPanel('list')}>К заказам</button>
       </div>
 
-      <div className="warehouse-receiving-hint">
+      <MobileFold title="Приёмка обменов"><div className="warehouse-receiving-hint">
         <p>Приёмку старых вещей по обменам проводит завсклад в разделе «Склад → Приёмка товаров → Обмены».
           {Number(exchangePendingInbox.pendingQuantity || 0) > 0 ? ` Ожидают получения: ${exchangePendingInbox.pendingQuantity} шт.` : ''}
         </p>
@@ -238,6 +239,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
           onClick={() => openWarehouseReceiving('exchange')}>К приёмке обменов</button> : null}
       </div>
 
+      </MobileFold>
       {!exchangeSelectedOrder ? (
         <section className="exchange-set-empty-start">
           <strong>Откройте обмен у нужного заказа</strong>
@@ -246,6 +248,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
         </section>
       ) : (
         <section className="exchange-set-workspace" ref={exchangeFormRef}>
+          <SectionJump sections={[[ "swap-old","Товар" ],["swap-new","Замена"],["swap-money","Деньги"],["swap-final","Итог"]]}/>
           <div className="exchange-order-context">
             <div>
               <span>Заказ</span>
@@ -258,7 +261,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
           </div>
           {recordedDebt !== Math.max(0,currentTotal-currentNetPaid) ? <p role="note">В заказе записан долг {formatMoney(recordedDebt)}. После возвратов к зачёту осталось {formatMoney(currentNetPaid)}. Расчёт обмена ниже учитывает возвраты и выбранные товары; запись заказа до сохранения не меняется.</p> : null}
 
-          <section className="exchange-set-step">
+          <section id="swap-old" className="exchange-set-step">
             <div className="exchange-set-section-head">
               <div><span className="exchange-set-kicker">1 · Старые товары</span><h3>Что убираем из заказа</h3><p>Выберите товары из этого заказа и нужное количество.</p></div>
             </div>
@@ -317,7 +320,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
             </div>
           </section>
 
-          <section className="exchange-set-step">
+          <section id="swap-new" className="exchange-set-step">
             <div className="exchange-set-section-head">
               <div><span className="exchange-set-kicker">2 · Клиент получает</span><h3>Что выдаём взамен</h3><p>Выберите точную вещь из того же каталога, что и при создании заказа. Затем укажите отправку и проверьте цену.</p></div>
             </div>
@@ -332,6 +335,8 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
                 onApply={patch=>{
                   applyExchangeSetNewItemPatch(replacementIndex,patch)
                   setActiveReplacementKey(null)
+                  if (window.matchMedia('(max-width:820px)').matches)
+                    requestAnimationFrame(()=>document.getElementById('swap-line-'+replacementIndex)?.scrollIntoView({block:'start'}))
                 }}
               />
             </div>}
@@ -353,7 +358,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
                 const physicalShortage = Boolean(item.shipmentState === 'sent' && availability?.canObservePhysical && Number(availability.currentPhysical || 0) < batchRequired)
                 const observationOwner = matchingIndexes[0] === index
                 return (
-                  <div className="exchange-new-card" key={entry.draftKey}>
+                  <div id={'swap-line-'+index} className="exchange-new-card" key={entry.draftKey}>
                     <div className="exchange-new-card-head">
                       <div><strong>Новая вещь {index + 1}</strong></div>
                       <button className="ghost danger compact" type="button" onClick={() => {
@@ -448,7 +453,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
             </div>
           </section>
 
-          <section className="exchange-set-step exchange-money-step">
+          <section id="swap-money" className="exchange-set-step exchange-money-step">
             <div className="exchange-set-section-head"><div><span className="exchange-set-kicker">3 · Деньги</span><h3>Расчёт после обмена</h3><p>Система сравнила новый итог заказа с деньгами, оставшимися после предыдущих возвратов.</p></div></div>
             <div className="exchange-money-result">
               <div className="exchange-money-result-main"><span>Новый итог заказа</span><strong>{formatMoney(projectedTotal)}</strong></div>
@@ -527,7 +532,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
             )}
           </section>
 
-          <section className="exchange-final-summary exchange-final-summary-compact">
+          <section id="swap-final" className="exchange-final-summary exchange-final-summary-compact">
             <div className="exchange-final-summary-head"><span className="exchange-set-kicker">Готово к сохранению</span><h3>Провести обмен</h3></div>
             <div className="exchange-final-checkline">
               <span>Убираем <strong>{removedQuantity} шт.</strong></span>

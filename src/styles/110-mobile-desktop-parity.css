@@ -32,7 +32,7 @@
   .mobile-return {display:inline-flex;align-items:center}
   .mobile-field {display:grid;gap:4px;font-size:13px;font-weight:600;min-width:0}
   .mobile-field select {display:block;width:100%;font-weight:600}
-  #editor [id^=edit-] {scroll-margin-top:60px}
+  #editor [id^=edit-],#order-exchange [id^=swap-],.return-v2-panel [id^=return-] {scroll-margin-top:60px}
 
   @layer phone {
     html,body,#root {overflow-x:clip!important;overflow-y:visible!important}
@@ -85,7 +85,7 @@
     }
     :is(.erp-shell,.crm-shell,.target-only,.auth-shell) :is(input[type=date],input[type=month],input[type=datetime-local]) {width:100%!important;font-size:14px!important;padding-inline:5px!important}
     :is(.erp-shell,.crm-shell,.target-only,.auth-shell) :is(label,button) {min-width:0!important;overflow-wrap:anywhere!important}
-    :is(.erp-shell,.crm-shell,.target-only,.auth-shell) button:not(.mobile-order-open,.mobile-order-mode button,.mobile-app-nav button,.crm-nav button,.choice-pill,.day-cell) {
+    :is(.erp-shell,.crm-shell,.target-only,.auth-shell) button:not(.mobile-order-open,.mobile-order-mode button,.mobile-app-nav button,.crm-nav button,.mobile-jump button,.mobile-detail-tabs button,.order-panel-tabs button,.clothing-source-detail-title button,.choice-pill,.day-cell) {
       min-height:41px!important;max-width:100%!important;white-space:normal!important;line-height:1.25!important;font-size:14px!important;letter-spacing:normal!important;text-transform:none!important;box-shadow:none!important;border-radius:10px!important
     }
     .erp-main :is(.form-grid,.filter-row,.editor-columns,.subgrid,.inventory-layout,.inventory-toolbar,.inventory-free-picker-grid,.inventory-picker-toolbar,.inventory-matrix-flexible-form,.catalog-product-form-v2,.catalog-product-edit-strip,.catalog-variant-form-grid-v2,.clients-toolbar,.team-editor-grid,.workshop-filters) {grid-template-columns:minmax(0,1fr)!important;gap:10px!important}
@@ -93,6 +93,7 @@
     .erp-main :is(.actions,.modal-actions)>button {flex:1 1 auto!important}
     .erp-main :is(.manager-picker-menu,.smart-picker-menu) {width:100%!important;min-width:0!important;max-width:100%!important;left:0!important;right:auto!important;max-height:min(45dvh,calc(var(--phone-height,100dvh) * .52))!important;overflow:auto!important}
     :is(.erp-shell,.crm-shell,.target-only) :is(.table-shell,.clients-scroll-table,.linked-table-scroll,.workshop-table-shell,.target-table,.report-table-scroll) {max-width:100%!important;min-width:0!important;overflow:auto!important;overscroll-behavior-inline:contain!important;touch-action:pan-x pan-y!important}
+    .erp-main :is(#editor,#order-exchange,.exchange-set-workspace,.return-v2-panel,.mobile-create-workspace) {overflow:visible!important}
     .erp-shell .table-shell:not(.orders-table-shell) :is(td,th) {font-size:13px!important;line-height:1.4!important;padding:9px 8px!important;font-variant-numeric:tabular-nums!important}
     .erp-main .table-shell:not(.orders-table-shell) tr>:last-child:not(:first-child){position:static!important}
     :is(.modal-backdrop,.order-stock-handover-backdrop,.dds-modal-backdrop,.action-confirmation-backdrop,.inventory-calm-detail-backdrop) {z-index:105!important;position:fixed!important;top:var(--phone-top,0px)!important;height:var(--phone-height,100dvh)!important;align-items:flex-end!important;padding:6px!important;overflow-y:auto!important}

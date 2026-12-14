@@ -3,7 +3,7 @@ import {OrderCreativeCorrection} from '../target/CreativePicker'
 import {useState} from 'react'
 import { projectOrderOperationalState } from '../../app/orderOperationalProjection'
 import {ItemizedOrderEditorWorkspace} from '../orders/ItemizedOrderEditorWorkspace'
-import {SectionJump} from '../../components/mobile/MobileWorkspace'
+import {SectionJump,MobileFold} from '../../components/mobile/MobileWorkspace'
 type SectionContext = Record<string, any>
 
 export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
@@ -93,6 +93,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
               </div>
               {selectedOrder && editorDraft ? (
                 <>
+                  <MobileFold title={'Сводка · '+(selectedOrder.customer_name||selectedOrder.external_id)}>
                   <div className="card-meta">
                     {itemizedMode
                       ? compositionLockedAfterShipping
@@ -140,6 +141,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
                     </div>
                   </div>
     
+                  </MobileFold>
                   <SectionJump sections={[[ "edit-contact","Клиент" ],["edit-items","Товары"],["edit-pay","Оплаты"],["edit-save","Итог"]]}/>
                   <section id="edit-contact" className="order-step-card">
                     <div className="order-step-head"><div className="order-step-index">1</div><div><h3>Клиент и условия заказа</h3></div></div>

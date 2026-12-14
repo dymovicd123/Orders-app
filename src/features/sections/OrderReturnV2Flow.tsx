@@ -1,3 +1,4 @@
+import {SectionJump} from '../../components/mobile/MobileWorkspace'
 import {ReturnV2PaymentRow,ReturnV2SplitPayment,validSplit,splitMoneyParts,type SplitMoneyDraft} from './ReturnV2SplitPayment'
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {OrderReturnV2Cancellation} from './OrderReturnV2Cancellation'
@@ -283,7 +284,8 @@ export function OrderReturnV2Flow({
       <label><input type="checkbox" checked={historyConfirmed} disabled={busy||unknownResult} onChange={e=>{setHistoryConfirmed(e.target.checked);requestRef.current=''}}/> Подтверждаю сверку прежнего полного возврата.</label>
       <button className="primary" type="button" disabled={busy||!historyConfirmed} onClick={()=>void submit()}>{busy?'Сохраняю...':unknownResult?'Проверить прежнее сохранение':'Учесть старый возврат'}</button>
     </div>:null}
-   <div className="return-v2-items-title">
+   {eligible&&selectedQuantity>0&&<SectionJump sections={[[ "return-lines","Товары" ],["return-money","Выплата"],["return-end","Итог"]]}/>}
+   <div id="return-lines" className="return-v2-items-title">
       <strong><span className="return-v2-step-number">1</span> Какие товары возвращаем</strong>
       <span>{lines.filter(line=>!line.requiresReview&&money(selections[line.orderItemId])>0).length} из {lines.length} выбрано</span>
    </div>
@@ -341,7 +343,7 @@ export function OrderReturnV2Flow({
      })}
    </div>
       {(eligible||preview?.cancellation?.refundAmount)&&!availableMethods.length&&<div role="status" className="field-hint">{methodsState==='error'?<>Не удалось загрузить способы оплаты. <button type="button" className="secondary compact" onClick={()=>setMethodsRetry(v=>v+1)}>Повторить загрузку</button></>:'Загрузка способов оплаты…'}</div>}
-   {eligible?<div className="mini-item order-payment-card">
+   {eligible?<div id="return-money" className="mini-item order-payment-card">
       <div className="mini-item-head"><strong><span className="return-v2-step-number">2</span> Сколько денег возвращаем</strong></div>
       <ReturnV2PaymentRow method={refundMethod} amount={primaryAmount} onMethod={value=>{if(busy||committed||unknownResult)return;setRefundMethod(value);requestRef.current=''}} onAmount={value=>{if(busy||committed||unknownResult)return;setManualRefund(true);setPrimaryAmount(value);requestRef.current=''}} max={maxRefund} disabled={busy||Boolean(committed)||unknownResult} index={1} SmartPickerInput={SmartPickerInput} paymentMethods={availableMethods}/>
       <ReturnV2SplitPayment max={maxRefund} split={split} onChange={value=>{if(busy||committed||unknownResult)return;setManualRefund(true);if(value===null)setPrimaryAmount(refundAmount);setSplit(value);requestRef.current=''}} disabled={busy||Boolean(committed)||unknownResult} SmartPickerInput={SmartPickerInput} paymentMethods={availableMethods}/>
@@ -360,7 +362,7 @@ export function OrderReturnV2Flow({
       </div>
    </div>:null}
    {eligible&&selectedQuantity>0?<div className="return-v2-final-check" role="note">
-       <strong><span className="return-v2-step-number">3</span> Проверьте перед сохранением</strong>
+       <strong id="return-end"><span className="return-v2-step-number">3</span> Проверьте перед сохранением</strong>
        <span>Возврат изменит покупку и учёт денег. Только фактически полученный товар можно сразу принять в остатки.</span>
        {projectedOverpay>0?<span className="return-v2-final-warning">После этой выплаты нужно будет вернуть клиенту ещё {formatMoney(projectedOverpay)} ₸.</span>:null}
        {projectedDebt>0?<span className="return-v2-final-warning">После возврата долг клиента составит {formatMoney(projectedDebt)} ₸.</span>:null}
