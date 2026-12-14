@@ -15,6 +15,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     apiFetch,
     wholesaleMode = false,
     wholesaleCreateEnabled = false,
+    onReturnCrmDeal,
     addCreateItem,
     addCreatePayment,
     applyCreateProductPick,
@@ -151,6 +152,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 </div>
               </div>
     
+              {!wholesaleMode&&createDraft.crmLeadId&&<div className="order-step-card" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><div><strong>Заказ из CRM · {createDraft.crmLeadName||"Сделка"}</strong><div className="card-meta">Связь сохранится после оформления заказа.</div></div><button type="button" className="secondary compact" disabled={orderBusy} onClick={()=>onReturnCrmDeal?.(createDraft.crmLeadId)}>Вернуться в сделку</button></div>}
               <section className="order-step-card" id="sale-client-details">
                 <div className="order-step-head">
                   <div className="order-step-index">1</div>
