@@ -268,6 +268,7 @@ export function createOrderCreationActions({
         ...(deliveryExpenses.length ? {deliveryExpenses} : {}),
         orderDate: createDraft.orderDate,
         ...(wholesale ? {salesChannel:'wholesale' as const} : {managerId: createDraft.managerId || undefined,managerName: createDraft.managerName}),
+        ...(!wholesale&&createDraft.crmLeadId?{crmLeadId:createDraft.crmLeadId}:{}),
         customerPhone: createDraft.customerPhone,
         customerName: String(createDraft.customerName || '').trim(),
         ...(!wholesale?{creativeChoice:createDraft.creativeChoice}:{}),
