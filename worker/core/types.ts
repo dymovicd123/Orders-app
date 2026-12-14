@@ -14,6 +14,7 @@ export interface Env {
 
 
 export type OrderInput = {
+  crmLeadId?: string;
   creativeChoice?: string;
   salesChannel?: 'retail' | 'wholesale';
   requestId?: string;
