@@ -21,7 +21,7 @@ createRoot(document.getElementById('root')).render(<CrmSection apiFetch={apiFetc
 const bundle=await build({stdin:{contents:fixture,sourcefile:'crm-fixture.jsx',resolveDir:process.cwd(),loader:'jsx'},bundle:true,platform:'browser',format:'iife',outdir:dir,write:false,target:'chrome120',jsx:'automatic',logLevel:'error'})
 for(const f of bundle.outputFiles)fs.writeFileSync(path.join(dir,f.path.endsWith('.js')?'bundle.js':'bundle.css'),f.contents)
 const checks=String.raw`
-const q=s=>document.querySelector(s),btn=t=>[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===t),wait=n=>new Promise(r=>setTimeout(r,n)),check=(v,m)=>{if(!v)throw Error(m)}
+const q=s=>document.querySelector(s),btn=t=>[...document.querySelectorAll('button')].find(x=>(x.getAttribute('aria-label')||x.textContent.trim())===t),wait=n=>new Promise(r=>setTimeout(r,n)),check=(v,m)=>{if(!v)throw Error(m)}
 const until=async(fn,msg)=>{for(let i=0;i<60;i++){if(fn())return;await wait(50)}throw Error(msg)}
 const click=async(t)=>{await until(()=>btn(t)&&!btn(t).disabled,'button not ready '+t);btn(t).click();await wait(50)}
 const inputFor=(label)=>[...document.querySelectorAll('label')].filter(l=>l.firstChild?.textContent?.trim()===label).find(l=>l.getClientRects().length>0)?.querySelector('input,select,textarea')
