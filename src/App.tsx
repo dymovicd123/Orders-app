@@ -373,6 +373,7 @@ function App() {
     try {
       const finishAuthenticated = async (user: AuthUser, message: string) => {
         if (!user.mustChangePassword) await offerBrowserPasswordSave(authLogin, authPassword)
+        if (sectorFromHash(window.location.hash) === 'crm') window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + '#orders')
         setAuthUser(user)
         setAuthHasUsers(true)
         setAuthPassword('')
@@ -424,6 +425,7 @@ function App() {
         })
         const statusData = await readJsonResponse<AuthStatusResponse>(statusResponse, 'Проверка созданного администратора', { allowHttpError: true })
         if (statusResponse.ok && statusData.user) {
+          if (sectorFromHash(window.location.hash) === 'crm') window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + '#orders')
           setAuthUser(statusData.user)
           setAuthPassword('')
           setMessage('Администратор уже был создан. Текущая сессия восстановлена.')
@@ -452,6 +454,7 @@ function App() {
         signal: controller.signal,
       })
       await readJsonResponse(response, 'Выход')
+      if (sectorFromHash(window.location.hash) === 'crm') window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + '#orders')
       setAuthUser(null)
       setAuthUsersOpen(false)
       setPasswordChangeOpen(false)

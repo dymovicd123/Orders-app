@@ -48,6 +48,13 @@ assert(!app.includes('setActiveSector(\'finance\')'), 'Manager business flow may
 assert(!workspaceModules.some(item=>item.id==='crm'), 'CRM must not be an ordinary order workspace module')
 assert(canOpenWorkspaceSector('manager','crm')&&gate.includes("nextSector==='crm'&&!canUseCrm(authUser)"), 'CRM deep links require separate employee-role gate')
 assert(app.includes("if(activeSector==='crm'&&canUseCrm(authUser))return <Suspense")&&app.includes('href="#crm"'), 'CRM must own its shell and have a workspace switch')
+const utils = readFileSync('src/app/utils.ts','utf8')
+const hashResolver=utils.slice(utils.indexOf('export function sectorFromHash('),utils.indexOf('export function createEmptyInventoryItem('))
+assert(/case 'orders':\s*default:\s*return 'orders'/.test(hashResolver),'Root must open orders')
+const reset="if (sectorFromHash(window.location.hash) === 'crm') window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search + '#orders')"
+assert(app.slice(app.indexOf('const submitAuth ='),app.indexOf('const logout =')).split(reset).length===3,'Fresh login/setup must default to orders rather than CRM')
+assert(app.slice(app.indexOf('const logout ='),app.indexOf('const logout =')+1800).includes(reset),'CRM logout must reset startup workspace')
+assert(!gate.includes(reset),'Authenticated CRM navigation and refresh must remain available')
 // Existing ERP roles and operational workspaces stay unchanged.
 
 // The archive preview remains a separate, non-destructive confirmation UI.
