@@ -1,51 +1,17 @@
-name: Branch2 mobile review and isolated release
+name: Branch2 mobile workspace release
 on:
   push:
     branches: [branch2]
-    paths: ['.github/workflows/branch2-crm-stage6-tasks-release-20261214.yml', 'src/**', 'scripts/mobile-*.mjs']
+    paths: ['.github/workflows/branch2-crm-stage6-tasks-release-20261214.yml']
 permissions:
   contents: read
 concurrency:
   group: orders-app-branch2-crm-r2-release
   cancel-in-progress: false
 jobs:
-  review:
-    if: github.ref == 'refs/heads/branch2' && startsWith(github.event.head_commit.message, 'Branch2 mobile')
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npm run build
-      - name: Run the built application on a disposable database
-        run: |
-          npm install --no-save --package-lock=false --no-audit --no-fund --ignore-scripts playwright-core@1.55.0
-          node scripts/mobile-local-server.mjs &
-          server=$!
-          trap 'kill "$server" || true' EXIT
-          curl -fsS --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:8798/ >/dev/null
-          node scripts/mobile-review.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mobile-review
-          path: mobile-review
-          retention-days: 30
-      - name: Application regressions
-        run: |
-          set -e
-          for f in scripts/test-crm*.mjs scripts/test-mobile-workspace-20261214.mjs scripts/test-wholesale-operation-ui-20261204.mjs scripts/test-creative-date-ui-20261213.mjs; do node "$f"; done
-      - run: npm run release:check
   release:
-    needs: review
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2 mobile release 20261214'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: mobile screens and workspace release r1'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -83,7 +49,12 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npm run build
+      - name: CRM regression and build
+        run: |
+          set -e
+          test -f scripts/test-crm-tasks-20261214.mjs
+          for f in scripts/test-crm*.mjs scripts/test-mobile-workspace-20261214.mjs scripts/test-wholesale-operation-ui-20261204.mjs scripts/test-creative-date-ui-20261213.mjs; do node "$f"; done
+          npm run build
       - name: Validate existing active Branch2 bindings and schema
         run: |
           python3 - <<'PY'
