@@ -7,7 +7,7 @@ export function createDemoStorage(){
   {id:'demo-file-3',name:'Голосовое сообщение.ogg',mime:'audio/ogg',kind:'audio',bytes:600000,contactName:'Мадина',conversationId:'demo-4',references:1,protected:false,state:'ready',createdAt:stamp(15)},
   {id:'demo-file-4',name:'Каталог.pdf',mime:'application/pdf',kind:'document',bytes:9000000,contactName:'Алия',conversationId:'demo-5',references:2,protected:true,state:'ready',createdAt:stamp(2)}
  ]
- let budget=60000000,hard=true,retention=90
+ let budget=65000000,hard=true,retention=90
  const files=new Map(fixtures.map(f=>[f.id,f]))
  const listeners=new Set<()=>void>()
  const changed=()=>{for(const fn of listeners)fn()}
