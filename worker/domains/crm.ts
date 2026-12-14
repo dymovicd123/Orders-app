@@ -1,0 +1,97 @@
+import {json} from '../core/http.ts'
+import type {AuthUser} from '../core/types.ts'
+import {canUseCrm,crmStages,crmSources,crmClosed,type CrmStage,type CrmSource,type CrmLead,type CrmEvent,type CrmOwner} from '../../shared/crm.ts'
+
+const leadProjection=`l.id,l.name,l.phone,l.source,l.stage,l.owner_user_id AS ownerId,
+ COALESCE(NULLIF(u.display_name,''),u.login,'') AS ownerName,l.subject,l.next_action AS nextAction,
+ l.due_date AS dueDate,l.loss_reason AS lossReason,l.revision,l.created_at AS createdAt,l.updated_at AS updatedAt`
+const leadFrom=' FROM crm_leads l LEFT JOIN app_users u ON u.id=l.owner_user_id '
+const ownerSql=`SELECT u.id,COALESCE(NULLIF(u.display_name,''),u.login) AS name FROM app_users u
+ JOIN managers m ON m.id=u.manager_id WHERE u.is_active=1 AND u.role='manager' AND m.is_active=1 AND m.role='Менеджер'`
+const response=(message:string,status:number)=>json({ok:false,message},{status})
+const error=(message:string)=>{throw Object.assign(new Error(message),{status:400})}
+const field=(v:unknown,max:number,label:string)=>{if(typeof v!=='string'||v.trim().length>max)error('Проверьте поле «'+label+'».');return (v as string).trim()}
+const isId=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v)
+const pageOffset=(v:string|null)=>{const n=Number(v||0);if(!Number.isSafeInteger(n)||n<0||n>100000)error('Неверная страница.');return n}
+const businessDate=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+const asDate=(v:unknown)=>{const s=field(v,10,'Дата контакта');if(s&&(!/^\d{4}-\d{2}-\d{2}$/.test(s)||!Number.isFinite(Date.parse(s))||new Date(s).toISOString().slice(0,10)!==s))error('Неверная дата контакта.');return s}
+const scope=(user:AuthUser)=>user.role==='admin'?{sql:'1=1',args:[] as number[]}:{sql:'l.owner_user_id=?',args:[user.id]}
+async function getLead(db:D1Database,user:AuthUser,id:string){const s=scope(user);return db.prepare('SELECT '+leadProjection+leadFrom+'WHERE l.id=? AND '+s.sql).bind(id,...s.args).first<CrmLead>()}
+async function owner(db:D1Database,user:AuthUser,v:unknown){
+ if(user.role!=='admin')return user.id
+ if(v===null||v===undefined)return null
+ if(typeof v!=='number'||!Number.isSafeInteger(v)||v<=0)error('Выберите ответственного.')
+ const found=await db.prepare(ownerSql+' AND u.id=?').bind(v).first<CrmOwner>()
+ if(!found)error('Ответственный не является активным менеджером.')
+ return v as number
+}
+function fields(input:Record<string,unknown>){
+ const name=field(input.name,160,'Имя'),phone=field(input.phone??'',80,'Контакт'),subject=field(input.subject??'',250,'Запрос'),nextAction=field(input.nextAction??'',250,'Следующее действие'),dueDate=asDate(input.dueDate??''),lossReason=field(input.lossReason??'',250,'Причина закрытия')
+ if(!name)error('Укажите имя или название обращения.')
+ const stage=input.stage??'new',source=input.source??'manual'
+ if(!crmStages.some(s=>s[0]===stage)||!crmSources.some(s=>s[0]===source))error('Неизвестный этап или источник.')
+ if(stage==='lost'&&!lossReason)error('Укажите причину закрытия.')
+ return{name,phone,subject,nextAction,dueDate,lossReason:stage==='lost'?lossReason:'',stage:stage as CrmStage,source:source as CrmSource}
+}
+export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser|null):Promise<Response|null>{
+ const url=new URL(request.url)
+ if(!url.pathname.startsWith('/api/crm/'))return null
+ if(!user)return response('Войдите в систему.',401)
+ if(!canUseCrm(user))return response('CRM доступна администраторам и менеджерам по продажам.',403)
+ try{
+ const method=request.method,path=url.pathname,s=scope(user)
+ if(path==='/api/crm/leads'&&method==='GET'){
+  const q=(url.searchParams.get('q')||'').trim().slice(0,160),status=url.searchParams.get('status')||'active',source=url.searchParams.get('source')||'',task=url.searchParams.get('task')||'',offset=pageOffset(url.searchParams.get('offset')),ownerFilter=url.searchParams.get('owner')||''
+  const clauses=[s.sql],args:(string|number)[]=[...s.args]
+  if(status==='active')clauses.push("l.stage NOT IN ('won','lost')")
+  else if(status==='closed')clauses.push("l.stage IN ('won','lost')")
+  else if(status!=='all')error('Неверный статус.')
+  if(source){if(!crmSources.some(x=>x[0]===source))error('Неверный источник.');clauses.push('l.source=?');args.push(source)}
+  if(ownerFilter){if(user.role!=='admin')return response('Недостаточно прав.',403);if(ownerFilter==='unassigned')clauses.push('l.owner_user_id IS NULL');else{const n=Number(ownerFilter);if(!Number.isSafeInteger(n)||n<=0)error('Неверный ответственный.');clauses.push('l.owner_user_id=?');args.push(n)}}
+  if(task){if(!['today','overdue','upcoming'].includes(task))error('Неверный срок.');clauses.push("l.stage NOT IN ('won','lost') AND l.due_date<>'' AND l.due_date "+(task==='today'?'=':task==='overdue'?'<':'>')+' ?');args.push(businessDate())}
+  if(q){clauses.push("(instr(lower(l.name),lower(?))>0 OR instr(l.phone,?)>0 OR instr(lower(l.subject),lower(?))>0)");args.push(q,q,q)}
+  const where='WHERE '+clauses.join(' AND '),limit=100
+  const [rows,counts,owners]=await Promise.all([
+   db.prepare('SELECT '+leadProjection+leadFrom+where+' ORDER BY l.updated_at DESC,l.id LIMIT ? OFFSET ?').bind(...args,limit+1,offset).all<CrmLead>(),
+   db.prepare('SELECT l.stage,COUNT(*) AS n FROM crm_leads l '+where+' GROUP BY l.stage').bind(...args).all<{stage:CrmStage;n:number}>(),
+   user.role==='admin'?db.prepare(ownerSql+' ORDER BY name,u.id').all<CrmOwner>():Promise.resolve({results:[{id:user.id,name:user.displayName||user.login}]})
+  ])
+  const result=rows.results||[],byStage=Object.fromEntries((counts.results||[]).map(x=>[x.stage,x.n]))
+  return json({ok:true,leads:result.slice(0,limit),owners:owners.results||[],counts:byStage,total:(counts.results||[]).reduce((n,x)=>n+x.n,0),hasMore:result.length>limit})
+ }
+ if(path==='/api/crm/leads'&&method==='POST'){
+  const input=await request.json() as Record<string,unknown>;if(!isId(input.id))error('Неверный идентификатор обращения.')
+  const f=fields({...input,stage:'new'}),assigned=await owner(db,user,input.ownerId),now=new Date().toISOString()
+  await db.prepare(`INSERT INTO crm_leads(id,name,phone,source,stage,owner_user_id,subject,next_action,due_date,loss_reason,created_at,updated_at,actor_id,actor_name)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).bind(input.id,f.name,f.phone,f.source,f.stage,assigned,f.subject,f.nextAction,f.dueDate,'',now,now,user.id,user.displayName||user.login).run()
+  const lead=await getLead(db,user,input.id as string);return lead?json({ok:true,lead}):response('Обращение недоступно.',404)
+ }
+ const match=path.match(/^\/api\/crm\/leads\/([^/]+)(\/notes)?$/)
+ if(!match||!isId(match[1]))return response('Обращение не найдено.',404)
+ const id=match[1],lead=await getLead(db,user,id)
+ if(!lead)return response('Обращение не найдено.',404)
+ if(match[2]&&method==='POST'){
+  const input=await request.json() as Record<string,unknown>;if(!isId(input.id))error('Неверный идентификатор заметки.')
+  const body=field(input.body,3000,'Заметка');if(!body)error('Введите заметку.')
+  await db.prepare(`INSERT INTO crm_events(id,lead_id,kind,actor_id,actor_name,body,created_at)
+   SELECT ?,l.id,'note',?,?,?,? FROM crm_leads l WHERE l.id=? AND `+s.sql+' ON CONFLICT(id) DO NOTHING').bind(input.id,user.id,user.displayName||user.login,body,new Date().toISOString(),id,...s.args).run()
+  const saved=await db.prepare('SELECT id FROM crm_events WHERE id=? AND lead_id=? AND actor_id=?').bind(input.id,id,user.id).first()
+  return saved?json({ok:true}):response('Заметка не сохранена.',409)
+ }
+ if(!match[2]&&method==='GET'){
+  const offset=pageOffset(url.searchParams.get('offset')),limit=50
+  const rows=await db.prepare(`SELECT e.id,e.kind,e.actor_name AS actorName,e.body,e.from_stage AS fromStage,e.to_stage AS toStage,e.from_owner AS fromOwner,e.to_owner AS toOwner,e.created_at AS createdAt FROM crm_events e JOIN crm_leads l ON l.id=e.lead_id WHERE e.lead_id=? AND `+s.sql+' ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?').bind(id,...s.args,limit+1,offset).all<CrmEvent>()
+  return json({ok:true,lead,events:(rows.results||[]).slice(0,limit),hasMore:(rows.results||[]).length>limit})
+ }
+ if(!match[2]&&method==='PATCH'){
+  const input=await request.json() as Record<string,unknown>
+  if(input.revision!==lead.revision)return response('Обращение уже изменено. Обновите карточку.',409)
+  const f=fields({...lead,...input}),assigned=input.ownerId===undefined?lead.ownerId:await owner(db,user,input.ownerId)
+  if(user.role!=='admin'&&input.ownerId!==undefined&&input.ownerId!==user.id)return response('Назначение ответственного доступно администратору.',403)
+  const result=await db.prepare(`UPDATE crm_leads AS l SET name=?,phone=?,source=?,stage=?,owner_user_id=?,subject=?,next_action=?,due_date=?,loss_reason=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND `+s.sql).bind(f.name,f.phone,f.source,f.stage,assigned,f.subject,crmClosed(f.stage)?'':f.nextAction,crmClosed(f.stage)?'':f.dueDate,f.lossReason,new Date().toISOString(),user.id,user.displayName||user.login,id,lead.revision,...s.args).run()
+  if(result.meta.changes!==1)return response('Обращение уже изменено. Обновите карточку.',409)
+  return json({ok:true,lead:await getLead(db,user,id)})
+ }
+ return response('Действие не поддерживается.',405)
+ }catch(e){if(e instanceof SyntaxError)return response('Неверные данные запроса.',400);if(e&&typeof e==='object'&&'status' in e&&e.status===400)return response((e as Error).message,400);console.error('CRM request failed');return response('Не удалось выполнить запрос CRM.',503)}
+}
