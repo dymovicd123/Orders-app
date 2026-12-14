@@ -10,6 +10,10 @@ on:
       - 'src/styles/crm.css'
       - 'scripts/test-crm-foundation-20261214.mjs'
       - 'scripts/test-crm-ui-20261214.mjs'
+      - 'scripts/test-crm-orders-20261214.mjs'
+      - 'worker/domains/crm-order-links.ts'
+      - 'worker/domains/crm-customer-history.ts'
+      - 'migrations/0156_crm_order_links.sql'
       - 'worker/domains/target.ts'
       - 'worker/domains/target-creatives.ts'
       - 'shared/creativeMetrics.ts'
@@ -52,4 +56,5 @@ jobs:
       - run: node scripts/test-order-metadata-client-name-snapshot-20261017.mjs
       - run: node scripts/test-crm-foundation-20261214.mjs
       - run: node scripts/test-crm-ui-20261214.mjs
+      - run: node scripts/test-crm-orders-20261214.mjs
       - run: npm run build
