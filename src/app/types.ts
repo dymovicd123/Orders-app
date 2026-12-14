@@ -1726,6 +1726,8 @@ export type WorkspaceModule = {
 export type DeliveryExpense = { date:string; method:string; amount:number }
 
 export type EditorDraft = {
+  crmLeadId?: string
+  crmLeadName?: string
   creativeChoice?: string
   salesChannel?: 'retail' | 'wholesale'
   deliveryExpenses?: DeliveryExpense[]
