@@ -8,6 +8,7 @@ sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE managers(id INTEGER PRIMARY KE
 sqlite.exec(readFileSync('migrations/0155_crm_foundation.sql','utf8'))
 sqlite.exec(readFileSync('migrations/0155_crm_foundation.sql','utf8'))
 for(let i=0;i<2;i++)sqlite.exec(readFileSync('migrations/0160_crm_pipeline_settings.sql','utf8'))
+sqlite.exec(readFileSync('migrations/0157_crm_inbox.sql','utf8'));sqlite.exec(readFileSync('migrations/0161_crm_management.sql','utf8'))
 const stmt=(sql,args=[])=>({bind(...a){return stmt(sql,a)},async all(){return{results:sqlite.prepare(sql).all(...args)}},async first(){return sqlite.prepare(sql).get(...args)||null},async run(){return{meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}}}})
 const db={prepare:sql=>stmt(sql)}
 const admin={id:20,role:'admin',displayName:'Администратор',login:'admin'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',displayName:'Менеджер А',login:'one'},two={...one,id:12,managerId:2,login:'two'},warehouse={...one,id:13,managerId:3,employeeRole:'Завсклад'},target={...one,employeeRole:'Таргетолог'},inactive={...one,employeeRole:''}

@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import {DatabaseSync} from 'node:sqlite'
+import {readFileSync} from 'node:fs'
+import {handleCrmRoute} from '../worker/domains/crm.ts'
+import {ingestCrmMessage} from '../worker/domains/crm-inbox-storage.ts'
+import {crmTaskToday} from '../shared/crm-tasks.ts'
+const sql=new DatabaseSync(':memory:')
+sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE managers(id INTEGER PRIMARY KEY,role TEXT,is_active INTEGER); CREATE TABLE app_users(id INTEGER PRIMARY KEY,login TEXT,display_name TEXT,role TEXT,manager_id INTEGER,is_active INTEGER); INSERT INTO managers VALUES(1,'Менеджер',1),(2,'Менеджер',1),(3,'Завсклад',1); INSERT INTO app_users VALUES(11,'one','А','manager',1,1),(12,'two','Б','manager',2,1),(13,'stock','Склад','manager',3,1),(20,'admin','Админ','admin',NULL,1); CREATE TABLE orders(id INTEGER PRIMARY KEY); INSERT INTO orders VALUES(1);")
+for(const f of ['0155_crm_foundation.sql','0156_crm_order_links.sql','0157_crm_inbox.sql','0158_crm_media.sql','0159_crm_tasks.sql','0160_crm_pipeline_settings.sql','0161_crm_management.sql','0161_crm_management.sql'])sql.exec(readFileSync('migrations/'+f,'utf8'))
+function stmt(q,args=[]){return {bind(...v){return stmt(q,v)},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:Number(sql.prepare(q).run(...args).changes)}}}}}
+const db={prepare:q=>stmt(q),async batch(ss){sql.exec('SAVEPOINT t');try{const r=[];for(const s of ss)r.push(await s.run());sql.exec('RELEASE t');return r}catch(e){sql.exec('ROLLBACK TO t; RELEASE t');throw e}}}
+const admin={id:20,role:'admin',login:'admin',displayName:'Админ'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',login:'one',displayName:'А'},two={...one,id:12,managerId:2,login:'two'},stock={...one,id:13,managerId:3,employeeRole:'Завсклад'}
+const call=async(path,method='GET',user=admin,body)=>{const r=await handleCrmRoute(db,new Request('https://local.invalid/api/crm/'+path,{method,...(body?{body:JSON.stringify(body)}:{})}),user);return {status:r.status,data:await r.json()}}
+const ok=async(path,method='GET',user=admin,body)=>{const r=await call(path,method,user,body);assert.equal(r.status,200,JSON.stringify(r.data));return r.data}
+const id=crypto.randomUUID(),other=crypto.randomUUID(),waiting=crypto.randomUUID(),task=crypto.randomUUID(),today=crmTaskToday()
+assert.equal((await call('permissions','GET',one)).status,403)
+assert.equal((await call('permissions/me','GET',stock)).status,403)
+assert.equal((await call('notifications','GET',null)).status,401)
+assert.deepEqual((await ok('permissions')).managers.map(x=>x.id).sort(),[11,12])
+assert.equal((await ok('permissions/me','GET',one)).mask,31)
+await ok('leads','POST',admin,{id,name:'Клиент A',ownerId:11,dueDate:today,nextAction:'Позвонить'})
+await ok('leads','POST',admin,{id:other,name:'Клиент B',ownerId:12})
+await ok('leads','POST',admin,{id:waiting,name:'Очередь'})
+await ok('tasks','POST',one,{id:task,leadId:id,title:'Проверить размер',dueDate:'2020-01-01'})
+let alerts=await ok('notifications','GET',one)
+assert.deepEqual(new Set(alerts.items.map(n=>n.kind)),new Set(['task','contact','assignment']))
+assert.equal(alerts.unread,3)
+const taskKey=alerts.items.find(n=>n.kind==='task').key
+await ok('notifications/read','POST',two,{keys:[taskKey]})
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM crm_notification_reads').get().n,0)
+await ok('notifications/read','POST',one,{keys:[taskKey]})
+await ok('notifications/read','POST',one,{keys:[taskKey]})
+assert.equal((await ok('notifications','GET',one)).unread,2)
+assert.equal((await ok('notifications','GET',admin)).items.find(n=>n.key===taskKey).read,false)
+assert.ok((await ok('notifications','GET',admin)).items.some(n=>n.kind==='distribution'&&n.leadId===waiting))
+await ok('tasks/'+task,'PATCH',one,{revision:1,state:'done'})
+assert.ok(!(await ok('notifications','GET',one)).items.some(n=>n.kind==='task'))
+await ok('tasks/'+task,'PATCH',one,{revision:2,state:'open'})
+assert.equal((await ok('notifications','GET',one)).items.find(n=>n.kind==='task').read,false)
+sql.exec("INSERT INTO crm_channel_accounts(id,channel,label,external_account_id,state) VALUES('account','whatsapp','Тест','ext','connected')")
+const msg=await ingestCrmMessage(db,{accountId:'account',eventId:'e1',threadId:'t1',contactId:'p1',contactName:'Клиент A',messageId:'m1',direction:'in',body:'Привет',kind:'text',occurredAt:new Date().toISOString()})
+await ok('inbox/'+msg.conversationId+'/lead','POST',admin,{leadId:id})
+assert.ok((await ok('notifications','GET',one)).items.some(n=>n.kind==='message'))
+assert.ok(!(await ok('notifications','GET',two)).items.some(n=>n.conversationId===msg.conversationId))
+const thread=await ok('inbox/'+msg.conversationId,'GET',one)
+await ok('inbox/'+msg.conversationId+'/read','POST',one,{throughSeq:thread.messages[0].seq})
+assert.ok(!(await ok('notifications','GET',one)).items.some(n=>n.kind==='message'))
+assert.equal((await call('permissions','PATCH',one,{id:11,mask:0,revision:0})).status,403)
+assert.equal((await call('permissions','PATCH',admin,{id:13,mask:0,revision:0})).status,404)
+assert.equal((await call('permissions','PATCH',admin,{id:11,mask:32,revision:0})).status,400)
+assert.equal((await ok('permissions','PATCH',admin,{id:11,mask:0,revision:0})).manager.revision,1)
+assert.equal((await call('permissions','PATCH',admin,{id:11,mask:31,revision:0})).status,409)
+assert.equal((await ok('permissions/me','GET',one)).mask,0)
+for(const [path,method,body] of [['leads','POST',{id:crypto.randomUUID(),name:'X'}],['leads/'+id,'PATCH',{revision:1,stage:'working'}],['leads/'+id+'/notes','POST',{id:crypto.randomUUID(),body:'X'}],['tasks','POST',{id:crypto.randomUUID(),leadId:id,title:'X',dueDate:today}],['tasks/'+task,'PATCH',{revision:3,state:'done'}],['inbox/'+msg.conversationId+'/messages','POST',{id:crypto.randomUUID(),body:'X'}],['media/upload','PUT',{}]])assert.equal((await call(path,method,one,body)).status,403,path)
+assert.equal((await ok('leads/'+id,'GET',one)).lead.id,id)
+await ok('notifications/read','POST',one,{keys:[(await ok('notifications','GET',one)).items[0].key]})
+await ok('permissions','PATCH',admin,{id:11,mask:31,revision:1})
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM crm_permission_events').get().n,2)
+assert.equal((await ok('permissions/me','GET',one)).mask,31)
+await ok('distribution','PATCH',admin,{id,revision:1,ownerId:12})
+assert.ok(!(await ok('notifications','GET',one)).items.some(n=>n.leadId===id))
+assert.ok((await ok('notifications','GET',two)).items.some(n=>n.kind==='assignment'&&n.leadId===id))
+assert.equal((await call('leads/'+id,'GET',one)).status,404)
+sql.exec(readFileSync('migrations/0161_crm_management.sql','utf8'))
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM crm_permission_events').get().n,2)
+assert.equal(sql.prepare('SELECT COUNT(*) n FROM orders').get().n,1)
+console.log('CRM_MANAGEMENT_PERMISSIONS_AUDIT_SCOPE_NOTIFICATIONS_READ_TRANSFER_PASS')

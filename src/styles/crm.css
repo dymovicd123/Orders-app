@@ -45,3 +45,13 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
 .crm-pipeline-settings form{display:grid;gap:8px}
 .crm-pipeline-stage-setting{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
 .crm-pipeline-stage-setting label{display:grid;gap:4px;min-width:0}
+
+.crm-management{padding:12px;display:grid;gap:10px;min-width:0}
+.crm-management h3,.crm-management p{margin:0}
+.crm-permission-row,.crm-notification-row{display:grid;gap:8px;padding:10px 0;border-top:1px solid var(--crm-border);min-width:0;overflow-wrap:anywhere}
+.crm-permission-checks{display:flex;flex-wrap:wrap;gap:8px 16px}
+.crm-notification-row{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.crm-notification-row strong,.crm-notification-row small{display:block}
+.crm-notification-unread{border-left:3px solid var(--crm-accent);padding-left:8px}
+.crm-sidebar .crm-nav .crm-unread{margin-left:auto}
+@media(max-width:600px){.crm-notification-row{grid-template-columns:minmax(0,1fr)}}
