@@ -5,6 +5,9 @@ on:
     paths:
       - 'shared/crm.ts'
       - 'shared/crm-inbox.ts'
+      - 'shared/crm-media.ts'
+      - 'worker/domains/crm-media.ts'
+      - 'migrations/0158_crm_media.sql'
       - 'worker/domains/crm-inbox*.ts'
       - 'worker/domains/crm-outbox.ts'
       - 'migrations/0157_crm_inbox.sql'
