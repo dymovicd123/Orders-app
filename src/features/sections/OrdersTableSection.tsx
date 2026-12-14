@@ -288,7 +288,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                 </div>
               )}
               <div ref={mobileListRef} className={'mobile-order-workspace'+(mobileOrder?' mobile-order-detail-open':'')} data-mobile-mode={mobileMode}>
-              <div className="mobile-order-tools">{mobileOrder?<><button type="button" className="secondary compact" onClick={()=>openMobileOrder(null)}>← К заказам</button><strong>{mobileOrder.external_id}</strong></>:<div className="mobile-order-mode" role="group" aria-label="Столбцы заказов">{([["main","Основное"],["finance","Финансы"],["delivery","Доставка"],["all","Все"]] as const).map(([id,label])=><button key={id} type="button" className="secondary compact" aria-pressed={mobileMode===id} onClick={()=>setMobileMode(id)}>{label}</button>)}</div>}</div>
+              <div className="mobile-order-tools">{mobileOrder?<><button type="button" className="secondary compact" onClick={()=>openMobileOrder(null)}>← К заказам</button><strong>{mobileOrder.external_id}</strong><button type="button" className="secondary compact" onClick={()=>mobileListRef.current?.querySelector('.mobile-order-selected [data-col=actions]')?.scrollIntoView({block:'start',behavior:'auto'})}>Действия ↓</button></>:<div className="mobile-order-mode" role="group" aria-label="Столбцы заказов">{([["main","Основное"],["finance","Финансы"],["delivery","Доставка"],["all","Все"]] as const).map(([id,label])=><button key={id} type="button" className="secondary compact" aria-pressed={mobileMode===id} onClick={()=>setMobileMode(id)}>{label}</button>)}</div>}</div>
               {!mobileOrder&&mobileMode==='all'&&<p className="mobile-order-scroll-note">Листайте таблицу в стороны · номер заказа закреплён</p>}
               <LinkedTableScroll className="orders-table-shell" ariaLabel="Горизонтальная прокрутка таблицы заказов">
                 <table className="data-table order-list-table">
@@ -333,6 +333,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                       <tr
                         key={order.id}
                         data-order-id={order.id}
+                        onClick={event=>{if(window.matchMedia('(max-width:820px)').matches&&!mobileOrder&&event.target instanceof Element&&!event.target.closest('button,input,select,textarea,a,label,summary,[role=button]'))openMobileOrder(order.id)}}
                         className={`${mobileOrder?.id===order.id?'mobile-order-selected':''} ${selectedOrderId === order.id ? 'row-active' : ''} ${archived ? 'row-archived' : ''} ${projection.hasCommittedDownstreamOperation ? 'row-returned' : ''}`}
                       >
                         <td data-col="order" data-label="Дата / заказ">
