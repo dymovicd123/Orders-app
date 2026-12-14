@@ -23,6 +23,7 @@ export const OrderDebtSection = namedLazy(() => import('../features/sections/Ord
 export const OrderReturnsSection = namedLazy(() => import('../features/sections/OrderReturnsSection'), 'OrderReturnsSection')
 export const OrderExchangeSection = namedLazy(() => import('../features/sections/OrderExchangeSection'), 'OrderExchangeSection')
 export const TeamSection = namedLazy(() => import('../features/sections/TeamSection'), 'TeamSection')
+export const CrmSection = namedLazy(() => import('../features/crm/CrmSection'), 'CrmSection')
 export const LeadsSection = namedLazy(() => import('../features/sections/LeadsSection'), 'LeadsSection')
 export const PlanSection = namedLazy(() => import('../features/sections/PlanSection'), 'PlanSection')
 export const FinanceSection = namedLazy(() => import('../features/sections/FinanceSection'), 'FinanceSection')
