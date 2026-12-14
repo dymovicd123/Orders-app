@@ -3599,7 +3599,7 @@ function removeDebtPayment(index: number) {
     return <main className="auth-shell" role="status">Открываем раздел «Заказы»…</main>
   }
 
-  if(activeSector==='crm'&&canUseCrm(authUser))return <Suspense fallback={<main className="auth-shell">Загрузка CRM…</main>}><CrmSection key={authUser.id} apiFetch={apiFetch} isAdmin={isAdmin} userName={authUser.displayName||authUser.login} initialLeadId={crmReturnLeadId} onInitialLeadOpened={()=>setCrmReturnLeadId(null)} onCreateOrder={openCrmOrder} onOpenOrder={order=>void openClientOrder(order)} accountControls={<><ThemeToggle/><button className="secondary compact" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary compact" onClick={()=>void logout()}>Выйти</button></>}/></Suspense>
+  if(activeSector==='crm'&&canUseCrm(authUser))return <Suspense fallback={<main className="auth-shell">Загрузка CRM…</main>}><CrmSection key={authUser.id} apiFetch={apiFetch} isAdmin={isAdmin} userName={authUser.displayName||authUser.login} initialLeadId={crmReturnLeadId} onInitialLeadOpened={()=>setCrmReturnLeadId(null)} onCreateOrder={openCrmOrder} onOpenOrder={(order:CrmOrderTarget)=>void openClientOrder(order)} accountControls={<><ThemeToggle/><button className="secondary compact" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary compact" onClick={()=>void logout()}>Выйти</button></>}/></Suspense>
 
   return (
     <main className="erp-shell" data-sector={activeSector}>
