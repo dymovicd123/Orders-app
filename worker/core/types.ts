@@ -4,6 +4,7 @@
 
 export interface Env {
   DB: D1Database;
+  CRM_MEDIA?: R2Bucket;
   DIAGNOSTICS_ENABLED?: string;
   WHOLESALE_ENABLED?: string;
   CREATIVE_REQUIRED?: string;

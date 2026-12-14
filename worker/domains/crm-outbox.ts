@@ -1,5 +1,5 @@
 // Internal transport contract. No scheduled dispatcher or network calls until a real adapter is configured.
-export type OutboxJob={id:string;accountId:string;threadId:string;body:string;replyExternalId:string|null;attempts:number;leaseToken:string}
+export type OutboxJob={id:string;accountId:string;threadId:string;body:string;replyExternalId:string|null;attempts:number;leaseToken:string;attachmentKey:string|null;attachmentMime:string|null;attachmentBytes:number|null;attachmentName:string|null}
 type Outcome={kind:'accepted';externalMessageId:string}|{kind:'retry';reason:string}|{kind:'failed'|'uncertain';reason:string}
 const leaseGuard="EXISTS(SELECT 1 FROM crm_outbox o WHERE o.message_id=crm_messages.id AND o.state='sending' AND o.lease_token=?)"
 export async function claimCrmOutbox(db:D1Database,accountId:string):Promise<OutboxJob|null>{
@@ -13,7 +13,7 @@ export async function claimCrmOutbox(db:D1Database,accountId:string):Promise<Out
  if(!row)return null
  const updated=await db.prepare("UPDATE crm_outbox SET state='sending',attempts=attempts+1,lease_token=?,lease_until=? WHERE message_id=? AND state='pending' AND retry_at<=? AND EXISTS(SELECT 1 FROM crm_messages m JOIN crm_channel_accounts a ON a.id=m.account_id WHERE m.id=crm_outbox.message_id AND a.id=? AND a.state='connected')").bind(leaseToken,until,row.id,now,accountId).run()
  if(!updated.meta.changes)return null
- return db.prepare(`SELECT m.id,m.account_id AS accountId,c.external_thread_id AS threadId,m.body,COALESCE(canonical.external_message_id,reply.external_message_id) AS replyExternalId,o.attempts,o.lease_token AS leaseToken FROM crm_outbox o JOIN crm_messages m ON m.id=o.message_id JOIN crm_conversations c ON c.id=m.conversation_id LEFT JOIN crm_messages reply ON reply.id=m.reply_to_id LEFT JOIN crm_messages canonical ON canonical.id=reply.merged_into_id WHERE o.message_id=? AND o.lease_token=? AND o.state='sending'`).bind(row.id,leaseToken).first<OutboxJob>()
+ return db.prepare(`SELECT m.id,m.account_id AS accountId,c.external_thread_id AS threadId,m.body,COALESCE(canonical.external_message_id,reply.external_message_id) AS replyExternalId,o.attempts,o.lease_token AS leaseToken,f.object_key AS attachmentKey,f.mime AS attachmentMime,f.bytes AS attachmentBytes,f.name AS attachmentName FROM crm_outbox o JOIN crm_messages m ON m.id=o.message_id JOIN crm_conversations c ON c.id=m.conversation_id LEFT JOIN crm_messages reply ON reply.id=m.reply_to_id LEFT JOIN crm_messages canonical ON canonical.id=reply.merged_into_id LEFT JOIN crm_media_links k ON k.message_id=m.id LEFT JOIN crm_media_files f ON f.id=k.file_id AND f.state='ready' WHERE o.message_id=? AND o.lease_token=? AND o.state='sending'`).bind(row.id,leaseToken).first<OutboxJob>()
 }
 export async function settleCrmOutbox(db:D1Database,job:OutboxJob,outcome:Outcome){
  const now=new Date().toISOString(),token=job.leaseToken

@@ -180,7 +180,7 @@ export default {
 
       if(url.pathname==='/api/analyst-mcp')return handleAnalystKey(env.DB,request,authUser);
       if(url.pathname.startsWith('/api/wholesale/'))return handleWholesaleRead(env.DB,request,authUser,env.WHOLESALE_ENABLED === 'true');
-      if(url.pathname.startsWith('/api/crm/')){const crmResponse=await handleCrmRoute(env.DB,request,authUser);if(crmResponse)return crmResponse;}
+      if(url.pathname.startsWith('/api/crm/')){const crmResponse=await handleCrmRoute(env.DB,request,authUser,env.CRM_MEDIA);if(crmResponse)return crmResponse;}
       const creativeResponse=await handleCreativeRoute(env.DB,request,authUser);if(creativeResponse)return creativeResponse;
       if(url.pathname.startsWith('/api/target/')){
         const result=await handleTargetRoute(env.DB,request,authUser);if(result)return result;

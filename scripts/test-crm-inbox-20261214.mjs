@@ -5,7 +5,7 @@ import {handleCrmRoute} from '../worker/domains/crm.ts'
 import {ingestCrmMessage,ingestCrmDelivery} from '../worker/domains/crm-inbox-storage.ts'
 import {claimCrmOutbox,settleCrmOutbox} from '../worker/domains/crm-outbox.ts'
 const sql=new DatabaseSync(':memory:');sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE managers(id INTEGER PRIMARY KEY,role TEXT,is_active INTEGER); CREATE TABLE app_users(id INTEGER PRIMARY KEY,login TEXT,display_name TEXT,role TEXT,manager_id INTEGER,is_active INTEGER); INSERT INTO managers VALUES(1,'Менеджер',1),(2,'Менеджер',1); INSERT INTO app_users VALUES(11,'one','Менеджер А','manager',1,1),(12,'two','Менеджер Б','manager',2,1),(20,'admin','Администратор','admin',NULL,1); CREATE TABLE orders(id INTEGER PRIMARY KEY); INSERT INTO orders VALUES(1);")
-for(const p of ['0155_crm_foundation.sql','0156_crm_order_links.sql','0157_crm_inbox.sql'])sql.exec(readFileSync('migrations/'+p,'utf8'))
+for(const p of ['0155_crm_foundation.sql','0156_crm_order_links.sql','0157_crm_inbox.sql','0158_crm_media.sql'])sql.exec(readFileSync('migrations/'+p,'utf8'))
 sql.exec(readFileSync('migrations/0157_crm_inbox.sql','utf8'))
 function stmt(query,args=[]){return{bind(...v){return stmt(query,v)},async first(){return sql.prepare(query).get(...args)||null},async all(){return{results:sql.prepare(query).all(...args)}},async run(){return{meta:{changes:Number(sql.prepare(query).run(...args).changes)}}}}}
 const db={prepare:query=>stmt(query),async batch(statements){sql.exec('SAVEPOINT inbox_test');try{const results=[];for(const s of statements)results.push(await s.run());sql.exec('RELEASE inbox_test');return results}catch(e){sql.exec('ROLLBACK TO inbox_test; RELEASE inbox_test');throw e}}}
@@ -70,6 +70,58 @@ sql.prepare("UPDATE crm_outbox SET lease_until='2000-01-01T00:00:00Z' WHERE mess
 assert.equal(await claimCrmOutbox(db,'account-a'),null)
 assert.equal((await ok('inbox/'+id,'GET',one)).messages.find(m=>m.id===second).status,'uncertain')
 assert.equal(await settleCrmOutbox(db,retry,{kind:'accepted',externalMessageId:'late-ack'}),false)
+
+// Disposable R2 fixture; validate checksums and byte ranges independently of D1.
+const objects=new Map();let puts=0
+const r2={
+ async put(key,stream,options){const bytes=new Uint8Array(await new Response(stream).arrayBuffer());const hash=await crypto.subtle.digest('SHA-256',bytes);assert.equal(Buffer.from(hash).toString('hex'),options.sha256);if(objects.has(key))return null;const o={size:bytes.length,checksums:{sha256:hash},bytes};objects.set(key,o);puts++;return o},
+ async head(key){return objects.get(key)||null},
+ async get(key,options){const o=objects.get(key);if(!o)return null;const r=options?.range;return {...o,body:new Blob([r?o.bytes.slice(r.offset,r.offset+r.length):o.bytes]).stream()}},
+ async delete(key){objects.delete(key)}
+}
+async function media(path,method='GET',user=admin,body,headers={}){return handleCrmRoute(db,new Request('https://local.invalid/api/crm/media/'+path,{method,headers,...(body===undefined?{}:{body:typeof body==='string'?body:JSON.stringify(body)})}),user,r2)}
+const mediaJson=async(path,method='GET',user=admin,body,headers={},status=200)=>{const res=await media(path,method,user,body,headers);const d=await res.json();assert.equal(res.status,status,JSON.stringify(d));return d}
+const fileBody='synthetic media bytes',sha=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(fileBody))).toString('hex'),size=Buffer.byteLength(fileBody)
+const hdr={'Content-Type':'text/plain','Content-Length':String(size),'X-File-SHA256':sha}
+const upload=(thread,uploadId=crypto.randomUUID(),user=one,status=200,headers=hdr)=>mediaJson('upload?'+new URLSearchParams({conversationId:thread,id:uploadId,name:'fixture.txt'}),'PUT',user,fileBody,headers,status)
+assert.equal((await media('stats','GET',one)).status,403)
+assert.equal((await media('capability','GET',null)).status,401)
+const beforeFiles=await mediaJson('stats');assert.equal(beforeFiles.usedBytes,0);assert.equal(beforeFiles.enabled,true)
+const absent=await handleCrmRoute(db,new Request('https://local.invalid/api/crm/media/capability'),one);assert.equal((await absent.json()).enabled,false)
+await upload(id,crypto.randomUUID(),two,404)
+await upload(id,crypto.randomUUID(),one,400,{...hdr,'Content-Type':'text/html'})
+const file=(await upload(id)).file;assert.equal(file.kind,'document');assert.equal(file.bytes,size);assert.equal(puts,1)
+const reuse=await upload(id);assert.equal(reuse.file.id,file.id);assert.equal(reuse.reused,true);assert.equal(puts,1)
+const wrong=(await upload(separate.conversationId,crypto.randomUUID(),admin)).file;assert.notEqual(wrong.id,file.id);assert.equal(puts,2)
+assert.equal((await media('files/'+file.id,'GET',two)).status,404)
+let stream=await media('files/'+file.id,'GET',one);assert.equal(stream.status,200);assert.equal(await stream.text(),fileBody);assert.match(stream.headers.get('content-disposition'),/^attachment/)
+stream=await media('files/'+file.id,'GET',one,undefined,{Range:'bytes=2-5'});assert.equal(stream.status,206);assert.equal(await stream.text(),fileBody.slice(2,6));assert.equal(stream.headers.get('content-range'),'bytes 2-5/'+size)
+assert.equal((await media('files/'+file.id,'GET',one,undefined,{Range:'bytes=500-'})).status,416)
+const mediaMessageId=crypto.randomUUID(),attachmentPayload={id:mediaMessageId,body:'',attachmentId:file.id}
+assert.equal((await call('inbox/'+id+'/messages','POST',one,{...attachmentPayload,attachmentId:wrong.id})).status,409)
+await ok('inbox/'+id+'/messages','POST',one,attachmentPayload,202)
+await ok('inbox/'+id+'/messages','POST',one,attachmentPayload,202)
+assert.equal((await call('inbox/'+id+'/messages','POST',one,{...attachmentPayload,attachmentId:null,body:'changed'})).status,409)
+let mediaThread=await ok('inbox/'+id,'GET',one);assert.equal(mediaThread.messages.find(m=>m.id===mediaMessageId).attachment.id,file.id)
+assert.equal((await media('files/'+file.id,'DELETE',admin)).status,409)
+const attachmentJob=await claimCrmOutbox(db,'account-a');assert.equal(attachmentJob.id,mediaMessageId);assert.equal(attachmentJob.attachmentBytes,size);assert.equal(attachmentJob.attachmentMime,'text/plain')
+await settleCrmOutbox(db,attachmentJob,{kind:'accepted',externalMessageId:'media-sent'})
+const secondMedia=crypto.randomUUID();await ok('inbox/'+id+'/messages','POST',one,{id:secondMedia,body:'Ещё файл',attachmentId:file.id},202)
+const secondMediaJob=await claimCrmOutbox(db,'account-a');assert.equal(secondMediaJob.id,secondMedia);await settleCrmOutbox(db,secondMediaJob,{kind:'accepted',externalMessageId:'media-sent-2'})
+let fileList=await mediaJson('files?kind=document&q='+encodeURIComponent('айгуль'));assert.equal(fileList.files.length,1);assert.equal(fileList.files[0].references,2)
+assert.equal((await media('files/'+file.id,'DELETE',one)).status,403)
+const removal=await mediaJson('files/'+file.id,'DELETE');assert.equal(removal.freedBytes,size);assert.equal(objects.size,1)
+assert.equal((await mediaJson('files/'+file.id,'DELETE')).freedBytes,0)
+assert.equal((await media('files/'+file.id,'GET',one)).status,410)
+mediaThread=await ok('inbox/'+id,'GET',one);assert.equal(mediaThread.messages.filter(m=>m.attachment?.id===file.id&&m.attachment.state==='deleted').length,2)
+await mediaJson('policy','PATCH',admin,{budgetBytes:1000000,hardLimit:true,retentionDays:90})
+sql.prepare("UPDATE crm_media_files SET bytes=1000000 WHERE id=?").run(wrong.id)
+await upload(id,crypto.randomUUID(),one,409)
+const stats=await mediaJson('stats');assert.equal(stats.usedBytes,1000000);assert.equal(stats.retentionDays,90);assert.equal(stats.hardLimit,true)
+const textWhileFull=crypto.randomUUID();await ok('inbox/'+id+'/messages','POST',one,{id:textWhileFull,body:'Текст при заполненном хранилище'},202)
+assert.equal((await ok('inbox/'+id,'GET',one)).messages.find(m=>m.id===textWhileFull).body,'Текст при заполненном хранилище')
+console.log('CRM_MEDIA_PRIVATE_UPLOAD_DEDUP_RANGE_SCOPE_QUOTA_SHARED_DELETE_HISTORY_PASS')
+
 sql.prepare("UPDATE crm_channel_accounts SET state='disconnected' WHERE id='account-a'").run()
 assert.equal((await call('inbox/'+id+'/messages','POST',one,{id:crypto.randomUUID(),body:'Нет канала'})).status,409)
 assert.equal((await ok('inbox/'+id,'GET',one)).conversation.accountState,'disconnected')

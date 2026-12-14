@@ -160,6 +160,7 @@ export function useApiClient({ accessRole, targetOnly=false, setError, setMessag
     const managedInventoryRequestId = managedInventory.requestId
     const idempotentWrite = !safeRead && Boolean(headers.get('X-Idempotency-Key'))
     const retryableRequest = safeRead || idempotentWrite
+    const cacheableRead = safeRead && !/^\/api\/crm\//.test(new URL(url,window.location.origin).pathname)
     const cacheKey = `${accessRole}:${targetOnly?'target':'full'}:${method}:${url}`
     const retryDelays = retryableRequest ? [0, 300, 850] : [0]
     let lastError: unknown = null
@@ -192,7 +193,7 @@ export function useApiClient({ accessRole, targetOnly=false, setError, setMessag
           || (Boolean(managedInventoryRequestKey) && response.status >= 500)
         if (transientResponse && attempt < retryDelays.length - 1) continue
 
-        if (safeRead && response.ok && !transientResponse && bodyText.length <= GET_RESPONSE_CACHE_BODY_LIMIT) {
+        if (cacheableRead && response.ok && !transientResponse && bodyText.length <= GET_RESPONSE_CACHE_BODY_LIMIT) {
           const cache = getResponseCacheRef.current
           cache.delete(cacheKey)
           cache.set(cacheKey, {
@@ -227,7 +228,7 @@ export function useApiClient({ accessRole, targetOnly=false, setError, setMessag
       }
     }
 
-    if (safeRead) {
+    if (cacheableRead) {
       const cached = getResponseCacheRef.current.get(cacheKey)
       if (cached && Date.now() - cached.savedAt <= staleReadTtlForUrl(url)) {
         setError(null)
