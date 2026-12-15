@@ -101,6 +101,11 @@
     :is(.modal-card,.order-stock-handover-modal,.dds-modal,.auth-users-modal,.client-drawer,.inventory-calm-detail,.action-confirmation-modal,dialog[open],[aria-modal=true][role=dialog]) {max-width:calc(100vw - 12px)!important;min-width:0!important;width:100%!important;max-height:calc(var(--phone-height,100dvh) - 14px)!important;overflow:auto!important;overscroll-behavior:contain!important;padding:14px!important;border-radius:16px!important;overflow-wrap:anywhere!important}
     .modal-head {flex-wrap:wrap!important;align-items:center!important;gap:8px!important}
     .auth-shell {display:flex!important;justify-content:center!important;align-items:safe center!important;padding:16px!important;min-height:var(--phone-height,100dvh)!important}
+    .auth-card .auth-secret {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-width:0}
+    .auth-card .auth-secret input {grid-column:1/-1}
+    .auth-card .auth-secret button {color:var(--app-mobile-accent);background:transparent;border:0;box-shadow:none;padding:4px;font-weight:650}
+    .auth-card .auth-brand {display:flex!important;gap:8px;min-width:0}
+    .auth-card h1 {font-size:23px;line-height:1.15;overflow-wrap:anywhere}
     .auth-card {width:min(100%,400px)!important;padding:20px!important}
     .phone-typing :is(.mobile-app-nav,.crm-shell .crm-sidebar .crm-nav) {display:none!important}
     .phone-typing :is(.mobile-create-footer,.form-bottom-actions,.inventory-submit-bar) {position:static!important}

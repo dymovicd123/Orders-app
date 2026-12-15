@@ -3,7 +3,7 @@
  /* Order navigation and search */
  .erp-shell .orders-workspace-header{background:transparent!important;border:0!important;padding:0!important}
  .erp-shell .orders-workspace-header .order-panel-tabs{display:grid!important;grid-template-columns:1.25fr 1fr .65fr;gap:4px!important;overflow:visible!important}
- .erp-shell .order-panel-tabs:not(.mobile-order-nav-expanded)>button:not([data-order-panel=list]):not([data-order-panel=wholesale-list]):not([data-order-panel=create]):not([data-order-panel=wholesale-create]):not(.is-active):not(.mobile-order-nav-more){display:none!important}
+ .erp-shell .orders-workspace-header .order-panel-tabs:not(.mobile-order-nav-expanded)>button:not([data-order-panel=list]):not([data-order-panel=wholesale-list]):not([data-order-panel=create]):not([data-order-panel=wholesale-create]):not(.is-active):not(.mobile-order-nav-more){display:none!important}
  .erp-shell .order-panel-tabs .mobile-order-nav-more{display:inline-flex!important;align-items:center;justify-content:center}
  .erp-shell .order-panel-tabs>button{border-radius:8px!important;white-space:normal!important;min-height:40px!important;min-width:0!important}
  .erp-shell .orders-workspace-header .order-panel-tabs:is(.mobile-order-nav-expanded,:has(>button.is-active:not([data-order-panel=list],[data-order-panel=wholesale-list],[data-order-panel=create],[data-order-panel=wholesale-create]))){grid-template-columns:repeat(2,minmax(0,1fr))!important}
@@ -217,10 +217,10 @@
  .erp-main .order-step-card {overflow:visible!important}
  /* Dashboard */
  .dashboard-home>.dashboard-actions-panel .mini-panel-head {display:none}
- .dashboard-home>.dashboard-actions-panel .dashboard-action-grid {display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:5px!important}
+ .dashboard-home>.dashboard-actions-panel .dashboard-action-grid {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important}
  .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button {font-size:13px!important;padding:6px 3px!important;min-width:0!important}
  .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button:nth-child(-n+2) {grid-column:span 1;color:var(--app-mobile-accent)!important;font-weight:700}
- .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button:first-child {grid-column:span 2;background:var(--app-mobile-accent)!important;color:var(--app-mobile-panel)!important}
+ .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button:first-child {background:var(--app-mobile-accent)!important;color:var(--app-mobile-panel)!important}
  .dashboard-home>.dashboard-hero .dashboard-hero-actions {justify-content:space-between!important;width:100%}
  .dashboard-home>.dashboard-hero {padding:0!important;margin:0!important}
  /* Reporting */
@@ -312,8 +312,25 @@
  .erp-main .workshop-channel-tabs>button {padding:9px!important;width:100%!important}
  .erp-main .workshop-channel-tabs>button>small {display:none}
  .erp-main :is(.references-layout,.team-access-onboarding,.team-access-editor,.reference-maintenance-shortcuts,.references-toolbar,.client-drawer,.workshop-list-head,.workshop-workspace) {max-width:100%!important;min-width:0!important;grid-template-columns:minmax(0,1fr)!important;flex-wrap:wrap!important}
- /* Clients, team and workshop */
+ /* Reference rows, plans and ad periods */
  @layer phone {
+  .target-only .target-only-header {display:flex!important;flex-wrap:wrap!important;gap:8px!important}
+  .target-only .target-only-header :is(.target-tabs,div) {flex-wrap:wrap!important;min-width:0!important;max-width:100%!important}
+  :is(.erp-shell,.target-only) .target-head {display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;align-items:end!important}
+  :is(.erp-shell,.target-only) .target-head>div:first-child {grid-column:1/-1!important;width:100%!important}
+  :is(.erp-shell,.target-only) .target-head>label {min-width:0!important;width:100%!important}
+  .erp-main #plan .order-panel-tabs {display:grid!important;grid-template-columns:1fr 1fr!important;gap:6px!important}
+  .erp-main #plan .order-panel-tabs button:only-child {grid-column:1/-1}
+  .erp-main #plan [id^="plan-"],.erp-main .reference-editor-panel {scroll-margin-top:65px}
+  .erp-main #references .reference-row {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:6px!important}
+  .erp-main #references .reference-row :is(.reference-row-title,.reference-row-side,.reference-row-actions) {display:flex!important;align-items:center!important;justify-content:space-between!important;flex-wrap:wrap!important;gap:4px!important;min-width:0!important}
+  .erp-main #references .reference-row-actions {flex:1 1 auto}
+  .erp-main #references .reference-row-actions button {min-width:0!important;font-size:13px!important;padding-inline:6px!important}
+  .erp-main #references .reference-row-main {min-width:0!important;overflow-wrap:anywhere!important}
+  .erp-main #references .reference-row-order {display:none!important}
+  .erp-main #references .reference-list {max-height:none!important;overflow:visible!important}
+  .erp-main #references .reference-editor-panel {position:static!important}
+  /* Clients, team and workshop */
   .client-drawer-backdrop .client-drawer {padding:12px!important;height:var(--phone-height,100dvh)!important;max-height:var(--phone-height,100dvh)!important;max-width:100%!important;box-sizing:border-box!important;border-radius:0!important}
   .client-drawer .client-drawer-head {position:sticky!important;top:-12px!important;margin:-12px -12px 8px!important;width:auto!important;padding:12px!important;background:var(--app-mobile-panel)!important;align-items:flex-start!important;z-index:2}
   .client-drawer .client-drawer-head button {flex:none!important;white-space:nowrap!important}

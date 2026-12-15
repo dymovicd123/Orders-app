@@ -82,7 +82,22 @@ function CrmWorkspace({apiFetch,isAdmin,userName='',accountControls,initialLeadI
  useEffect(()=>setLiveReply(null),[liveInbox.selected,detail?.lead.id])
  const [dragged,setDragged]=useState<string|null>(null),[drop,setDrop]=useState<CrmStage|null>(null)
  const detailRef=useRef<HTMLElement>(null),detailSeq=useRef(0),listSeq=useRef(0),lock=useRef(false)
- useEffect(()=>{if(draft||detailLoading)detailRef.current?.scrollIntoView({block:'nearest'})},[creating,detail?.lead.id,detailLoading])
+ useEffect(()=>{
+  if (!draft && !detailLoading) return
+  if (!window.matchMedia('(max-width:820px)').matches) {
+    detailRef.current?.scrollIntoView({block:'nearest'})
+    return
+  }
+  detailRef.current?.closest('.crm-workspace')?.scrollIntoView({block:'start'})
+ },[creating,detail?.lead.id,detailLoading])
+ useEffect(()=>{
+  if ((!showTasks && !editingLead) || !window.matchMedia('(max-width:820px)').matches) return
+  const frame=requestAnimationFrame(()=>{
+    const control=detailRef.current?.querySelector(editingLead ? '.crm-detail-info fieldset' : '.crm-deal-task-toggle')
+    control?.scrollIntoView({block:'start'})
+  })
+  return ()=>cancelAnimationFrame(frame)
+ },[editingLead,showTasks])
  useEffect(()=>{const t=setTimeout(()=>setSearch(query.trim()),250);return()=>clearTimeout(t)},[query])
  const params=()=>new URLSearchParams({status:view==='tasks'?'active':status,...(source?{source}:{}),...(owner&&isAdmin?{owner}:{}),...(view==='tasks'?{task}:{}),...(search?{q:search}:{})})
  async function load(append=false){const seq=++listSeq.current;setLoading(true);setError('');try{const p=params();if(append&&data)p.set('offset',String(data.leads.length));const next=await request<CrmList>(apiFetch,'leads?'+p);if(seq===listSeq.current)setData(old=>append&&old?{...next,leads:[...old.leads,...next.leads.filter(l=>!old.leads.some(x=>x.id===l.id))]}:next)}catch(e){if(seq===listSeq.current)setError(textError(e))}finally{if(seq===listSeq.current)setLoading(false)}}

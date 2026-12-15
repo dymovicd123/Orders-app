@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import { SectionJump } from '../../components/mobile/MobileWorkspace'
 import { useState } from 'react'
 import { ProductKpiSection } from './ProductKpiSection'
 type SectionContext = Record<string, any>
@@ -45,7 +46,8 @@ export function PlanSection({ ctx }: { ctx: SectionContext }) {
               </div>
               {page === 'kpi' || !isAdmin ? <ProductKpiSection apiFetch={apiFetch} isAdmin={isAdmin} currentManagerId={currentManagerId} formatMoney={formatMoney} askActionConfirmation={ctx.askActionConfirmation} /> : <>
               <div className="card-meta">План менеджера, план отдела и выполнение собраны в одном модуле.</div>
-              <div className="form-grid compact-form">
+              <SectionJump sections={[['plan-manager','Менеджер'],['plan-dept','Отдел'],['plan-totals','Выполнение']]}/>
+              <div className="form-grid compact-form" id="plan-manager">
                 <label>Начало<input type="date" value={managerPlanDraft.periodStart} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, periodStart: event.target.value }))} /></label>
                 <label>Конец<input type="date" value={managerPlanDraft.periodEnd} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, periodEnd: event.target.value }))} /></label>
                 <label>Менеджер<ManagerPicker valueId={managerPlanDraft.managerId} valueName={managerPlanDraft.managerName} options={references?.managerOptions || []} onChange={(manager) => setManagerPlanDraft((draft) => ({ ...draft, managerId: manager?.id || 0, managerName: manager?.name || '' }))} /></label>
@@ -57,7 +59,7 @@ export function PlanSection({ ctx }: { ctx: SectionContext }) {
               </div>
               <div className="button-row"><button className="primary" type="button" disabled={planBusy || !isAdmin} onClick={() => void saveManagerPlan()}>Сохранить план менеджера</button></div>
     
-              <div className="form-grid compact-form department-plan-box">
+              <div className="form-grid compact-form department-plan-box" id="plan-dept">
                 <label>Начало отдела<input type="date" value={departmentPlanDraft.periodStart} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, periodStart: event.target.value }))} /></label>
                 <label>Конец отдела<input type="date" value={departmentPlanDraft.periodEnd} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, periodEnd: event.target.value }))} /></label>
                 <label>План отдела<FriendlyNumberInput type="number" min={0} value={departmentPlanDraft.plannedAmount} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, plannedAmount: Number(event.target.value || 0) }))} /></label>
@@ -65,7 +67,7 @@ export function PlanSection({ ctx }: { ctx: SectionContext }) {
               </div>
               <div className="button-row"><button className="secondary" type="button" disabled={planBusy || !isAdmin} onClick={() => void saveDepartmentPlan()}>Сохранить план отдела</button></div>
     
-              <div className="report-filter-row">
+              <div className="report-filter-row" id="plan-totals">
                 <label>Начало отчёта<input type="date" value={planFilters.dateFrom} onChange={(event) => setPlanFilters((filters) => ({ ...filters, dateFrom: event.target.value }))} /></label>
                 <label>Конец отчёта<input type="date" value={planFilters.dateTo} onChange={(event) => setPlanFilters((filters) => ({ ...filters, dateTo: event.target.value }))} /></label>
                 <button className="primary compact" type="button" disabled={planBusy} onClick={() => void loadPlans()}>{planBusy ? 'Загружаю...' : 'Показать выполнение'}</button>

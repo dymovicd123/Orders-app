@@ -91,7 +91,7 @@ import './styles/192c-arrival-recovery.css'
 import './styles/195-kaspi-orders.css'
 import './styles/197-compact-workspace.css'
 import './styles/198-mobile-app.css'
-import { MobileWorkspaceNav, mobilePrimaryItems } from './components/MobileWorkspaceNav'
+import { MobileWorkspaceNav, mobileWorkspaceItems } from './components/MobileWorkspaceNav'
 
 
 
@@ -3712,7 +3712,7 @@ function removeDebtPayment(index: number) {
         </div>
         </div>
       </aside>
-      <MobileWorkspaceNav items={wholesaleOnly?[{id:'wholesale',label:'Оптовка',href:'#wholesale'},{id:'workshop',label:'Цех',href:'#workshop'}]:mobilePrimaryItems(workspaceModules.filter(module=>canSeeWorkspaceMenuItem(accessRole,module.id)).map(module=>({id:module.id,label:module.id==='dashboard'?'Главная':module.label,href:module.href})),canUseCrm(authUser))} active={activeSector==='overview'?'dashboard':activeSector==='orders'&&inWholesaleWorkspace?'wholesale':activeSector} open={mobileNavOpen} onMenu={()=>setMobileNavOpen(v=>!v)} onNavigate={id=>{setMobileNavOpen(false);if(!wholesaleOnly&&id==='orders'&&inWholesaleWorkspace){setWholesaleWorkspace(false);setWholesaleOrder(null);setSelectedOrderId(null);setOrderPanel('list')}}}/>
+      <MobileWorkspaceNav items={mobileWorkspaceItems(authUser)} active={activeSector==='overview'?'dashboard':activeSector==='orders'&&inWholesaleWorkspace?'wholesale':activeSector} open={mobileNavOpen} onMenu={()=>setMobileNavOpen(v=>!v)} onNavigate={id=>{setMobileNavOpen(false);if(!wholesaleOnly&&id==='orders'&&inWholesaleWorkspace){setWholesaleWorkspace(false);setWholesaleOrder(null);setSelectedOrderId(null);setOrderPanel('list')}}}/>
       <button
         className={`mobile-nav-backdrop ${mobileNavOpen ? 'is-visible' : ''}`.trim()}
         type="button"
