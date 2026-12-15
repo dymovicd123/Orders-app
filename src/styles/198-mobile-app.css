@@ -181,7 +181,7 @@
  .mobile-create-steps{display:grid!important;gap:8px;padding:10px;background:var(--app-mobile-panel);border-radius:9px;margin-bottom:6px;scroll-margin-top:8px}
  .mobile-create-title{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:15px}.mobile-create-title span{font-size:11px;color:var(--app-mobile-muted)}
  .mobile-create-progress{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
- .mobile-create-progress button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:46px;gap:4px;font-size:11px;padding:4px;border:0;background:transparent;color:var(--app-mobile-muted);border-radius:7px}
+ .mobile-create-progress button{display:flex;white-space:nowrap;font-weight:550;flex-direction:column;align-items:center;justify-content:center;min-height:46px;gap:4px;font-size:clamp(11px,3.35vw,14px);padding:4px 1px;border:0;background:transparent;color:var(--app-mobile-muted);border-radius:7px}
  .mobile-create-progress button>span{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--app-mobile-bg)}
  .mobile-create-progress button[aria-current=step]{background:var(--app-mobile-bg);font-weight:700;color:var(--app-mobile-accent)}
  .mobile-create-progress button[aria-current=step]>span{background:var(--app-mobile-accent);color:var(--app-mobile-panel)}
@@ -215,7 +215,36 @@
  .erp-main :is(.order-payment-grid,.history-filter-bar,.return-workspace-tabs,.order-item-head,.mini-item-head,.order-extra-actions,.debt-form-panel .mini-panel-actions,.order-table-actions) {flex-wrap:wrap!important;gap:6px!important}
  .erp-main .order-payment-grid>* {min-width:0!important;max-width:100%!important}
  .erp-main .order-step-card {overflow:visible!important}
+ /* Dashboard */
+ .dashboard-home>.dashboard-actions-panel .mini-panel-head {display:none}
+ .dashboard-home>.dashboard-actions-panel .dashboard-action-grid {display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:5px!important}
+ .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button {font-size:13px!important;padding:6px 3px!important;min-width:0!important}
+ .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button:nth-child(-n+2) {grid-column:span 1;color:var(--app-mobile-accent)!important;font-weight:700}
+ .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button:first-child {grid-column:span 2;background:var(--app-mobile-accent)!important;color:var(--app-mobile-panel)!important}
+ .dashboard-home>.dashboard-hero .dashboard-hero-actions {justify-content:space-between!important;width:100%}
+ .dashboard-home>.dashboard-hero {padding:0!important;margin:0!important}
  /* Reporting */
+ .erp-main .dds-switch {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px!important}
+ .erp-main .dds-switch>button {width:100%!important}
+ .erp-main .reports-workspace-panel>label {display:grid;gap:4px;font-size:13px}
+ .erp-main .reports-workspace-panel>label select,.erp-main .reports-workspace-panel>.orders-filter-actions button {width:100%!important}
+ .erp-main .strict-report-shell,.erp-main .strict-report-shell :is(.report-stat-section,.strict-report-section,.report-table-card,.strict-day-card,.strict-report-header,.strict-days-list) {grid-template-columns:minmax(0,1fr)!important;width:100%!important;min-width:0!important;max-width:100%!important;gap:10px!important;overflow-wrap:anywhere}
+ .erp-main .strict-report-shell *:not(table,tr,td,th,thead,tbody,tfoot) {min-width:0!important;max-width:100%!important;box-sizing:border-box}
+ .erp-main .strict-report-title-row>div {flex:1 1 100%!important}
+ .erp-main .strict-report-shell .report-export-actions {display:flex!important;justify-content:start!important;gap:5px!important}
+ .erp-main .strict-report-shell .report-export-actions button {flex:1;padding:5px!important}
+ .erp-main .report-inflow-plot {display:grid;gap:10px;padding:10px;border:1px solid var(--app-mobile-line);border-radius:12px}
+ .report-inflow-plot>div {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;font-size:13px}
+ .report-inflow-plot strong {font-variant-numeric:tabular-nums}
+ .report-inflow-plot i {display:block;height:7px;grid-column:1/-1;border-radius:5px;background:var(--app-mobile-bg)}
+ .report-inflow-plot i i {background:var(--app-mobile-accent)}
+ @layer phone {
+  .erp-main .strict-report-shell .table-shell>.report-stat-table,.erp-main .report-stat-table :is(tbody,tr) {display:block!important;width:100%!important;min-width:0!important;max-width:100%!important}
+  .erp-main .report-stat-table thead {display:none!important}
+  .erp-main .table-shell .report-stat-table td[data-metric] {position:static!important;width:100%!important;min-width:0!important;max-width:100%!important;display:flex!important;justify-content:space-between!important;gap:6px!important;padding:10px 6px!important;color:var(--app-mobile-text)!important;font-size:15px!important;font-weight:700;text-align:right!important;white-space:normal!important;overflow-wrap:anywhere}
+  .erp-main .report-stat-table td[data-metric]::before {content:attr(data-metric);flex:0 0 51%;font-size:13px;font-weight:500;text-align:left;color:var(--app-mobile-muted)}
+ }
+
  .erp-shell #finance :is(.finance-tabs-shell,.finance-tab-content,.report-grid,.report-block,.finance-truth-shell,.finance-tabs-shell>.mobile-field) {min-width:0!important;width:100%!important;max-width:100%!important;grid-template-columns:minmax(0,1fr)!important}
  .erp-shell #finance .report-block>.table-shell {display:block!important;max-width:100%!important;overflow-x:auto!important}
  .erp-shell #finance .report-grid.two-columns.finance-tab-content {display:grid!important;grid-template-columns:minmax(0,1fr)!important}
@@ -230,7 +259,7 @@
  .erp-shell :is(.profit-panel,.report-table-card,.strict-day-card,.strict-report-section,.dds-section,.dds-primary-form){min-width:0!important;max-width:100%!important;padding:8px!important}
  .erp-shell :is(.strict-report-note,.muted-note,.mini-panel-note){font-size:12px!important;line-height:1.4!important;overflow-wrap:anywhere}
  .erp-shell :is(.sector-finance,.sector-reports,.sector-workshop,.sector-inventory,.sector-team,.sector-clients,.sector-plan,.sector-leads) .table-shell{min-width:0!important;max-width:100%!important;overflow-x:auto!important;overscroll-behavior-x:contain}
- .erp-shell :is(.sector-finance,.sector-reports) .table-shell :is(.strict-report-table,.report-stat-table){min-width:max-content!important;width:100%!important;border-collapse:separate!important;border-spacing:0!important}
+ .erp-shell :is(.sector-finance,.sector-reports) .table-shell :is(.strict-report-table,.report-stat-table){table-layout:auto!important;min-width:100%!important;width:max-content!important;border-collapse:separate!important;border-spacing:0!important}
  .erp-shell :is(.sector-finance,.sector-reports) .table-shell :is(.strict-report-table,.report-stat-table) :is(th,td){font-size:12px!important;padding:8px!important;white-space:nowrap!important;font-variant-numeric:tabular-nums}
  .erp-shell :is(.sector-finance,.sector-reports) .table-shell :is(.strict-report-table,.report-stat-table) tr>:first-child:not([colspan]){position:sticky!important;left:0!important;z-index:2;background:var(--app-mobile-panel)!important;max-width:132px!important;white-space:normal!important;overflow-wrap:anywhere!important;box-shadow:2px 0 5px #0001}
  .erp-shell :is(.sector-finance,.sector-reports) :is(svg,canvas){max-width:100%}
@@ -239,7 +268,7 @@
  .erp-shell .finance-day-totals>*,.erp-shell .warehouse-report-kpis>*,.erp-shell .warehouse-capital-simple-kpis>*{min-width:0!important;padding:8px!important}
  .erp-shell .finance-day-totals strong,.erp-shell .warehouse-report-kpi strong,.erp-shell .warehouse-capital-simple-kpis strong{font-size:clamp(15px,4.1vw,20px)!important;overflow-wrap:anywhere!important;white-space:normal!important}
  .erp-shell .warehouse-report-head,.erp-shell .warehouse-report-filters,.erp-shell .warehouse-capital-actions{min-width:0!important;flex-wrap:wrap!important;gap:6px!important}
- .erp-shell .warehouse-report-tabs{display:flex!important;flex-wrap:nowrap!important;max-width:100%;overflow-x:auto!important}
+ .erp-shell .warehouse-report-tabs{display:flex!important;flex-wrap:wrap!important;max-width:100%;overflow-x:auto!important}
  .erp-shell .warehouse-report-tabs>*{flex:0 0 auto;min-height:40px}
  .erp-shell .warehouse-capital-table-scroll{max-width:100%;overflow-x:auto!important}
  .erp-shell .warehouse-capital-table tr>:first-child:not([colspan]){position:sticky;left:0;background:var(--app-mobile-panel);z-index:2}
@@ -291,19 +320,34 @@
  .erp-shell #inventory .stock-v14-page .inventory-calm-summary>div{padding:5px!important}
  .erp-shell #inventory .stock-v14-page .inventory-calm-summary>div>strong{font-size:clamp(13px,3.8vw,18px)!important;overflow-wrap:anywhere}
  .erp-shell #inventory .stock-v13-master-controls,.erp-shell #inventory .stock-v14-location-tools{flex-wrap:wrap!important;min-width:0!important}
- .erp-shell #inventory .warehouse-w2-navigation[data-cleanup-navigation=true] .warehouse-w2-primary{overflow-x:auto!important}
  .erp-shell .workshop-table-shell,.erp-shell .clients-table-shell{max-width:100%!important;min-width:0!important;overflow-x:auto!important}
  .erp-shell .client-drawer{width:100%!important;max-width:100%!important;padding:10px!important}
  .erp-shell #inventory .inventory-compact-title{display:none!important}
- .erp-shell #inventory .warehouse-w2-primary{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important;overflow:visible!important}
- .erp-shell #inventory .warehouse-w2-primary>button{min-width:0!important;min-height:43px!important;white-space:normal!important;padding:8px!important;border-radius:7px!important}
- .erp-shell #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded)>button:not([data-warehouse-tab=overview]):not([data-warehouse-tab=movement]):not([data-warehouse-tab=stocktake]):not(.is-active):not(.warehouse-mobile-more){display:none!important}
- .erp-shell #inventory .warehouse-mobile-more{display:block!important}
- .erp-shell #inventory .warehouse-w2-primary.warehouse-mobile-expanded small {display:block!important;font-size:12px!important;font-weight:400;line-height:1.3;color:var(--app-mobile-muted);white-space:normal!important}
- .erp-shell #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded) .warehouse-choice-hint {display:none!important}
- .erp-shell #inventory .warehouse-w2-primary>button {width:100%!important;max-width:100%!important;display:block!important}
- .erp-shell #inventory .warehouse-w2-primary>button.is-active {background:var(--app-mobile-accent)!important;color:var(--app-mobile-panel)!important}
- .erp-shell #inventory .warehouse-w2-primary>button.is-active>* {color:inherit!important}
+ @layer phone {
+  #inventory .warehouse-w2-navigation {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:6px!important;padding:0!important;margin:0 0 4px!important;overflow:visible!important}
+  #inventory .warehouse-w2-primary {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important;overflow:visible!important;padding:0!important;width:100%!important}
+  #inventory .warehouse-w2-primary>button {display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;min-height:42px!important;white-space:normal!important;padding:7px!important;border-radius:9px!important;background:var(--app-mobile-bg)!important;color:var(--app-mobile-text)!important;border:1px solid var(--app-mobile-line)!important}
+  #inventory .warehouse-w2-primary>button strong {font-size:13px!important;white-space:normal!important}
+  #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded)>button:not([data-warehouse-tab=overview],[data-warehouse-tab=movement],[data-warehouse-tab=stocktake],.is-active,.warehouse-mobile-more) {display:none!important}
+  #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded) .warehouse-choice-hint {display:none!important}
+  #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded):has(.is-active:not([data-warehouse-tab=overview],[data-warehouse-tab=movement],[data-warehouse-tab=stocktake])) .is-active {grid-column:1/-1;grid-row:1}
+  #inventory .warehouse-w2-primary.warehouse-mobile-expanded {grid-template-columns:minmax(0,1fr)!important}
+  #inventory .warehouse-w2-primary.warehouse-mobile-expanded>button {text-align:left!important;padding:9px 12px!important}
+  #inventory .warehouse-w2-primary.warehouse-mobile-expanded small {display:block!important;font-size:12px!important;font-weight:400;line-height:1.35;color:var(--app-mobile-muted);white-space:normal!important}
+  #inventory .warehouse-w2-primary .warehouse-mobile-more {color:var(--app-mobile-accent)!important}
+  #inventory .warehouse-w2-primary>button.is-active {background:var(--app-mobile-accent)!important;color:var(--app-mobile-panel)!important}
+  #inventory .warehouse-w2-primary>button.is-active>* {color:inherit!important}
+  #inventory .warehouse-w2-secondary {display:flex!important;flex-wrap:wrap!important;gap:4px!important;margin:0!important;padding:0!important}
+  #inventory .warehouse-w2-secondary button {flex:1 1 45%;font-size:12px!important;padding:5px!important;white-space:normal!important}
+  #inventory .w6-operation-switch .stocktake-start-modes {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important}
+  #inventory .w6-operation-switch .stocktake-start-mode {min-width:0!important;width:100%!important;display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:3px!important;height:auto!important;padding:7px!important;font-size:13px!important;background:var(--app-mobile-panel)!important}
+  #inventory .stocktake-reused-operations>.stocktake-e-head,#inventory .w6-operation-switch .is-active {background:var(--app-mobile-bg)!important;border-color:var(--app-mobile-accent)!important;color:var(--app-mobile-text)!important}
+  #inventory .stocktake-reused-operations>.stocktake-e-head :is(h3,p),#inventory .w6-operation-switch .stocktake-start-mode>* {color:var(--app-mobile-text)!important;line-height:1.35!important;white-space:normal!important}
+  #inventory .w6-operation-switch .stocktake-start-mode.is-active strong {color:var(--app-mobile-accent)!important}
+  #inventory .w6-operation-switch .stocktake-start-mode small {font-size:12px!important;color:var(--app-mobile-muted)!important}
+  .barcode-workspace,.barcode-page-head,.barcode-print-footer {display:grid!important;grid-template-columns:minmax(0,1fr)!important;min-width:0!important;gap:7px!important}
+  .barcode-print-footer {position:static!important;max-height:none!important;overflow:visible!important}
+ }
  .erp-shell #inventory :is(.stock-v14-heading>div:first-child,.stock-v16-source-label,.stock-v14-summary-label,.stock-v13-master-head small) {display:none!important}
  .erp-shell #inventory :is(.stock-v14-heading,.stock-v14-location-tools,.stock-v16-source-control,.stock-v14-master-controls) {padding:0!important;margin:0!important;min-height:0!important;gap:6px!important;display:flex!important;align-items:center!important;flex-wrap:wrap!important;min-width:0!important;max-width:100%!important}
  .erp-shell #inventory .stock-v14-heading {margin:8px 0!important}

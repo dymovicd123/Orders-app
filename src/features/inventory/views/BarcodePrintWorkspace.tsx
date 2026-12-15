@@ -1,3 +1,4 @@
+import {SectionJump} from '../../../components/mobile/MobileWorkspace'
 import { useEffect, useMemo, useState } from 'react'
 import type { CatalogResponse, CatalogVariantRecord, InventoryResponse } from '../../../app/types'
 import { skuBarcodeForVariantId } from '../../../../shared/barcode-sku.ts'
@@ -344,7 +345,8 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
   }
 
   return <section className="barcode-workspace" aria-label="Штрихкоды товаров">
-    <div className="barcode-page-head">
+    <SectionJump sections={[['barcode-select','Выбор товара'],['barcode-setup','Печать · '+totalLabels]]}/>
+    <div className="barcode-page-head" id="barcode-select">
       <div>{receipt ? <>
         {!embeddedAfterArrival ? <span className="barcode-arrival-success">{receiptKind === 'stocktake' ? 'Ревизия завершена' : 'Приход сохранён'}</span> : null}
         <h3>{embeddedAfterArrival ? 'Выберите количество этикеток' : 'Распечатать этикетки?'}</h3>
@@ -522,7 +524,7 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
           </div>}
         </div>
       </div>}
-      <div className="barcode-print-footer">
+      <div id="barcode-setup" className="barcode-print-footer">
         <div className="barcode-print-summary">
           <strong>{totalLabels ? totalLabels + ' этикеток' : 'Пока ничего не выбрано'}</strong>
           <span>{selectedPrint.length} вариантов · до {MAX_LABELS} этикеток за раз</span>

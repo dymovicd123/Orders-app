@@ -41,6 +41,10 @@ export function OrderReturnsSection({ ctx }: { ctx: SectionContext }) {
   const [activeView,setActiveView]=useState<'form'|'history'>('form')
   const [savedReturn,setSavedReturn]=useState<{returnId:number;cashRefund:number;remainingSale:number;intakePending:boolean}|null>(null)
   useEffect(()=>{
+    if(savedReturn&&activeView==='history'&&window.matchMedia('(max-width:820px)').matches)
+      document.querySelector('.return-workspace-success')?.scrollIntoView({block:'center',behavior:'instant'})
+  },[savedReturn,activeView])
+  useEffect(()=>{
     if(!selectedId)return
     setSavedReturn(null)
     setActiveView('form')

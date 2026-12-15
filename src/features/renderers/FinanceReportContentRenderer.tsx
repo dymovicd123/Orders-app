@@ -55,7 +55,7 @@ export function FinanceReportContentRenderer(ctx: RendererContext) {
         <div className="table-shell">
           <table className="data-table strict-report-table report-stat-table">
             <thead><tr>{stats.map((stat) => <th key={`stat-head-${stat.label}`}>{stat.label}</th>)}</tr></thead>
-            <tbody><tr>{stats.map((stat) => <td key={`stat-value-${stat.label}`}>{stat.value}</td>)}</tr></tbody>
+            <tbody><tr>{stats.map((stat) => <td data-metric={stat.label} key={`stat-value-${stat.label}`}>{stat.value}</td>)}</tr></tbody>
           </table>
         </div>
       </section>
@@ -80,6 +80,7 @@ export function FinanceReportContentRenderer(ctx: RendererContext) {
       </div>
     )
 
+    const largestPayment = paymentMethodReconciliation.reduce((max,row) => Math.max(max, Number(row.grossInflow)||0),0)
     const renderPaymentReport = () => (
       <>
         {renderHeader('Фактически поступившие оплаты за выбранный период. Каждая сумма стоит в своей дате оплаты.')}
@@ -92,6 +93,13 @@ export function FinanceReportContentRenderer(ctx: RendererContext) {
           { label: 'Расход на доставку', value: formatMoney(reconciliationTotals.deliveryExpenses) },
           { label: 'Чистое движение', value: formatMoney(paymentMethodReconciliation.length ? reconciliationTotals.netMovement : paymentTotal - activeReturnTotal) },
         ], 'Сверка денег за период')}
+        {largestPayment>0&&<section className="report-inflow-plot" aria-label="Поступления по способам оплаты">
+          <h3>Поступления по способам оплаты</h3>
+          {paymentMethodReconciliation.map((row,index)=><div key={index}>
+            <span>{row.method||'—'}</span><strong>{formatMoney(row.grossInflow)} ₸</strong>
+            <i aria-hidden="true"><i style={{width:(100*Math.max(0,Number(row.grossInflow)||0)/largestPayment)+'%'}}/></i>
+          </div>)}
+        </section>}
         <section className="report-table-card">
           <div className="strict-section-head"><h3>Сверка по способам оплаты</h3><span className="soft-badge">без двойного счёта</span></div>
           <p className="strict-report-note">Все поступления = оплаты заказов + закрытие долга + доплаты по обменам. Чистое движение = все поступления − возвраты − расходы на доставку.</p>

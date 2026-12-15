@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: mobile screens and workspace release r4'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: mobile screens and workspace release r5'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -53,7 +53,7 @@ jobs:
         run: |
           set -e
           test -f scripts/test-crm-tasks-20261214.mjs
-          for f in scripts/test-crm*.mjs scripts/test-mobile-workspace-20261214.mjs scripts/test-wholesale-operation-ui-20261204.mjs scripts/test-creative-date-ui-20261213.mjs; do node "$f"; done
+          for f in scripts/test-crm*.mjs scripts/test-mobile-workspace-20261214.mjs scripts/test-wholesale-operation-ui-20261204.mjs scripts/test-wholesale-manager-role-20261215.mjs scripts/test-creative-date-ui-20261213.mjs; do node "$f"; done
           npm run build
       - name: Validate existing active Branch2 bindings and schema
         run: |
