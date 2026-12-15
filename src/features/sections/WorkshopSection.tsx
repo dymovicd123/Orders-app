@@ -1,5 +1,6 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import {MobileFold,usePhone} from '../../components/mobile/MobileWorkspace'
 import { LinkedTableScroll } from '../../components/tables/LinkedTableScroll'
 import { WorkshopSettlementsPanel } from '../workshop/WorkshopSettlementsPanel'
 
@@ -8,6 +9,8 @@ type WorkshopChannel = 'regular' | 'kaspi' | 'wholesale' | 'settlements'
 type WorkshopPanel = 'orders' | 'invoice'
 
 export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
+  const phone=usePhone()
+  const [expandedTask,setExpandedTask]=useState<number|null>(null)
   const {
     activeWorkshopTasks,
     applyWorkshopPeriodPreset,
@@ -230,7 +233,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
         <div className="ws-unpriced-attention" role="status">
           <div>
             <strong>Не определена себестоимость: {unpricedCount} {unpricedCount === 1 ? 'позиция' : 'позиций'}</strong>
-            <span>Готовые изделия пока не включены в задолженность перед цехом. Нужно назначить цену или проверить соответствие каталогу.</span>
+            <MobileFold title="Почему нужна цена"><span>Готовые изделия пока не включены в задолженность перед цехом. Нужно назначить цену или проверить соответствие каталогу.</span></MobileFold>
           </div>
           <button className="secondary compact" type="button" onClick={showUnpricedQueue}>Разобрать позиции →</button>
         </div>
@@ -277,6 +280,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
               </div>
             </div>
 
+            <MobileFold title={workshopFilters.q||workshopFilters.period!=='all'?'Поиск и период · фильтр':'Поиск и период'}>
             <div className="workshop-control-row">
               <label className="workshop-search-field">
                 <span>Поиск</span>
@@ -338,6 +342,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
                 </label>
               </div>
             ) : null}
+            </MobileFold>
           </section>
 
           <div className="workshop-list-head">
@@ -360,10 +365,13 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
               </thead>
               <tbody>
                 {visibleWorkshopTasks.length ? visibleWorkshopTasks.map((task: any) => (
-                  <tr className={`${task.urgent ? 'is-urgent' : ''} ${task.comment ? 'has-comment' : ''}`.trim()} key={`workshop-task-${task.id}`}>
+                  <tr data-open={expandedTask===task.id} className={`${task.urgent ? 'is-urgent' : ''} ${task.comment ? 'has-comment' : ''}`.trim()} key={`workshop-task-${task.id}`}>
                     <td>
                       <div className="order-cell-stack workshop-order-ref">
                         <strong>{task.externalOrderId}</strong>
+                        {phone&&<button className="mobile-task-expand" type="button" aria-expanded={expandedTask===task.id} onClick={()=>setExpandedTask(expandedTask===task.id?null:task.id)}>
+                          {expandedTask===task.id?'Свернуть':'Клиент и действия'}
+                        </button>}
                         {task.customerRefused ? <span className="status-pill status-warning" title="Клиентская покупка отменена; цеховое задание и расчёт с цехом сохранены.">Отказ клиента · работа цеха сохранена</span> : null}
                         <span>{formatDateShort(task.orderDate)}</span>
                         <span>{task.managerName || '—'}</span>

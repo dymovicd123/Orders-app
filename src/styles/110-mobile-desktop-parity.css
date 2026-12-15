@@ -35,6 +35,7 @@
   #dashboard [id^=dashboard-],.barcode-workspace [id^=barcode-],#editor [id^=edit-],#order-exchange [id^=swap-],.return-v2-panel [id^=return-] {scroll-margin-top:60px}
 
   @layer phone {
+    .erp-shell [hidden],.crm-shell [hidden] {display:none!important}
     html,body,#root {overflow-x:clip!important;overflow-y:visible!important}
     body.mobile-nav-open,body:has(dialog[open], [aria-modal=true]:not([hidden]), .crm-chat-open) {overflow:hidden!important}
     .erp-main .erp-topbar {flex-direction:row!important;flex-wrap:nowrap!important;text-align:left!important}

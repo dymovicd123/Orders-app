@@ -308,10 +308,48 @@
  .erp-main .clients-clean-head {order:-1}
  .erp-main .clients-home-clean .clients-summary-grid {grid-template-columns:repeat(2,minmax(0,1fr))!important}
  .erp-main :is(.team-roster-tabs,.workshop-section-tabs,.client-mode-tabs,.target-tabs)>button {flex:1 1 auto!important;padding-inline:8px!important}
- .erp-main :is(.workshop-channel-tabs,.dashboard-pace-grid,.team-summary-clean) {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;min-width:0!important}
+ .erp-main :is(.workshop-channel-tabs:not([hidden]),.dashboard-pace-grid,.team-summary-clean) {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;min-width:0!important}
  .erp-main .workshop-channel-tabs>button {padding:9px!important;width:100%!important}
  .erp-main .workshop-channel-tabs>button>small {display:none}
  .erp-main :is(.references-layout,.team-access-onboarding,.team-access-editor,.reference-maintenance-shortcuts,.references-toolbar,.client-drawer,.workshop-list-head,.workshop-workspace) {max-width:100%!important;min-width:0!important;grid-template-columns:minmax(0,1fr)!important;flex-wrap:wrap!important}
+ /* Clients, team and workshop */
+ @layer phone {
+  .client-drawer-backdrop .client-drawer {padding:12px!important;height:var(--phone-height,100dvh)!important;max-height:var(--phone-height,100dvh)!important;max-width:100%!important;box-sizing:border-box!important;border-radius:0!important}
+  .client-drawer .client-drawer-head {position:sticky!important;top:-12px!important;margin:-12px -12px 8px!important;width:auto!important;padding:12px!important;background:var(--app-mobile-panel)!important;align-items:flex-start!important;z-index:2}
+  .client-drawer .client-drawer-head button {flex:none!important;white-space:nowrap!important}
+  .client-drawer .client-drawer-stats {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important}
+  .client-drawer .client-drawer-stats>div {padding:7px!important;min-width:0!important}
+  .client-drawer .client-drawer-stats>div:last-child {grid-column:1/-1;display:flex;justify-content:space-between}
+  .clients-home .mobile-fold {order:1}
+  .clients-home .mobile-fold-body>.clients-summary-grid,.clients-home .mobile-fold-body>.mini-panel-note {order:2}
+  .clients-home .clients-stream-panel {order:3!important}
+  .clients-home .clients-clean-head {margin:0!important;padding:0!important;justify-content:flex-end!important}
+  .clients-columns button[aria-pressed=true] {background:var(--app-mobile-accent)!important;color:var(--app-mobile-panel)!important}
+  .clients-scroll-table:not([data-cols=all]) .clients-table {min-width:0!important;width:100%!important;table-layout:fixed!important}
+  .clients-scroll-table:not([data-cols=all]) .clients-table tr>:first-child {width:45%!important}
+  .clients-scroll-table:not([data-cols=all]) .clients-table :is(th,td,button,strong,span) {font-size:12px!important;padding:6px 2px!important;min-width:0!important;max-width:100%!important;overflow-wrap:anywhere!important;white-space:normal!important}
+  .clients-scroll-table[data-cols=balance] tr>:not(:first-child,:nth-child(4),:nth-child(6)),
+  .clients-scroll-table[data-cols=info] tr>:not(:first-child,:nth-child(2),:nth-child(3)) {display:none!important}
+  .erp-main .workshop-section-tabs {display:grid!important;grid-template-columns:1fr 1fr!important}
+  .erp-main .workshop-section-tabs button {width:100%!important}
+  .erp-main .workshop-workspace {gap:8px!important}
+  .erp-main .ws-unpriced-attention {margin:0!important;padding:8px!important;gap:4px!important}
+  .erp-main .ws-unpriced-attention .mobile-fold {border:0!important;background:transparent!important;padding:2px!important;color:inherit!important}
+  .erp-main .workshop-choice-row {flex-wrap:wrap!important;gap:5px!important}
+  .erp-main :is(.workshop-orders-shell,.workshop-orders-shell .table-shell) {overflow:visible!important;height:auto!important;max-height:none!important}
+  .erp-main .workshop-orders-shell .table-scrollbar-top {display:none!important}
+  .erp-main :is(.team-roster-table,.workshop-order-like-table),.erp-main :is(.team-roster-table,.workshop-order-like-table) tbody {display:block!important;min-width:0!important;max-width:100%!important;width:100%!important}
+  .erp-main :is(.team-roster-table,.workshop-order-like-table) thead {display:none!important}
+  .erp-main :is(.team-roster-table,.workshop-order-like-table) tr {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:5px!important;padding:10px!important;margin-block:8px!important;border:1px solid var(--app-mobile-line)!important;border-radius:10px!important;background:var(--app-mobile-panel)!important}
+  .erp-main .table-shell .team-roster-table tr td,.erp-main .workshop-order-like-table tr td {display:block!important;position:static!important;min-width:0!important;max-width:100%!important;width:auto!important;white-space:normal!important;overflow-wrap:anywhere!important;border:0!important;padding:2px!important;font-size:13px!important}
+  .erp-main .table-shell .team-roster-table tr[data-open=false] td:nth-child(n+3),.erp-main .workshop-order-like-table tr[data-open=false] td:is(:nth-child(3),:nth-child(5)) {display:none!important}
+  .erp-main .team-roster-table [data-title]::before {content:attr(data-title) ' · ';font-size:12px;color:var(--app-mobile-muted)}
+  .erp-main :is(.team-person-cell,.workshop-order-ref,.workshop-actions,.team-roster-table .table-action-row) {display:flex!important;flex-flow:row wrap!important;gap:6px!important;min-width:0!important;align-items:center!important}
+  .erp-main :is(.mobile-person-expand,.mobile-task-expand) {order:5;flex:1 1 auto!important;color:var(--app-mobile-accent)!important;border:1px solid var(--app-mobile-line)!important;background:var(--app-mobile-bg)!important;padding:6px!important}
+  .erp-main .workshop-order-like-table :is(.workshop-product-card,.workshop-product-title-row,.workshop-special-stack,.workshop-order-ref,.order-cell-stack) {min-width:0!important;width:100%!important;overflow-wrap:anywhere!important;flex-wrap:wrap!important}
+  .erp-main .workshop-detail-grid {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .erp-main .workshop-order-like-table tr td:nth-child(2) {grid-row:1}
+ }
  /* Warehouse */
  .erp-shell #inventory :is(.inventory-stocktake-panel,.stocktake-e-start,.stocktake-e-head,.stocktake-e-start-v5,.stocktake-e-start-v5>*) {box-sizing:border-box!important;max-width:100%!important;min-width:0!important;grid-template-columns:minmax(0,1fr)!important;flex-wrap:wrap!important;overflow-wrap:anywhere}
  .erp-shell #inventory .stocktake-e-start {padding:8px!important}
@@ -321,7 +359,6 @@
  .erp-shell #inventory .stock-v14-page .inventory-calm-summary>div>strong{font-size:clamp(13px,3.8vw,18px)!important;overflow-wrap:anywhere}
  .erp-shell #inventory .stock-v13-master-controls,.erp-shell #inventory .stock-v14-location-tools{flex-wrap:wrap!important;min-width:0!important}
  .erp-shell .workshop-table-shell,.erp-shell .clients-table-shell{max-width:100%!important;min-width:0!important;overflow-x:auto!important}
- .erp-shell .client-drawer{width:100%!important;max-width:100%!important;padding:10px!important}
  .erp-shell #inventory .inventory-compact-title{display:none!important}
  @layer phone {
   #inventory .warehouse-w2-navigation {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:6px!important;padding:0!important;margin:0 0 4px!important;overflow:visible!important}

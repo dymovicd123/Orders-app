@@ -1,10 +1,13 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import { useEffect, useRef, useState } from 'react'
+import {usePhone} from '../../components/mobile/MobileWorkspace'
 import { TeamTimesheetWorkspace } from '../team/TeamTimesheetWorkspace'
 import { SupervisorEmployeeCreate } from '../team/SupervisorEmployeeCreate'
 type SectionContext = Record<string, any>
 
 export function TeamSection({ ctx }: { ctx: SectionContext }) {
+  const phone=usePhone()
+  const [openPerson,setOpenPerson]=useState<number|null>(null)
   const {
     apiFetch,
     askActionConfirmation,
@@ -497,17 +500,18 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
                       </thead>
                       <tbody>
                         {teamEmployees.filter((employee) => teamRosterView === 'active' ? employee.isActive : !employee.isActive).map((employee) => (
-                          <tr key={`employee-${employee.id}`}>
+                          <tr key={`employee-${employee.id}`} data-open={openPerson===employee.id}>
                             <td>
                               <div className="team-person-cell">
+                                {phone&&<button type="button" className="mobile-person-expand" aria-expanded={openPerson===employee.id} aria-label={'Сведения о сотруднике '+employee.name} onClick={()=>setOpenPerson(openPerson===employee.id?null:employee.id)}>{openPerson===employee.id?'Свернуть':'Подробнее'}</button>}
                                 <ManagerBadge name={employee.name} colorKey={employee.colorKey} seed={employee.id} />
                                 {employee.phone ? <small>{employee.phone}</small> : null}
                                 {employee.birthDate ? <small>Дата рождения: {formatDateShort(employee.birthDate)}</small> : null}
                               </div>
                             </td>
                             <td>{employee.role || 'Менеджер'}</td>
-                            <td>{formatDateShort(employee.hiredAt || employee.createdAt || '')}</td>
-                            <td>{teamRosterView === 'active' ? (
+                            <td data-title="Первый заказ">{formatDateShort(employee.hiredAt || employee.createdAt || '')}</td>
+                            <td data-title={teamRosterView==='active'?'Цвет':'Уволен'}>{teamRosterView === 'active' ? (
                               <div className="team-inline-color-editor">
                                 <button
                                   className="team-color-trigger"
