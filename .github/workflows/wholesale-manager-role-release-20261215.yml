@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - name: Guard exact environment
         run: |
-          test "$(git rev-parse HEAD^)" = 'c9e80ef22dc90cd41b5f2159544699ac8121c5ea'
+          test "$(git rev-parse HEAD^)" = '3bc2593d6c0e8890f22b7b1ee210f6a11e93c919'
           node --input-type=module - <<'NODE'
           import fs from 'node:fs'
           const cfg=fs.readFileSync('wrangler.jsonc','utf8')
