@@ -49,7 +49,7 @@ export function SupervisorEmployeeCreate({apiFetch,onCreated}:Props){
       <div className="form-grid compact-form team-editor-grid">
         <label>Имя сотрудника<input required autoFocus value={draft.name} disabled={saving} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label>
         <label>Роль<select value={draft.role} disabled={saving} onChange={e=>setDraft(d=>({...d,role:e.target.value}))}>
-          <option value="Менеджер">Менеджер</option><option value="Упаковщик">Упаковщик</option><option value="Таргетолог">Таргетолог</option>
+          <option value="Менеджер">Менеджер</option><option value="Менеджер оптовых заказов">Менеджер оптовых заказов</option><option value="Упаковщик">Упаковщик</option><option value="Таргетолог">Таргетолог</option>
         </select></label>
         <label>Дата начала<input type="date" value={draft.hiredAt} disabled={saving} onChange={e=>setDraft(d=>({...d,hiredAt:e.target.value}))}/></label>
         <label>Дата рождения (необязательно)<input type="date" max={formatLocalDateInput()} value={draft.birthDate} disabled={saving} onChange={e=>setDraft(d=>({...d,birthDate:e.target.value}))}/></label>

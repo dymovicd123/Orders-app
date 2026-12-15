@@ -1,8 +1,9 @@
 import {handleCrmRoute} from './domains/crm.ts'
 import {handleCreativeRoute} from './domains/target-creatives.ts'
 import {handleAnalystMcp,handleAnalystKey} from './domains/analyst-mcp.ts'
+import {restrictWholesaleManager} from './domains/wholesale-manager-guard.ts'
 import {restrictWholesaleAccess} from './domains/wholesale-access-guard.ts'
-import {canAccessWholesale} from '../shared/wholesaleAccess.ts'
+import {canAccessWholesale,isWholesaleManager} from '../shared/wholesaleAccess.ts'
 import { readOrderDeliveryExpenses, updateOrderDeliveryExpenses } from './domains/delivery-expenses.ts'
 import {handleTargetRoute,targetAccessDenied} from './domains/target.ts'
 // Step 190.6A: Worker composition root. Domain logic lives under worker/core and worker/domains.
@@ -166,6 +167,8 @@ export default {
         }
         const targetDenied = targetAccessDenied(authUser,url.pathname,request.method);
         if(targetDenied)return targetDenied;
+        const wholesaleManagerDenied=await restrictWholesaleManager(env.DB,request,url,authUser);
+        if(wholesaleManagerDenied)return wholesaleManagerDenied;
         const wholesaleDenied=await restrictWholesaleAccess(env.DB,request,url,authUser);
         if(wholesaleDenied)return wholesaleDenied;
         request = withAuthenticatedHeaders(request, authUser) as any;
@@ -764,7 +767,7 @@ export default {
         const input = await readJson<EmployeeInput>(request);
         if (supervisor) {
           if (!input || (input.id !== undefined && input.id !== null && input.id !== 0 && input.id !== '0') ||
-            !['Менеджер','Упаковщик','Таргетолог'].includes(String(input.role || ''))) {
+            !['Менеджер','Упаковщик','Таргетолог','Менеджер оптовых заказов'].includes(String(input.role || ''))) {
             return json({ok:false,message:'Можно только создавать сотрудников без повышенных прав.'},{status:403});
           }
           return json(await saveTeamEmployee(env.DB, {...input,id:0,isActive:true}), {status:201});
@@ -986,7 +989,7 @@ export default {
       }
 
       if (url.pathname === '/api/workshop/counts' && request.method === 'GET') {
-        return json({ ok: true, ...(await readWorkshopCounts(env.DB,url.searchParams.get('salesChannel')==='retail')) });
+        return json({ ok: true, ...(await readWorkshopCounts(env.DB,url.searchParams.get('salesChannel')==='retail',isWholesaleManager(authUser))) });
       }
 
       if (url.pathname === '/api/workshop' && request.method === 'GET') {
@@ -1337,7 +1340,9 @@ export default {
       }
 
       if (url.pathname === '/api/inventory' && request.method === 'GET') {
-        return json(await listInventory(env.DB, url));
+        const inventory=await listInventory(env.DB,url);
+        if(isWholesaleManager(authUser))return json({...inventory,items:inventory.items.map(row=>({...row,lastSourceRef:''})),movements:[]});
+        return json(inventory);
       }
 
       if (url.pathname === '/api/inventory/movements' && request.method === 'POST') {

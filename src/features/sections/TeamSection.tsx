@@ -373,7 +373,7 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
                         </label>
                         <label>Роль
                           <select disabled={!isAdmin} value={teamDraft.role} onChange={(event) => setTeamDraft((draft) => ({ ...draft, role: event.target.value }))}>
-                            <option value="Менеджер">Менеджер</option>
+                            <option value="Менеджер">Менеджер</option><option value="Менеджер оптовых заказов">Менеджер оптовых заказов</option>
                             <option value="Упаковщик">Упаковщик</option>
                             <option value="Завсклад">Завсклад</option>
                             <option value="Таргетолог">Таргетолог</option>

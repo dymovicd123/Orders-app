@@ -1,7 +1,7 @@
 import {validateCrmOrderLink,saveCrmOrderLink,type CrmOrderLinkPlan} from './crm-order-links.ts'
 import {parseCreativeChoice} from '../../shared/creativeMetrics.ts'
 import {validateOrderCreative,saveCreatedOrderCreative} from './target-creatives.ts'
-import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
+import {canAccessWholesale,isWholesaleManager} from '../../shared/wholesaleAccess.ts'
 import { readWholesaleOrderItemCost, normalizeSalesChannel, isWholesaleOrder, readWholesaleCostSnapshots } from './wholesale-margin.ts'
 import { normalizeDeliveryExpenses, requireDeliveryExpenseSchema, saveCreatedOrderDeliveryExpenses, type DeliveryExpense } from './delivery-expenses.ts'
 import { assertActivePaymentMethod, assertActivePaymentMethods } from './payment-method-validation.ts'
@@ -722,6 +722,7 @@ export async function createOrder(db: D1Database, input: OrderInput, actor?: Aut
   try { requestedChannel = normalizeSalesChannel(input.salesChannel) }
   catch { throw new OrderInputValidationError('Неизвестное направление продаж.'); }
   const wholesale = requestedChannel === 'wholesale';
+  if(isWholesaleManager(actor)&&!wholesale)throw new OrderInputValidationError('Доступны только оптовые заказы.');
   if(input.crmLeadId!==undefined&&(wholesale||!actor))throw new OrderInputValidationError('Связь CRM доступна только для розничного заказа.');
   if(wholesale&&input.creativeChoice!==undefined)throw new OrderInputValidationError('Крео для оптовки пока недоступны.');
   if(!wholesale&&(options.requireCreative||input.creativeChoice!==undefined)){

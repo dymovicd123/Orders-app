@@ -766,7 +766,8 @@ export async function listOrders(db: D1Database, url: URL) {
 
 
 export async function listOpenDebtOrders(db: D1Database, url: URL) {
-  const scope=url.searchParams.get('salesChannel')==='retail'?" AND o.sales_channel='retail'":'';
+  const channel=url.searchParams.get('salesChannel');
+  const scope=channel==='retail'?" AND o.sales_channel='retail'":channel==='wholesale'?" AND o.sales_channel='wholesale'":'';
   const historyScope=scope.replaceAll('o.','ho.');
   const limit = Math.min(1000, Math.max(50, toInt(url.searchParams.get('limit'), 500)));
   const offset = Math.max(0, toInt(url.searchParams.get('offset'), 0));

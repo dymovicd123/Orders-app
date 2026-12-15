@@ -80,6 +80,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     canManageOrderEdit,
     kaspiMode = false,
     wholesaleMode = false,
+    hideWholesaleMargin=false,
     onWholesaleMargin,
     ManagerBadge,
     apiFetch,
@@ -561,7 +562,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
       <div className="mobile-order-state-note">{projection.paymentLabel}{projection.workshopLabel?' · '+projection.workshopLabel:''}{projection.refundAmount>0?' · Возврат '+formatMoney(projection.refundAmount):''}</div></div>
       <section className="mobile-order-command" aria-label="Действия с заказом"><h3>Действия</h3>{actionsContent}</section>
       <div className="mobile-detail-tabs" role="group" aria-label="Подробности заказа">{([['items','Товары'],['payments','Оплаты'],['info','Детали']] as const).map(([id,label])=><button type="button" key={id} aria-pressed={detailTab===id} onClick={()=>setDetailTab(id)}>{label}{id==='items'?' · '+fullItemCount:''}</button>)}</div>
-      <div className="mobile-detail-content">{detailTab==='items'?<>{itemsContent}</>:detailTab==='payments'?<>{paymentsContent}{projection.refundAmount>0&&<p>Возвращено: {formatMoney(projection.refundAmount)} · осталось {formatMoney(projection.netRetainedAmount)}</p>}{!order.payments.length&&!retainedOnly&&<p>Оплаты отсутствуют</p>}</>:<div className="mobile-order-info"><div><small>Номер</small><strong>{order.external_id}</strong></div><div><small>Дата</small><strong>{order.order_date}</strong></div>{!wholesaleMode&&<div><small>Менеджер</small><strong>{order.manager_name||'—'}</strong></div>}<div><small>Город</small><strong>{order.city||'—'}</strong></div><div><small>Доставка</small><strong>{order.delivery_type||'—'}</strong></div><div><small>Комментарий</small><strong>{order.comment||'—'}</strong></div><div><small>Статус</small><strong>{projection.lifecycleLabel} · {shipmentDisplay.label}</strong></div>{!fullyShipped&&<div><small>Ожидание</small><strong>{waitingDaysLabel(order)||'—'}</strong></div>}{wholesaleMode&&marginContent}</div>}</div>
+      <div className="mobile-detail-content">{detailTab==='items'?<>{itemsContent}</>:detailTab==='payments'?<>{paymentsContent}{projection.refundAmount>0&&<p>Возвращено: {formatMoney(projection.refundAmount)} · осталось {formatMoney(projection.netRetainedAmount)}</p>}{!order.payments.length&&!retainedOnly&&<p>Оплаты отсутствуют</p>}</>:<div className="mobile-order-info"><div><small>Номер</small><strong>{order.external_id}</strong></div><div><small>Дата</small><strong>{order.order_date}</strong></div>{!wholesaleMode&&<div><small>Менеджер</small><strong>{order.manager_name||'—'}</strong></div>}<div><small>Город</small><strong>{order.city||'—'}</strong></div><div><small>Доставка</small><strong>{order.delivery_type||'—'}</strong></div><div><small>Комментарий</small><strong>{order.comment||'—'}</strong></div><div><small>Статус</small><strong>{projection.lifecycleLabel} · {shipmentDisplay.label}</strong></div>{!fullyShipped&&<div><small>Ожидание</small><strong>{waitingDaysLabel(order)||'—'}</strong></div>}{wholesaleMode&&!hideWholesaleMargin&&marginContent}</div>}</div>
     </section>
     return (                      <tr
                         key={order.id}
@@ -605,7 +606,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                           </div>
                         </td>
                         <td data-col="debt" data-label="Долг">{formatMoney(projection.debtAmount)}</td>
-                        {wholesaleMode && <td data-col="margin" data-label="Себестоимость / прибыль">{marginContent}</td>}
+                        {wholesaleMode && !hideWholesaleMargin && <td data-col="margin" data-label="Себестоимость / прибыль">{marginContent}</td>}
                         <td data-col="status" data-label="Статус">
                           <div className="order-mobile-status"><span className={retainedOnly||archived||projection.deleted?'mobile-status-neutral':fullyShipped?'mobile-status-sent':'mobile-status-neutral'}>{retainedOnly?'История':archived||projection.deleted?projection.lifecycleLabel:fullyShipped?'Отправлен':shipmentDisplay.state==='partial'?shipmentDisplay.label:projection.workshopPending?'В цехе':shipmentDisplay.label==='Не отправлен' && (mobileMode==='delivery'||(mobileMode==='custom'&&columns.length===3))?'Ждёт отправки':shipmentDisplay.label}</span>{!retainedOnly&&!archived&&!projection.deleted&&<small className={projection.debtAmount>0?'mobile-status-debt':''}>{projection.paymentLabel}</small>}{!retainedOnly&&projection.hasCommittedDownstreamOperation&&<small>{projection.hasCommittedExchange?'Обмен':'Возврат'}</small>}</div><div className="order-desktop-copy">{retainedOnly ? (
                             <div className="order-status-stack">
@@ -723,7 +724,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                       <th data-col="total">Сумма</th>
                       <th data-col="received">Получено</th>
                       <th data-col="debt">Долг</th>
-                      {wholesaleMode && <th data-col="margin">Себестоимость / прибыль</th>}
+                      {wholesaleMode && !hideWholesaleMargin && <th data-col="margin">Себестоимость / прибыль</th>}
                       <th data-col="status">Статус</th>
                       <th data-col="actions">Действия</th>
                     </tr>

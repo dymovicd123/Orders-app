@@ -1,4 +1,4 @@
-import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
+import {canAccessWholesale,canManageWholesaleCosts,isWholesaleManager} from '../../shared/wholesaleAccess.ts'
 import type {AuthUser} from '../core/types.ts'
 import {json} from '../core/http.ts'
 import {listOrders} from './orders-read.ts'
@@ -129,15 +129,18 @@ export async function handleWholesaleRead(db:D1Database,request:Request,user:Aut
  try{
   const costMatch=url.pathname.match(/^\/api\/wholesale\/orders\/(\d+)\/items\/(\d+)\/cost$/)
   if(costMatch&&request.method==='PUT'){
-   if(!canAccessWholesale(user))return json({ok:false,message:'Нет доступа.'},{status:403})
+   if(!canManageWholesaleCosts(user))return json({ok:false,message:'Нет доступа.'},{status:403})
    if(!createEnabled)return json({ok:false,message:'Коррекция пока недоступна.'},{status:409})
    return json(await correctWholesaleCost(db,Number(costMatch[1]),Number(costMatch[2]),await request.json(),user))
   }
   if(request.method!=='GET')return json({ok:false,message:'Операция недоступна.'},{status:405})
   if(url.pathname==='/api/wholesale/capabilities')return json({ok:true,createEnabled},{headers:{'Cache-Control':'no-store'}})
-  if(url.pathname==='/api/wholesale/orders')return json(await (url.searchParams.get('view')==='operational'?listWholesaleOperationalOrders(db,url):listWholesaleOrders(db,url)))
+  if(url.pathname==='/api/wholesale/orders'){
+   if(isWholesaleManager(user)){const page=await listWholesaleOperationalOrders(db,url);return json({...page,orders:page.orders.map(o=>({...o,wholesaleMargin:null}))})}
+   return json(await (url.searchParams.get('view')==='operational'?listWholesaleOperationalOrders(db,url):listWholesaleOrders(db,url)))
+  }
   const match=url.pathname.match(/^\/api\/wholesale\/orders\/(\d+)$/)
-  if(match){const id=Number(match[1]),result=await readWholesaleDetails(db,id);return result?json({ok:true,...result,...(canAccessWholesale(user)&&createEnabled?{costHistory:await readWholesaleCostHistory(db,id,user)}:{})}):json({ok:false,message:'Заказ не найден.'},{status:404})}
+  if(match){const id=Number(match[1]),result=await readWholesaleDetails(db,id);return result?json({ok:true,...result,...(canManageWholesaleCosts(user)&&createEnabled?{costHistory:await readWholesaleCostHistory(db,id,user)}:{})}):json({ok:false,message:'Заказ не найден.'},{status:404})}
   if(url.pathname==='/api/wholesale/report'){
    if(user?.role!=='admin')return json({ok:false,message:'Нет доступа.'},{status:403})
    const summary=await readSalesChannelSummary(db,url)

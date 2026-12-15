@@ -46,6 +46,7 @@ export async function listActivityLog(db: D1Database, url: URL) {
   const query = upperText(url.searchParams.get('q'));
   const where: string[] = ['al.order_id IS NOT NULL'];
   if(url.searchParams.get('salesChannel')==='retail')where.push("o.sales_channel='retail'");
+  if(url.searchParams.get('salesChannel')==='wholesale')where.push("o.sales_channel='wholesale'");
   const bindings: unknown[] = [];
 
   if (orderId) {
@@ -140,6 +141,7 @@ export async function listReturnHistory(db: D1Database, url: URL) {
   // The oldest unreceived physical item must remain discoverable even if it
   // happened months ago and is not in the default newest 50 history rows.
   if(url.searchParams.get('salesChannel')==='retail')where.push("o.sales_channel='retail'");
+  if(url.searchParams.get('salesChannel')==='wholesale')where.push("o.sales_channel='wholesale'");
   const pendingOnly = url.searchParams.get('pendingOnly') === '1';
   if (pendingOnly) where.push(`COALESCE(r.status,'completed') <> 'cancelled'
     AND EXISTS (SELECT 1 FROM return_items pending_ri WHERE pending_ri.return_id = r.id
