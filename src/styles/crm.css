@@ -152,6 +152,7 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
  .crm-shell .crm-sidebar-bottom{display:none!important}
  .crm-shell .crm-sidebar-bottom.crm-mobile-more-open{display:flex!important;position:fixed;bottom:calc(var(--crm-mobile-nav) + 104px);right:8px;width:min(290px,calc(100vw - 16px));z-index:71;padding:10px;background:var(--crm-panel);border:1px solid var(--crm-border);border-radius:9px;flex-wrap:wrap}
  .crm-shell .crm-sidebar .crm-nav>.crm-mobile-more{display:grid!important}
+ html:has(.crm-workspace.crm-focused) {overflow-anchor:none}
  .crm-shell .crm-workspace{padding:7px!important;gap:7px!important}
  .crm-shell .crm-top{min-height:40px}.crm-shell .crm-top h1{font-size:19px}
  .crm-shell .crm-detail-nav{font-size:11px}

@@ -88,7 +88,7 @@ function CrmWorkspace({apiFetch,isAdmin,userName='',accountControls,initialLeadI
     detailRef.current?.scrollIntoView({block:'nearest'})
     return
   }
-  const frame=requestAnimationFrame(()=>detailRef.current?.closest('.crm-workspace')?.scrollIntoView({block:'start',behavior:'instant'}))
+  const frame=requestAnimationFrame(()=>window.scrollTo({top:0,behavior:'instant'}))
   return ()=>cancelAnimationFrame(frame)
  },[creating,detail?.lead.id,detailLoading])
  useEffect(()=>{
@@ -106,7 +106,7 @@ function CrmWorkspace({apiFetch,isAdmin,userName='',accountControls,initialLeadI
  const refresh=()=>setReload(n=>n+1)
  function openNotification(n:CrmNotification){close();if(n.conversationId&&!demo){setInboxUnassigned(false);setInitialThread(n.conversationId);setView('inbox')}else if(n.leadId){setView('pipeline');void open(n.leadId)}else setView('inbox')}
  function close(){setEditingLead(false);setShowTasks(false);setDemoMessage('');setDemoFile(null);setDemoMediaError('');setTimelineMode('chat');++detailSeq.current;setDetail(null);setDraft(null);setCreating(false);setNote('');setNoteId('');setDetailError('');setDetailLoading(false)}
- async function open(id:string){setEditingLead(false);setShowTasks(false);setDemoMessage('');setDemoFile(null);setDemoMediaError('');setTimelineMode('chat');demo?.markRead(id);const seq=++detailSeq.current;setDraft(null);setCreating(false);setDetail(null);setNote('');setNoteId('');setDetailError('');setDetailLoading(true);try{const next=await request<CrmDetail>(apiFetch,'leads/'+id);if(seq===detailSeq.current){setDetail(next);setDraft(next.lead);detailRef.current?.scrollIntoView({block:'nearest'})}}catch(e){if(seq===detailSeq.current)setDetailError(textError(e))}finally{if(seq===detailSeq.current)setDetailLoading(false)}}
+ async function open(id:string){setEditingLead(false);setShowTasks(false);setDemoMessage('');setDemoFile(null);setDemoMediaError('');setTimelineMode('chat');demo?.markRead(id);const seq=++detailSeq.current;setDraft(null);setCreating(false);setDetail(null);setNote('');setNoteId('');setDetailError('');setDetailLoading(true);try{const next=await request<CrmDetail>(apiFetch,'leads/'+id);if(seq===detailSeq.current){setDetail(next);setDraft(next.lead);if(!window.matchMedia('(max-width:820px)').matches)detailRef.current?.scrollIntoView({block:'nearest'})}}catch(e){if(seq===detailSeq.current)setDetailError(textError(e))}finally{if(seq===detailSeq.current)setDetailLoading(false)}}
  useEffect(()=>{if(initialLeadId&&!demo){void open(initialLeadId);onInitialLeadOpened?.()}},[initialLeadId,demo])
  function create(){if(!canCreate)return;close();setCreating(true);setEditingLead(true);setDraft(fresh())}
  const change=(patch:Partial<Draft>)=>setDraft(d=>d?{...d,...patch}:d)

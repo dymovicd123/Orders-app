@@ -68,7 +68,14 @@
     .erp-sidebar.is-mobile-open .erp-primary-nav {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;overflow:visible!important;gap:8px!important;max-height:none!important}
     .erp-sidebar.is-mobile-open .erp-primary-nav-button {display:flex!important;align-items:center!important;gap:7px!important;padding:8px!important;min-height:50px!important;border-radius:12px!important;font-size:14px!important;white-space:normal!important;overflow-wrap:anywhere!important;text-align:left!important;min-width:0!important;max-width:100%!important}
     .erp-sidebar.is-mobile-open .erp-nav-icon {display:grid!important;place-items:center!important;flex:0 0 24px!important;height:28px!important;font-size:17px!important;color:var(--app-mobile-accent)!important;background:transparent!important}
-    .erp-sidebar.is-mobile-open .erp-primary-nav-button span:not(.erp-nav-icon){white-space:normal!important;overflow:visible!important}
+    .erp-sidebar.is-mobile-open .erp-primary-nav-button span:not(.erp-nav-icon){white-space:normal!important;overflow:visible!important;overflow-wrap:normal!important}
+    @media (max-width:390px) {
+      .erp-sidebar.is-mobile-open .erp-primary-nav-button:not(.crm-workspace-link) {
+        flex-direction:column!important;align-items:center!important;justify-content:center!important;
+        padding:7px 3px!important;gap:2px!important;text-align:center!important;font-size:13px!important;
+      }
+      .erp-sidebar.is-mobile-open .erp-primary-nav-button span:not(.erp-nav-icon){text-align:center!important;font-size:13px!important;line-height:1.25!important}
+    }
     .erp-sidebar.is-mobile-open :is(.access-role-card,.erp-primary-nav-button) {color:var(--app-mobile-text)!important;background:var(--app-mobile-panel)!important;border:1px solid var(--app-mobile-line)!important}
     .erp-sidebar.is-mobile-open .erp-brand-title {color:var(--app-mobile-text)!important;font-size:16px!important}
     .erp-sidebar.is-mobile-open .erp-primary-nav-button.is-current {border-color:var(--app-mobile-accent)!important;color:var(--app-mobile-accent)!important}
@@ -100,6 +107,14 @@
     :is(.modal-backdrop,.order-stock-handover-backdrop,.dds-modal-backdrop,.action-confirmation-backdrop,.inventory-calm-detail-backdrop) {z-index:105!important;position:fixed!important;top:var(--phone-top,0px)!important;height:var(--phone-height,100dvh)!important;align-items:flex-end!important;padding:6px!important;overflow-y:auto!important}
     :is(.modal-card,.order-stock-handover-modal,.dds-modal,.auth-users-modal,.client-drawer,.inventory-calm-detail,.action-confirmation-modal,dialog[open],[aria-modal=true][role=dialog]) {max-width:calc(100vw - 12px)!important;min-width:0!important;width:100%!important;max-height:calc(var(--phone-height,100dvh) - 14px)!important;overflow:auto!important;overscroll-behavior:contain!important;padding:14px!important;border-radius:16px!important;overflow-wrap:anywhere!important}
     .modal-head {flex-wrap:wrap!important;align-items:center!important;gap:8px!important}
+    .auth-users-modal :is(.auth-users-grid,.form-grid,.auth-user-row) {
+      display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px!important;min-width:0!important;
+    }
+    .auth-users-modal :is(.auth-users-grid,.form-grid,.auth-user-row)>* {grid-column:1/-1!important;max-width:100%!important;min-width:0!important}
+    .auth-users-modal :is(.row-actions,.modal-actions,.mini-panel-head) {display:flex!important;gap:6px!important;flex-wrap:wrap!important}
+    .auth-users-modal :is(.row-actions,.modal-actions)>button {flex:1 1 auto!important}
+    .auth-users-modal label>span {font-size:13px!important;text-transform:none!important;letter-spacing:normal!important}
+    .auth-users-modal .auth-users-list {max-height:none!important;overflow:visible!important}
     /* Dense reports retain their table for desktop and print. On phones, keep
        the subject and all its named measures together, without a frozen overlay. */
     :is(.crm-shell,.erp-shell,.target-only) table.mobile-metrics,
@@ -124,6 +139,10 @@
     table.mobile-metrics tbody [data-metric="Действия"]:not(:first-child)::before {content:none}
     table.mobile-metrics .row-actions {flex-wrap:wrap!important;gap:4px!important}
     .auth-shell {display:flex!important;justify-content:center!important;align-items:safe center!important;padding:16px!important;min-height:var(--phone-height,100dvh)!important}
+    table.mobile-metrics.mobile-order-journal tbody>tr {grid-template-columns:minmax(0,1fr) auto!important}
+    table.mobile-metrics.mobile-order-journal tbody td[data-metric="Дата"] {grid-area:1/1!important;align-self:end}
+    table.mobile-metrics.mobile-order-journal tbody td[data-metric="Сумма"] {grid-area:1/2!important;font-weight:750;text-align:right!important}
+    table.mobile-metrics.mobile-order-journal tbody td:is([data-metric="Заказ"],[data-metric="Детали"]) {grid-column:1/-1!important}
     .auth-card .auth-secret {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-width:0}
     .auth-card .auth-secret input {grid-column:1/-1}
     .auth-card .auth-secret button {color:var(--app-mobile-accent);background:transparent;border:0;box-shadow:none;padding:4px;font-weight:650}
