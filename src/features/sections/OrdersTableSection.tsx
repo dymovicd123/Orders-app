@@ -73,6 +73,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     canManageOrderEdit,
     kaspiMode = false,
     wholesaleMode = false,
+    hideWholesaleMargin=false,
     onWholesaleMargin,
     ManagerBadge,
     apiFetch,
@@ -296,7 +297,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                       <th>Сумма</th>
                       <th>Получено</th>
                       <th>Долг</th>
-                      {wholesaleMode && <th>Себестоимость / прибыль</th>}
+                      {wholesaleMode && !hideWholesaleMargin && <th>Себестоимость / прибыль</th>}
                       <th>Статус</th>
                       <th>Действия</th>
                     </tr>
@@ -473,7 +474,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                           </div>
                         </td>
                         <td>{formatMoney(projection.debtAmount)}</td>
-                        {wholesaleMode && <td><div className="order-cell-stack" style={{minWidth:145}}>
+                        {wholesaleMode && !hideWholesaleMargin && <td><div className="order-cell-stack" style={{minWidth:145}}>
                           <small>Себестоимость</small><strong>{order.wholesaleMargin?.cost==null?'—':formatMoney(order.wholesaleMargin.cost)}</strong>
                           <small>Валовая прибыль</small><strong>{order.wholesaleMargin?.grossProfit==null?'—':formatMoney(order.wholesaleMargin.grossProfit)}</strong>
                           <span>{order.wholesaleMargin?.marginPercent==null?'Маржа —':`Маржа ${order.wholesaleMargin.marginPercent.toFixed(2)}%`}</span>

@@ -1,4 +1,4 @@
-import {canAccessWholesale} from '../../shared/wholesaleAccess.ts'
+import {canManageWholesaleCosts} from '../../shared/wholesaleAccess.ts'
 import type {AuthUser} from '../core/types.ts'
 import {invalidWholesaleMarginOrders} from './wholesale-lifecycle-margin.ts'
 
@@ -7,7 +7,7 @@ type Audit={request_id:string;order_id:number;item_id:number;quantity:number;lin
 function fail(message:string,status=409){return Object.assign(new Error(message),{status})}
 const validCost=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=1000000000
 function authorizedActor(actor:AuthUser|null){
- if(!actor||!canAccessWholesale(actor)||!Number.isSafeInteger(actor.id)||actor.id<=0)throw fail('Нет доступа.',403)
+ if(!actor||!canManageWholesaleCosts(actor)||!Number.isSafeInteger(actor.id)||actor.id<=0)throw fail('Нет доступа.',403)
  return actor.id
 }
 export async function readWholesaleCostHistory(db:D1Database,orderId:number,actor:AuthUser|null){

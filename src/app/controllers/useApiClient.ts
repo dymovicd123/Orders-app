@@ -87,12 +87,14 @@ type AuthInvalidReason = 'unauthorized' | 'password_change_required'
 type ApiClientArgs = {
   accessRole: AccessRole
   targetOnly?: boolean
+  wholesaleOnly?: boolean
+  userCacheKey?: string
   setError: Dispatch<SetStateAction<string | null>>
   setMessage: Dispatch<SetStateAction<string | null>>
   onAuthInvalid?: (reason: AuthInvalidReason) => void
 }
 
-export function useApiClient({ accessRole, targetOnly=false, setError, setMessage, onAuthInvalid }: ApiClientArgs) {
+export function useApiClient({ accessRole, targetOnly=false, wholesaleOnly=false, userCacheKey='', setError, setMessage, onAuthInvalid }: ApiClientArgs) {
   const coalescedReadRef = useRef(createReadCoalescer())
   const getResponseCacheRef = useRef(new Map<string, CachedApiResponse>())
   const lastConnectionNoticeAtRef = useRef(0)
@@ -160,7 +162,7 @@ export function useApiClient({ accessRole, targetOnly=false, setError, setMessag
     const managedInventoryRequestId = managedInventory.requestId
     const idempotentWrite = !safeRead && Boolean(headers.get('X-Idempotency-Key'))
     const retryableRequest = safeRead || idempotentWrite
-    const cacheKey = `${accessRole}:${targetOnly?'target':'full'}:${method}:${url}`
+    const cacheKey = `${userCacheKey}:${accessRole}:${wholesaleOnly?'wholesale':targetOnly?'target':'full'}:${method}:${url}`
     const retryDelays = retryableRequest ? [0, 300, 850] : [0]
     let lastError: unknown = null
 
@@ -249,7 +251,7 @@ export function useApiClient({ accessRole, targetOnly=false, setError, setMessag
       transient: true,
       status: lastError instanceof ApiResponseError ? lastError.status : 0,
     })
-  }, [targetOnly, accessRole, onAuthInvalid])
+  }, [targetOnly, wholesaleOnly, userCacheKey, accessRole, onAuthInvalid])
 
   const apiFetch = useCallback((input: RequestInfo | URL, init: RequestInit = {}) => {
     const method = String(init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase()
@@ -257,9 +259,9 @@ export function useApiClient({ accessRole, targetOnly=false, setError, setMessag
     // Custom headers, signals, cache policies and Request objects keep independent semantics.
     const plainGet = method === 'GET' && !(input instanceof Request)
       && Object.keys(init).every(key => key === 'method')
-    const key = plainGet ? `${accessRole}:${targetOnly?'target':'full'}:${String(input)}` : null
+    const key = plainGet ? `${userCacheKey}:${accessRole}:${wholesaleOnly?'wholesale':targetOnly?'target':'full'}:${String(input)}` : null
     return coalescedReadRef.current(key, mutation, () => fetchWithRetry(input, init))
-  }, [accessRole, targetOnly, fetchWithRetry])
+  }, [accessRole, targetOnly, wholesaleOnly, userCacheKey, fetchWithRetry])
 
   return { apiFetch, prepareCriticalRequest, completeCriticalRequest }
 }

@@ -38,7 +38,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
     workshopSortDirection,
   } = ctx
 
-  const [workshopChannel, setWorkshopChannel] = useState<WorkshopChannel>(workshopFilters.salesChannel === 'wholesale' ? 'wholesale' : workshopInvoiceIsKaspi ? 'kaspi' : 'regular')
+  const [workshopChannel, setWorkshopChannel] = useState<WorkshopChannel>(ctx.wholesaleOnly || workshopFilters.salesChannel === 'wholesale' ? 'wholesale' : workshopInvoiceIsKaspi ? 'kaspi' : 'regular')
   const [workshopPanel, setWorkshopPanel] = useState<WorkshopPanel>(workshopFilters.view === 'invoice' ? 'invoice' : 'orders')
   // Both authenticated roles may review the debt and record workshop payouts.
   const canSeeSettlements = true
@@ -202,7 +202,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
         <span className={`workshop-load-state ${workshopBusy ? 'is-busy' : ''}`}>{workshopBusy ? 'Обновление…' : 'Данные актуальны'}</span>
       </div>
 
-      <div className="workshop-channel-tabs" role="tablist" aria-label="Тип заказов цеха">
+      <div className="workshop-channel-tabs" hidden={!!ctx.wholesaleOnly} style={ctx.wholesaleOnly?{display:"none"}:undefined} role="tablist" aria-label="Тип заказов цеха">
         <button
           type="button"
           className={`workshop-channel-tab ${workshopChannel === 'regular' ? 'is-active' : ''}`}

@@ -1,0 +1,82 @@
+name: Wholesale manager role controlled release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/wholesale-manager-role-release-20261215.yml']
+permissions:
+  contents: read
+concurrency:
+  group: orders-app-main-wholesale-role-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.head_commit.message == 'main: wholesale manager role 20261215'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Guard exact environment
+        run: |
+          test "$(git rev-parse HEAD^)" = '7ec3a4886ec9e193c7c5598372e6dc7a8ccffaea'
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          const cfg=fs.readFileSync('wrangler.jsonc','utf8')
+          if(!cfg.includes('"name": "orders-app"')||!cfg.includes('17e68a41-1d58-4a36-8a63-47c3e32443c4'))throw Error('Wrong Worker or D1')
+          NODE
+      - run: npm ci --no-audit --no-fund
+      - name: Role isolation tests and build
+        run: |
+          set -e
+          node scripts/test-wholesale-manager-role-20261215.mjs
+          node scripts/test-wholesale-read-20261204.mjs
+          node scripts/test-wholesale-operation-ui-20261204.mjs
+          npm run build
+      - name: Verify active binding read only
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          h={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip()}
+          def call(path):
+              with urllib.request.urlopen(urllib.request.Request(root+path,headers=h),timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='17e68a41-1d58-4a36-8a63-47c3e32443c4' for x in b)
+          open('/tmp/wholesale-role-previous-version','w').write(v[0]['version_id'])
+          PY
+      - name: Dry run without DB writes
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app --keep-vars --strict --dry-run
+      - name: Publish only Main
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app --keep-vars --strict
+      - name: Verify active release
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          h={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip()}
+          def call(path):
+              with urllib.request.urlopen(urllib.request.Request(root+path,headers=h),timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100 and v[0]['version_id']!=open('/tmp/wholesale-role-previous-version').read()
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='17e68a41-1d58-4a36-8a63-47c3e32443c4' for x in b)
+          print('WHOLESALE_MANAGER_RELEASE_ACTIVE')
+          PY
