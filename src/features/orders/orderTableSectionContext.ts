@@ -119,6 +119,7 @@ export type OrderTableSectionContext = Corrections & Cancellations & Shipping & 
   canManageOrderEdit: boolean
   kaspiMode?: boolean
   wholesaleMode?: boolean
+  hideWholesaleMargin?: boolean
   onWholesaleMargin?: (orderId:number)=>void
   ManagerBadge: typeof ManagerBadge
   apiFetch: (input:RequestInfo | URL, init?:RequestInit)=>Promise<Response>
