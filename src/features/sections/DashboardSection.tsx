@@ -179,9 +179,9 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
         </div>
         <div className="dashboard-hero-actions">
           <span className="soft-badge">Этот месяц</span>
-          <button className="secondary compact" type="button" onClick={() => void loadOverviewDashboard()} disabled={busy}>
+          {!phone && <button className="secondary compact" type="button" onClick={() => void loadOverviewDashboard()} disabled={busy}>
             {busy ? 'Обновляю...' : 'Обновить'}
-          </button>
+          </button>}
         </div>
       </div>
 

@@ -218,7 +218,7 @@
  /* Dashboard */
  .dashboard-home>.dashboard-actions-panel .mini-panel-head {display:none}
  .dashboard-home>.dashboard-actions-panel .dashboard-action-grid {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important}
- .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button {font-size:13px!important;padding:6px 3px!important;min-width:0!important}
+ .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button {font-size:13px!important;padding:6px 9px!important;min-width:0!important;text-align:center!important;display:flex!important;align-items:center!important;justify-content:center!important;font-weight:650!important}
  .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button:nth-child(-n+2) {grid-column:span 1;color:var(--app-mobile-accent)!important;font-weight:700}
  .dashboard-home>.dashboard-actions-panel .dashboard-action-grid button:first-child {background:var(--app-mobile-accent)!important;color:var(--app-mobile-panel)!important}
  .dashboard-home>.dashboard-hero .dashboard-hero-actions {justify-content:space-between!important;width:100%}
@@ -286,7 +286,7 @@
  :is(.erp-shell,.target-only) :is(.target-head,.target-business-head,.target-actions){flex-wrap:wrap!important;gap:6px!important;min-width:0!important}
  :is(.erp-shell,.target-only) .target-table{max-width:100%!important;min-width:0!important;overflow-x:auto!important}
  :is(.erp-shell,.target-only) .target-table table{border-collapse:separate!important;border-spacing:0}
- :is(.erp-shell,.target-only) .target-table table tr>:first-child:not([colspan]){position:sticky;left:0;background:var(--app-mobile-panel);z-index:2}
+ :is(.erp-shell,.target-only) .target-table table:not(.mobile-metrics) tr>:first-child:not([colspan]){position:sticky;left:0;background:var(--app-mobile-panel);z-index:2}
  :is(.erp-shell,.target-only) .target-table :is(th,td){padding:7px!important;font-size:12px!important}
  .erp-main :is(.reports-main-filter-grid,.report-filter-row) {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}
  .erp-main :is(.reports-filter-header,.reports-main-filter-grid label) {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:5px!important;width:100%!important;min-width:0!important}
@@ -317,8 +317,13 @@
   .target-only .target-only-header {display:flex!important;flex-wrap:wrap!important;gap:8px!important}
   .target-only .target-only-header :is(.target-tabs,div) {flex-wrap:wrap!important;min-width:0!important;max-width:100%!important}
   :is(.erp-shell,.target-only) .target-head {display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;align-items:end!important}
-  :is(.erp-shell,.target-only) .target-head>div:first-child {grid-column:1/-1!important;width:100%!important}
+  :is(.erp-shell,.target-only) .target-head>:is(div,h3):first-child {grid-column:1/-1!important;width:100%!important}
   :is(.erp-shell,.target-only) .target-head>label {min-width:0!important;width:100%!important}
+  .creative-workspace .creative-form {scroll-margin-top:25px}
+  .creative-workspace .creative-form .target-fields {display:grid!important;grid-template-columns:minmax(0,1fr)!important}
+  .creative-workspace .creative-form .target-fields label,.creative-workspace .creative-form .target-fields input {width:100%!important;min-width:0!important}
+  .creative-workspace .creative-actions {gap:4px!important;justify-content:flex-start}
+  .creative-workspace .creative-actions button {flex:1 1 auto!important}
   .erp-main #plan .order-panel-tabs {display:grid!important;grid-template-columns:1fr 1fr!important;gap:6px!important}
   .erp-main #plan .order-panel-tabs button:only-child {grid-column:1/-1}
   .erp-main #plan [id^="plan-"],.erp-main .reference-editor-panel {scroll-margin-top:65px}
@@ -351,7 +356,13 @@
   .erp-main .workshop-section-tabs button {width:100%!important}
   .erp-main .workshop-workspace {gap:8px!important}
   .erp-main .ws-unpriced-attention {margin:0!important;padding:8px!important;gap:4px!important}
-  .erp-main .ws-unpriced-attention .mobile-fold {border:0!important;background:transparent!important;padding:2px!important;color:inherit!important}
+  .erp-main .ws-unpriced-attention button {width:100%!important;background:transparent!important;color:inherit!important;border:0!important;font-weight:700!important;box-shadow:none!important}
+  .erp-main .ws-unpriced-attention summary {font-size:13px;padding:6px 4px;text-align:center}
+  .erp-main .ws-fast-top {display:flex!important;flex-wrap:wrap!important;gap:6px!important;align-items:center!important}
+  .erp-main .ws-fast-top>button {flex:none!important}
+  .erp-main .workshop-channel-tabs .workshop-channel-tab {min-height:44px!important;padding:6px!important}
+  .erp-main .workshop-page-head:has(.workshop-load-state:not(.is-busy)) {display:none!important}
+  .erp-main .workshop-workspace:has(.ws-unpriced-attention) .ws-unpriced-tab-count {display:none!important}
   .erp-main .workshop-choice-row {flex-wrap:wrap!important;gap:5px!important}
   .erp-main :is(.workshop-orders-shell,.workshop-orders-shell .table-shell) {overflow:visible!important;height:auto!important;max-height:none!important}
   .erp-main .workshop-orders-shell .table-scrollbar-top {display:none!important}

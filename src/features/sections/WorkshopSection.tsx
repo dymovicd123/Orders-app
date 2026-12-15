@@ -211,7 +211,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           className={`workshop-channel-tab ${workshopChannel === 'regular' ? 'is-active' : ''}`}
           onClick={() => changeChannel('regular')}
         >
-          <span>Обычные заказы</span>
+          <span>{phone?'Розница':'Обычные заказы'}</span>
           <small>Основная очередь цеха</small>
         </button>
         <button
@@ -219,23 +219,28 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           className={`workshop-channel-tab is-kaspi ${workshopChannel === 'kaspi' ? 'is-active' : ''}`}
           onClick={() => changeChannel('kaspi')}
         >
-          <span>Kaspi магазин</span>
+          <span>{phone?'Kaspi':'Kaspi магазин'}</span>
           <small>Отдельная приоритетная очередь</small>
         </button>
-        {ctx.wholesalePreview && <button type="button" className={'workshop-channel-tab '+(workshopChannel === 'wholesale' ? 'is-active' : '')} onClick={() => changeChannel('wholesale')}><span>Оптовые заказы</span></button>}
+        {ctx.wholesalePreview && <button type="button" className={'workshop-channel-tab '+(workshopChannel === 'wholesale' ? 'is-active' : '')} onClick={() => changeChannel('wholesale')}><span>{phone?'Оптовка':'Оптовые заказы'}</span></button>}
         {canSeeSettlements && <button type="button" className={'workshop-channel-tab is-settlements ' + (workshopChannel === 'settlements' ? 'is-active' : '')} onClick={() => changeChannel('settlements')} aria-pressed={workshopChannel === 'settlements'}>
-          <span>Расчёты с Цехом {unpricedCount !== null && unpricedCount > 0 ? <em className="ws-unpriced-tab-count">{unpricedCount} без цены</em> : null}</span>
+          <span>{phone?'Расчёты':'Расчёты с Цехом'} {unpricedCount !== null && unpricedCount > 0 ? <em className="ws-unpriced-tab-count">{unpricedCount} без цены</em> : null}</span>
           <small>Готовые изделия, выплаты и долги</small>
         </button>}
       </div>
 
       {canReviewUnpriced && unpricedCount !== null && unpricedCount > 0 ? (
         <div className="ws-unpriced-attention" role="status">
+          {phone ? <>
+            <button className="secondary compact" type="button" onClick={showUnpricedQueue}>Без себестоимости · {unpricedCount} →</button>
+            <details><summary>Почему нужна цена</summary>До указания цены готовые изделия не входят в долг перед цехом.</details>
+          </> : <>
           <div>
             <strong>Не определена себестоимость: {unpricedCount} {unpricedCount === 1 ? 'позиция' : 'позиций'}</strong>
-            <MobileFold title="Почему нужна цена"><span>Готовые изделия пока не включены в задолженность перед цехом. Нужно назначить цену или проверить соответствие каталогу.</span></MobileFold>
+            <span>Готовые изделия пока не включены в задолженность перед цехом. Нужно назначить цену или проверить соответствие каталогу.</span>
           </div>
           <button className="secondary compact" type="button" onClick={showUnpricedQueue}>Разобрать позиции →</button>
+          </>}
         </div>
       ) : null}
       {canReviewUnpriced && unpricedReadError ? (
@@ -548,7 +553,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           </div>
 
           <div className="table-shell workshop-invoice-table-shell">
-            <table className="data-table workshop-simple-invoice-table">
+            <table className="data-table mobile-metrics workshop-simple-invoice-table">
               <thead>
                 <tr>
                   <th>Изделие</th>
@@ -562,12 +567,12 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
               <tbody>
                 {workshopInvoiceRows.length ? workshopInvoiceRows.map((row: any) => (
                   <tr className={`${row.isSpecialOrder ? 'is-special-order' : ''} ${row.priority === 0 ? 'is-urgent' : row.priority === 1 ? 'has-comment' : ''}`.trim()} key={row.key}>
-                    <td><strong>{row.productName}</strong></td>
-                    <td>{row.characteristics || '—'}</td>
-                    <td>{row.quantity} шт.</td>
-                    <td>{workshopInvoiceIsKaspi ? getWorkshopInvoiceDeadlineLabel(row) : getWorkshopInvoiceImportanceLabel(row)}</td>
-                    <td>{row.comment || '—'}</td>
-                    <td>{row.orderRef || '—'}</td>
+                    <td data-metric="Изделие"><strong>{row.productName}</strong></td>
+                    <td data-metric="Характеристики">{row.characteristics || '—'}</td>
+                    <td data-metric="Кол-во">{row.quantity} шт.</td>
+                    <td data-metric={workshopInvoiceIsKaspi ? 'Срок' : 'Срочность'}>{workshopInvoiceIsKaspi ? getWorkshopInvoiceDeadlineLabel(row) : getWorkshopInvoiceImportanceLabel(row)}</td>
+                    <td data-metric="Комментарий">{row.comment || '—'}</td>
+                    <td data-metric="Заказ">{row.orderRef || '—'}</td>
                   </tr>
                 )) : (
                   <tr><td colSpan={6} className="empty-state">{workshopChannel === 'kaspi' ? 'Нет активных позиций Kaspi магазина за выбранный период.' : 'Нет позиций для накладной.'}</td></tr>

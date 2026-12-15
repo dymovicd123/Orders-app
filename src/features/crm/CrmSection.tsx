@@ -88,7 +88,8 @@ function CrmWorkspace({apiFetch,isAdmin,userName='',accountControls,initialLeadI
     detailRef.current?.scrollIntoView({block:'nearest'})
     return
   }
-  detailRef.current?.closest('.crm-workspace')?.scrollIntoView({block:'start'})
+  const frame=requestAnimationFrame(()=>detailRef.current?.closest('.crm-workspace')?.scrollIntoView({block:'start',behavior:'instant'}))
+  return ()=>cancelAnimationFrame(frame)
  },[creating,detail?.lead.id,detailLoading])
  useEffect(()=>{
   if ((!showTasks && !editingLead) || !window.matchMedia('(max-width:820px)').matches) return
