@@ -2351,7 +2351,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                   ))}
                   <button type="button" className="warehouse-mobile-more" aria-expanded={mobileWarehouseMore} onClick={()=>setMobileWarehouseMore(v=>!v)}><strong>{mobileWarehouseMore?'Свернуть':'Ещё на складе'}</strong></button>
                 </div>
-                {mobileWarehouseMore&&<div className="phone-operations">
+                {(mobileWarehouseMore||inventoryPanel==='overview')&&<div className="phone-operations">
                   {([['arrival','Приход'],['transfer','Перемещение'],['writeoff','Списание'],['manual_set','Корректировка']] as const)
                     .filter(([id])=>isAdmin||id!=='arrival').map(([id,label])=>
                     <button type="button" className="secondary" key={id} disabled={inventoryMovementBusy} onClick={async()=>{

@@ -60,10 +60,10 @@ export function StockBrowseDetail({ group, sourceLabel, physical, reserved, free
                       <span className="stock-v13-size-values">
                         <span><small>На месте</small><b>{number(p)}</b></span>
                         <span><small>Резерв</small><b>{number(r)}</b></span>
-                        <span className="stock-v13-size-free"><small>Свободно</small><b>{number(f)}</b></span>
+                        <span className="stock-v13-size-free"><small>{f<0?'Дефицит':'Свободно'}</small><b>{number(Math.abs(f))}</b></span>
                       </span>
                     </button>
-                    <button type="button" className="stock-v13-history" onClick={() => onOpenHistory(row)}>История <span aria-hidden="true">→</span></button>
+                    <button type="button" className="stock-v13-history" aria-label={"История · размер "+row.size} onClick={() => onOpenHistory(row)}>История <span aria-hidden="true">→</span></button>
                   </div>
                 })}
               </div>

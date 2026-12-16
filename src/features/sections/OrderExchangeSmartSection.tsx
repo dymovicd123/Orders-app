@@ -555,7 +555,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
         </section>
       )}
 
-      <section className="exchange-history-v2">
+      <MobileFold title="История обменов" initial={!exchangeSelectedOrder}><section className="exchange-history-v2">
         <div className="exchange-set-section-head">
           <div><span className="exchange-set-kicker">История</span><h3>Проведённые обмены</h3><p>Здесь видно, что клиент вернул и что получил взамен.</p></div>
           <button className="secondary compact" type="button" disabled={exchangeHistoryBusy} onClick={() => void loadExchangeHistory()}>Обновить</button>
@@ -594,7 +594,7 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
                 {exchangeHistoryHasMore ? <button className="secondary" type="button" disabled={exchangeHistoryBusy} onClick={() => void loadExchangeHistory({ append: true })}>Показать ещё</button> : null}
               </div>
             ) : <div className="history-load-state">Обменов по выбранным условиям нет.</div>}
-      </section>
+      </section></MobileFold>
     </article>
   )
 }

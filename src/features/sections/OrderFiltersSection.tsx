@@ -34,7 +34,7 @@ export function OrderFiltersSection({ ctx }: { ctx: SectionContext }) {
   const phone=usePhone()
   if(phone&&!kaspiMode){
     const count=[filters.managerId,filters.shippingStatus!=='all',filters.deliveryType&&filters.deliveryType!=='all'].filter(Boolean).length
-    return <section className="order-filter-card phone-section" id="filters" style={sectorStyle(workspaceSector)}>
+    return <section className="phone-section phone-filter" id="filters" style={{...sectorStyle(workspaceSector),...orderPanelStyle("list")}}>
       <div className="phone-search">
         <input aria-label="Найти заказ" type="search" value={filters.q} onChange={e=>setFilters(f=>({...f,q:e.target.value}))} placeholder="Заказ, покупатель, телефон"/>
         <button aria-expanded={mobileFilters} type="button" className="secondary" onClick={()=>setMobileFilters(!mobileFilters)}>{mobileFilters?'Готово':'Фильтры'}{count?' · '+count:''}</button>

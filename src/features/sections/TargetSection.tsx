@@ -4,7 +4,7 @@ import {CreativeSection} from '../target/CreativeSection'
 import {useEffect,useState} from 'react'
 import {blankMetrics,indicators,metricKeys,monthDates,summarize,type Campaign,type Daily,type MetricKey,type Metrics} from '../../../shared/targetMetrics'
 import '../../styles/target-rnp.css'
-type Props={apiFetch:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>}
+type Props={account?:import('react').ReactNode;apiFetch:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>}
 type Lead={records:number;accepted:number;bad:number;qualified:number;invalid:number}
 type BusinessDay={date:string;budget:number|null;complete:boolean;knownBudgets:number;lead:Lead|null;newCustomers:number;orders:number;anonymousOrders:number}
 type CostCoverage={value:number|null;dates:string[];complete:boolean;budget:number;count:number}
@@ -52,7 +52,8 @@ const fmt=(n:number|null,digits=0)=>n===null?'—':n.toLocaleString('ru-RU',{max
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
 const empty=()=>Object.fromEntries(metricKeys.map(k=>[k,''])) as Record<MetricKey,string>
 const strings=(m:Metrics)=>Object.fromEntries(metricKeys.map(k=>[k,m[k]===null?'':String(m[k]!/(money(k)?100:1))])) as Record<MetricKey,string>
-export function TargetSection({apiFetch}:Props){
+export function TargetSection({apiFetch,account}:Props){
+ const [profile,setProfile]=useState(false)
  const phone=usePhone()
  const [creativeMode,setCreativeMode]=useState(false)
  const [month,setMonth]=useState(today().slice(0,7)),[type,setType]=useState<Campaign>('messages')
@@ -94,8 +95,15 @@ export function TargetSection({apiFetch}:Props){
    <div className="target-fields">{metricKeys.map(k=><label key={k}>{labels[k]}<input inputMode={money(k)?'decimal':'numeric'} value={draft[k]} placeholder="Не заполнено" disabled={loading||saving||!ready||date>today()} onChange={e=>{setDraft(v=>({...v,[k]:e.target.value}));setDirty(true)}}/></label>)}</div>
    <div className="target-actions"><button className="primary" disabled={loading||saving||!ready||!dirty||date>today()}>{saving?'Сохраняю…':'Сохранить день'}</button><span>{revision?'Запись сохранена ранее':'Новая запись'}</span></div>
   </form>)
- if(creativeMode)return <CreativeSection apiFetch={apiFetch} onBack={()=>setCreativeMode(false)}/>
- return <section className="target-rnp card">
+ const shortcuts=phone&&account?<>{profile&&<section className="target-profile">{account}</section>}
+   <nav className="target-phone-menu" aria-label="Работа с рекламой">
+     <button type="button" className={!creativeMode&&!overview?'primary':'secondary'} disabled={saving} onClick={()=>{setProfile(false);if(creativeMode||overview)change(()=>{setCreativeMode(false);setOverview(false)})}}>За день</button>
+     <button type="button" className={creativeMode?'primary':'secondary'} disabled={saving} onClick={()=>{setProfile(false);if(!creativeMode)change(()=>setCreativeMode(true))}}>Крео</button>
+     <button type="button" className={!creativeMode&&overview?'primary':'secondary'} disabled={saving} onClick={()=>{setProfile(false);if(creativeMode||!overview)change(()=>{setCreativeMode(false);setOverview(true);if(type==='wholesale')setType('messages')})}}>РНП</button>
+     <button type="button" className="secondary" aria-expanded={profile} onClick={()=>setProfile(v=>!v)}>Ещё</button>
+   </nav></>:null
+ if(creativeMode)return <><CreativeSection apiFetch={apiFetch} onBack={()=>setCreativeMode(false)}/>{shortcuts}</>
+ return <section className="target-rnp card">{shortcuts}
   {pendingChange&&<div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-label="Несохранённые изменения" onKeyDown={e=>{if(e.key==='Escape')setPendingChange(null)}}><h3>Несохранённые изменения</h3><p>Отбросить введённые данные и перейти к другой записи?</p><div className="modal-actions"><button type="button" className="secondary" autoFocus onClick={()=>setPendingChange(null)}>Продолжить ввод</button><button type="button" className="danger" onClick={()=>{const action=pendingChange;setPendingChange(null);action()}}>Отбросить</button></div></section></div>}
   <div className="target-head"><div><h2>Таргет / РНП</h2></div><label>Месяц<input type="month" value={month} max={today().slice(0,7)} disabled={saving} onChange={e=>{if(e.target.value)change(()=>setMonth(e.target.value))}}/></label><button className="secondary" disabled={saving||loading} onClick={()=>change(()=>setReload(n=>n+1))}>Обновить</button></div>
   <div className="target-tabs"><button className={overview?'primary':'secondary'} disabled={saving} onClick={()=>{if(!overview)change(()=>{setOverview(true);if(type==='wholesale')setType('messages')})}}>{phone?'Результаты':'Общие результаты'}</button>{([['messages',phone?'Ввод за день':'Обычный таргет'],['traffic','Переход'],['wholesale','Оптовка']] as const).map(([id,name])=><button key={id} className={!overview&&type===id?'primary':'secondary'} disabled={saving} onClick={()=>{if(overview||type!==id)change(()=>{setOverview(false);setType(id)})}}>{name}</button>)}<button type="button" className="secondary" disabled={saving} onClick={()=>change(()=>setCreativeMode(true))}>Крео</button></div>

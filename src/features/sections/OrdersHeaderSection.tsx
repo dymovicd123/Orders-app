@@ -24,7 +24,7 @@ export function OrdersHeaderSection({ ctx }: { ctx: SectionContext }) {
     const saved=active&&readDraft(ctx.draftUserId,wholesale)
     const options=orderPanelOptions.filter(p=>p.kind!==list&&p.kind!==create)
     function open(kind){setMobileMore(false);setOrderPanel(kind);if(kind!=='edit')setEditorOpen(false)}
-    return <section id="orders-tabs" className="orders-workspace-header phone-section" style={sectorStyle(workspaceSector)}>
+    return <section id="orders-tabs" className="phone-section phone-orders-header" style={sectorStyle(workspaceSector)}>
       <div className="phone-buttons">
         {active?<button type="button" className="primary" onClick={()=>open(create)}>{saved?'Продолжить заказ · '+saved.step+'/4':wholesale?'+ Оптовый заказ':'+ Создать заказ'}</button>:
           <button type="button" className="secondary" onClick={()=>open(list)}>← К заказам</button>}

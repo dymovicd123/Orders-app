@@ -195,6 +195,12 @@
   border-color:var(--w12-border);
   background:var(--w12-tint);
 }
+@media(max-width:820px){
+  #inventory .stocktake-reused-operations .w7-operation-location{
+    background:var(--app-mobile-panel);color:var(--app-mobile-text)
+  }
+  #inventory .w7-operation-location>div:first-child>small{font-size:13px;color:var(--app-mobile-muted)}
+}
 .stocktake-reused-operations .stocktake-sticky-progress-bar>i{
   background:var(--w12-accent)!important;
 }

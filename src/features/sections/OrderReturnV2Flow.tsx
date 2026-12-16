@@ -259,7 +259,7 @@ export function OrderReturnV2Flow({
    <div className="mini-panel-head">
      <div>
        <h3 data-return-form-title tabIndex={-1}>Возврат заказа №{order?.external_id||orderId}</h3>
-       <p className="mini-panel-note">Уберите лишние позиции, проверьте получение товаров и сумму денег клиенту.</p>
+       {eligible?<p className="mini-panel-note">Оставьте возвращаемые позиции, проверьте получение и сумму.</p>:<p role="alert">{preview?.reason||'Проверка не пройдена.'} Передайте администратору номер заказа и причину. До уточнения ничего не изменено.</p>}
      </div>
      <div className="mini-panel-actions">
        <button type="button" className="secondary compact" disabled={busy||Boolean(committed)||unknownResult||fetching}
@@ -269,7 +269,7 @@ export function OrderReturnV2Flow({
    </div>
    {!eligible?<div className="return-v2-notice" role="status">
       <strong>{lines.length===0?'Нет товаров для возврата':'Сейчас нельзя оформить выбранные товары'}</strong>
-      <span>{preview?.reason||'По выбранным товарам нужны дополнительные сведения. Ничего не изменено. Обратитесь к администратору.'}</span>
+      
      </div>:reviewCount>0?<div className="return-v2-notice" role="status">
        <span>{reviewCount} {reviewCount===1?'позиция требует':'позиции требуют'} уточнения. Остальные товары можно оформить без ожидания.</span>
      </div>:null}

@@ -405,7 +405,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                     <h3>Проверка заказа</h3>
                     <div className="mobile-order-review"><strong>{createDraft.customerName} · {createDraft.customerPhone}</strong>
                       <span>{[createDraft.city,createDraft.deliveryType,createDraft.orderDate].filter(Boolean).join(' · ')}</span>
-                      <button className="secondary compact" type="button" disabled={orderBusy} onClick={()=>goStep(1)}>Изменить данные</button>
+                      <div className="phone-buttons"><button className="secondary compact" type="button" disabled={orderBusy} onClick={()=>goStep(1)}>Данные</button><button className="secondary compact" type="button" disabled={orderBusy} onClick={()=>goStep(3)}>Оплата</button></div>
                     </div>
                     <p>Перед сохранением сверьте цены позиций и оплаты. Итог заказа и долг рассчитываются автоматически.</p>
                   </div>
@@ -498,7 +498,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   >
                     {orderBusy ? 'Создаю...' : 'Сохранить заказ'}
                   </button>
-                  <button className="secondary" type="button" onClick={()=>{if(phone&&!confirm("Очистить введённые данные?"))return;setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);setMobileStep(1);setResume(null);resetCreateOrderDraft()}}>
+                  <button className="secondary" type="button" disabled={orderBusy} onClick={()=>{if(phone&&!confirm("Очистить введённые данные?"))return;setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);goStep(1);setResume(null);resetCreateOrderDraft()}}>
                     Очистить форму
                   </button>
                   <button className="secondary back-action" type="button" onClick={() => setOrderPanel(wholesaleMode ? 'wholesale-list' : 'list')} disabled={orderBusy}>

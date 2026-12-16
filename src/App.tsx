@@ -3662,7 +3662,7 @@ function removeDebtPayment(index: number) {
   if (authUser.mustChangePassword) return <AuthGate stage="change-password" {...authGateProps} />
 
   if((isTargetOnly||activeSector==='crm')&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
-  if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch}/></main>
+  if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch} account={<><strong>{authUser.displayName||authUser.login}</strong><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></>}/></main>
   if ((wholesaleOnly&&activeSector!=='orders'&&activeSector!=='workshop') || !canOpenWorkspaceSector(accessRole, activeSector) || (activeSector==='crm'&&!canUseCrm(authUser))) {
     return <main className="auth-shell" role="status">Открываем раздел «Заказы»…</main>
   }

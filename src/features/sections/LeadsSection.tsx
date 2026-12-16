@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {MobileFold} from '../../components/mobile/MobileWorkspace'
 import {CompareTable} from '../../components/mobile/CompareTable'
 type SectionContext = Record<string, any>
 
@@ -38,24 +39,24 @@ export function LeadsSection({ ctx }: { ctx: SectionContext }) {
   return (
     <article className="card wide sector-leads" id="leads" style={sectorStyle('leads')}>
               <div className="card-label">Лиды</div>
-              <div className="card-meta">Обычные лиды и Call Centre переключаются режимом, как в старой системе.</div>
+              <div className="card-meta">Дата новой записи указывается отдельно от периода журнала.</div>
               <div className="order-panel-tabs" role="tablist" aria-label="Режим лидов">
                 <button className={`secondary compact ${leadMode === 'leads' ? 'is-active' : ''}`} type="button" onClick={() => setLeadMode('leads')}>Лиды</button>
                 <button className={`secondary compact ${leadMode === 'callCentre' ? 'is-active' : ''}`} type="button" onClick={() => setLeadMode('callCentre')}>Call Centre</button>
               </div>
     
+              <MobileFold title={'Журнал · '+formatDateShort(leadFilters.dateFrom)+' – '+formatDateShort(leadFilters.dateTo)}>
               <div className="report-filter-row">
                 <label>Начало периода<input type="date" value={leadFilters.dateFrom} onChange={(event) => setLeadFilters((filters) => ({ ...filters, dateFrom: event.target.value }))} /></label>
                 <label>Конец периода<input type="date" value={leadFilters.dateTo} onChange={(event) => setLeadFilters((filters) => ({ ...filters, dateTo: event.target.value }))} /></label>
                 <button className="secondary compact" type="button" onClick={() => setLeadFilters(getPeriodRange('month'))}>Месяц</button>
                 <button className="secondary compact" type="button" onClick={() => setLeadFilters(getPeriodRange('year'))}>Год</button>
                 <button className="primary compact" type="button" disabled={leadBusy} onClick={() => leadMode === 'leads' ? void loadLeadRecords() : void loadCallCentreRecords()}>{leadBusy ? 'Загружаю...' : 'Показать журнал'}</button>
-              </div>
-    
+              </div></MobileFold>
               {leadMode === 'leads' ? (
                 <>
                   <div className="form-grid compact-form">
-                    <label>Дата<input type="date" value={leadDraft.date} onChange={(event) => setLeadDraft((draft) => ({ ...draft, date: event.target.value }))} /></label>
+                    <label>Дата записи<input type="date" value={leadDraft.date} onChange={(event) => setLeadDraft((draft) => ({ ...draft, date: event.target.value }))} /></label>
                     <label>Менеджер<ManagerPicker valueId={leadDraft.managerId} valueName={leadDraft.managerName} options={references?.managerOptions || []} onChange={(manager) => setLeadDraft((draft) => ({ ...draft, managerId: manager?.id || 0, managerName: manager?.name || '' }))} /></label>
                     <label>Принято лидов<FriendlyNumberInput type="number" min={0} value={leadDraft.acceptedCount} onChange={(event) => setLeadDraft((draft) => ({ ...draft, acceptedCount: Number(event.target.value || 0) }))} /></label>
                     <label>Неквал лиды<FriendlyNumberInput type="number" min={0} value={leadDraft.badCount} onChange={(event) => setLeadDraft((draft) => ({ ...draft, badCount: Number(event.target.value || 0) }))} /></label>
@@ -74,7 +75,7 @@ export function LeadsSection({ ctx }: { ctx: SectionContext }) {
               ) : (
                 <>
                   <div className="form-grid compact-form">
-                    <label>Дата<input type="date" value={callCentreDraft.date} onChange={(event) => setCallCentreDraft((draft) => ({ ...draft, date: event.target.value }))} /></label>
+                    <label>Дата записи<input type="date" value={callCentreDraft.date} onChange={(event) => setCallCentreDraft((draft) => ({ ...draft, date: event.target.value }))} /></label>
                     <label>Менеджер<ManagerPicker valueId={callCentreDraft.managerId} valueName={callCentreDraft.managerName} options={references?.managerOptions || []} onChange={(manager) => setCallCentreDraft((draft) => ({ ...draft, managerId: manager?.id || 0, managerName: manager?.name || '' }))} /></label>
                     <label>Принято лидов<FriendlyNumberInput type="number" min={0} value={callCentreDraft.acceptedLeads} onChange={(event) => setCallCentreDraft((draft) => ({ ...draft, acceptedLeads: Number(event.target.value || 0) }))} /></label>
                     <label>Совершено звонков<FriendlyNumberInput type="number" min={0} value={callCentreDraft.callsMade} onChange={(event) => setCallCentreDraft((draft) => ({ ...draft, callsMade: Number(event.target.value || 0) }))} /></label>
