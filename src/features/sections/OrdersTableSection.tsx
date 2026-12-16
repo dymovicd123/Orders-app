@@ -289,7 +289,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                                 const status=item.physicallyReturned
                                   ? isReceived
                                     ? item.restocked
-                                      ? `Возвращён · принят в ${item.receiptDestination==='boutique'?'Бутик':'Склад'}`
+                                      ? `Возвращён · принят ${item.receiptDestination==='boutique'?'в бутик':'на склад'}`
                                       : 'Возвращён · получен без добавления в остатки'
                                     : 'Возврат оформлен · ожидает физической приёмки'
                                   : item.action==='cancel_workshop_obligation'
@@ -587,7 +587,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
         {order.shipping_date&&<div><small>Отправка</small><strong>{order.shipping_date}</strong></div>}
         <div><small>Возвраты</small><strong>{order.committed_return_count??'—'} · {formatMoney(projection.refundAmount)}</strong></div>
         <div><small>Обмены</small><strong>{order.committed_exchange_count??'—'}</strong></div>
-        {order.returnHistoryItems?.map((r,i)=><div key={i}><small>{r.productName} · {r.quantity} шт.</small><strong>{r.physicallyReturned?'Принято '+(r.physicalReceivedAt||''):'Нет отметки о приёмке'}</strong></div>)}
+        {order.returnHistoryItems?.map((r,i)=><div key={i}><small>{r.productName} · {r.quantity} шт.</small><strong>{r.physicallyReturned?'Принято'+(r.physicalReceivedAt?' · '+new Date(r.physicalReceivedAt).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):''):'Нет отметки о приёмке'}</strong></div>)}
         {order.archived_at&&<div><small>Архив</small><strong>{order.archived_at}</strong></div>}
       </div>:detailTab==='items'?<>{itemsContent}</>:detailTab==='payments'?<>{paymentsContent}{projection.refundAmount>0&&<p>Возвращено: {formatMoney(projection.refundAmount)} · осталось {formatMoney(projection.netRetainedAmount)}</p>}{!order.payments.length&&!retainedOnly&&<p>Оплаты отсутствуют</p>}</>:<div className="mobile-order-info"><div><small>Номер</small><strong>{order.external_id}</strong></div><div><small>Дата</small><strong>{order.order_date}</strong></div>{!wholesaleMode&&<div><small>Менеджер</small><strong>{order.manager_name||'—'}</strong></div>}<div><small>Город</small><strong>{order.city||'—'}</strong></div><div><small>Доставка</small><strong>{order.delivery_type||'—'}</strong></div><div><small>Комментарий</small><strong>{order.comment||'—'}</strong></div><div><small>Статус</small><strong>{projection.lifecycleLabel} · {shipmentDisplay.label}</strong></div>{!fullyShipped&&<div><small>Ожидание</small><strong>{waitingDaysLabel(order)||'—'}</strong></div>}{wholesaleMode&&!hideWholesaleMargin&&marginContent}</div>}</div>
     </section>
@@ -681,7 +681,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                 </div>
               ) : ordinaryOrdersSeparated ? (
-                mobileOrder?null:phone?<details className="phone-list-summary"><summary>Заказов · {summary.count}　{partial?'Частичные · '+visibleRows.length:'Итоги и порядок'}</summary>
+                mobileOrder?null:phone?<details className="phone-list-summary"><summary>Заказов · {summary.count}　{partial?'Частичные · '+visibleRows.length:'Итоги и отбор'}</summary>
                   <p>Продажи {formatMoney(summary.total)} · долг {formatMoney(summary.debt)}</p>
                   <label><input type="checkbox" checked={partial} onChange={e=>setPartial(e.target.checked)}/> Только частичные на этой странице</label>
                   <select aria-label="Порядок на странице" value={sort} onChange={e=>setSort(e.target.value)}><option value="original">Исходный порядок</option><option value="oldest">На странице · старые сначала</option><option value="debt">На странице · долг по убыванию</option></select>

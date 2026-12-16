@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import {usePhone} from '../../../components/mobile/MobileWorkspace'
 import type { ReactNode } from 'react'
 import { displayQuantityInput, previewQuantity, type UnifiedQuantityMode } from '../unifiedOperationMath'
 import { StocktakeProductChoice, StocktakeSizeCountCell } from './StocktakeSharedInputs'
@@ -101,6 +102,8 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   const [lastArrival, setLastArrival] = useState<{ source: 'warehouse' | 'boutique'; variants: number; units: number } | null>(null)
   const resultHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const observedArrivalCompletion = useRef<string | null>(null)
+  const phone=usePhone()
+  const [showScanner,setShowScanner]=useState(false)
   const [scanCode, setScanCode] = useState('')
   const [matchedSkuId, setMatchedSkuId] = useState<number | null>(null)
   const [skuQuantityDraft, setSkuQuantityDraft] = useState('')
@@ -360,7 +363,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       <div>
         <span className="stocktake-step-kicker">Операция завершена</span>
         <h3 tabIndex={-1} ref={resultHeadingRef}>Приход сохранён</h3>
-        <p>{sourceName(lastArrival?.source || source)} · {lastArrival?.variants || 0} вариантов ·
+        <p>{sourceName(lastArrival?.source || source)} · вариантов {lastArrival?.variants || 0} ·
           {' '}{lastArrival?.units || 0} шт. Операция записана; повторно оформлять приход не нужно.</p>
       </div>
     </div>
@@ -417,7 +420,9 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       </div>
     </div>
 
-    {(mode==='transfer'||mode==='writeoff'||mode==='manual_set'||mode==='arrival') && stage!=='review' && stage!=='complete' && <section className="operation-barcode-area" aria-label="Поиск товара по штрихкоду">
+    {(mode==='transfer'||mode==='writeoff'||mode==='manual_set'||mode==='arrival') && stage!=='review' && stage!=='complete' && <>
+    {phone&&<button className="secondary operation-scan-toggle" type="button" aria-expanded={showScanner} disabled={scanBusy||busy} onClick={()=>setShowScanner(v=>!v)}><strong>Сканировать или ввести код{scannedUnits.length?' · '+scannedUnits.length:''}</strong><span aria-hidden="true">{showScanner?'−':'+'}</span></button>}
+    {(!phone||showScanner)&&<section className="operation-barcode-area" aria-label="Поиск товара по штрихкоду">
       <div className="operation-barcode-head"><strong>Найти товар по штрихкоду</strong><span>Источник: {sourceName(source)}{mode==='manual_set'||mode==='arrival'?'':` · индивидуальных вещей: ${scannedUnits.length}`}</span></div>
       <details className="operation-help"><summary>Как учитывается сканирование</summary><p className="operation-barcode-explain">{mode==='arrival'
         ? 'Необязательный поиск по общему SKU для уже маркированных вариантов. Введите количество поступивших вещей самостоятельно. Товары без этикеток выбирайте в обычном списке.'
@@ -475,7 +480,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           : 'Сканированные вещи входят в указанное количество. Остальные можно указать вручную. Никаких изменений остатков до подтверждения.'}</small>
       {scanError&&<div className="stocktake-barcode-error" role="alert">{scanError}</div>}
       {scanNotice&&<div className="stocktake-barcode-notice" role="status">{scanNotice}</div>}
-    </section>}
+    </section>}</>}
     <div className="w7-operation-location">
       <div><strong>{mode==='transfer'?'Откуда → куда':'Точка операции'}</strong>
         <small>{mode==='transfer'?'Числа будут вычтены из первой точки и добавлены во вторую.':'Можно вернуться к другой точке без потери уже введённых чисел.'}</small></div>
@@ -517,13 +522,13 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
             <label><span>Найдите товар</span><input value={startSearch} onChange={e => setStartSearch(e.target.value)}
               placeholder="Название товара…" /></label>
             <div className="stocktake-selective-count">
-              <strong>{chosen.length ? chosen.length+' товаров выбрано' : 'Выберите товары'}</strong>
+              <strong>{chosen.length ? 'Выбрано товаров · '+chosen.length : 'Выберите товары'}</strong>
               <span>{chosen.length ? chosen.reduce((n,g)=>n+g.rows.length,0)+' вариантов' : 'Можно выбрать несколько'}</span>
             </div>
           </div>
           {!!chosen.length && <div className="stocktake-selective-queue">
             <div className="stocktake-selective-queue-head"><div><strong>Вы будете изменять</strong>
-              <span>{chosen.length} товаров</span></div>
+              <span>Товаров · {chosen.length}</span></div>
               <button className="ghost compact" type="button" onClick={async () => {
                 if(changed && !(await p.askActionConfirmation('Очистить выбранные товары и числа?')))return
                 for(const g of chosen) for(const row of g.rows) if(movementInput(mode,draftMap.get(String(row.variantId)))!=='')p.onQuantity(row,'')
@@ -554,17 +559,17 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         </div>}
         {notice&&<div className="stocktake-inline-notice w6-notice-error" role="alert">{notice}</div>}
         <div className="stocktake-start-submit"><div>
-          {chosen.length ? chosen.length+' товаров выбрано' : mode === 'arrival' && extraArrival.rows>0 ? 'Можно принять только новые варианты' : 'Выберите хотя бы один товар'}
+          {chosen.length ? 'Выбрано товаров · '+chosen.length : mode === 'arrival' && extraArrival.rows>0 ? 'Можно принять только новые варианты' : 'Выберите хотя бы один товар'}
         </div><button type="button" className="primary stocktake-e-start-button"
           disabled={busy || (!chosen.length && !(mode === 'arrival' && extraArrival.rows>0))}
           onClick={() => {if(!chosen.length){review();return}setCurrent(chosen[0]?.key||'');setStage('quantities')}}>
-          {chosen.length?'К количествам · '+chosen.length:mode==='arrival'&&extraArrival.rows?'Проверить новые варианты прихода':'Сначала выберите товар'}
+          {chosen.length?'К количествам · '+chosen.length:mode==='arrival'&&extraArrival.rows?'Проверить новые варианты прихода':'К количествам'}
         </button></div>
       </section>
     </> : stage === 'quantities' ? <>
       <section className="stocktake-e-active-head">
         <div><span className="stocktake-step-kicker">{sourceName(source)}</span>
-          <h4>{names[mode].title} · {chosen.length} товаров</h4>
+          <h4>{names[mode].title} · товаров {chosen.length}</h4>
           <p>{names[mode].detail}</p></div>
         <div className="stocktake-e-head-actions">
           <button className="secondary compact" type="button" onClick={() => setStage('select')}>Изменить выбор товаров</button>
@@ -761,7 +766,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       </label>
       {notice&&<div className="stocktake-inline-notice w6-notice-error" role="alert">{notice}</div>}
       <div className="stocktake-e-footer stocktake-e-footer-v4">
-        <span>{changed ? changed+' вариантов введено' : 'Пока нет изменений'}</span>
+        <span>{changed ? 'Введено вариантов · '+changed : 'Пока нет изменений'}</span>
         <button className="primary compact stocktake-review-button" type="button" disabled={!changed||busy}
           onClick={review}>Проверить результат</button>
       </div>

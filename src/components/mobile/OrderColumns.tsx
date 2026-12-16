@@ -33,7 +33,7 @@ export function useOrderColumns(channel:string,uid?:number,hideMargin=false) {
     try{localStorage.setItem(key,JSON.stringify(next));if(uid)localStorage.setItem(key+'.mode','custom')}catch{}
   }
   const picker=<div className="mobile-order-mode" role="group" aria-label="Столбцы заказов">
-    {presets.map(([id,label])=><button key={id} type="button" className="secondary compact" aria-pressed={mode===id} onClick={()=>choose(id)}>{label}</button>)}
+    {presets.map(([id,label])=><button key={id} type="button" className="secondary compact" aria-label={label} aria-pressed={mode===id} onClick={()=>choose(id)}>{id==='main'||id==='finance'?<><span className="mode-title">{label}</span><span className="mode-short">{id==='main'?'Обзор':'Деньги'}</span></>:label}</button>)}
     <button type="button" className="secondary compact" aria-label="Настроить столбцы" aria-expanded={editing} aria-pressed={mode==='custom'} onClick={()=>setEditing(!editing)}>
       <span>Поля</span><svg aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14M13 3v14"/></svg>
     </button>

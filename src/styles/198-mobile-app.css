@@ -34,7 +34,7 @@
  .erp-main .phone-section .phone-buttons>button:only-child{grid-column:1/-1}
  .erp-shell .phone-section{background:none;border:none;padding:0;box-shadow:none}
  .erp-main .mobile-order-mode button span{line-height:1}
- .erp-main .mobile-order-mode button svg{display:none}
+ .erp-main .mobile-order-mode button :is(svg,.mode-short){display:none}
  .erp-shell .mobile-create-workspace .mobile-fold{grid-column:1/-1}
  .erp-shell .mobile-create-workspace .mobile-fold-body:not([hidden]){display:contents}
  .erp-shell .orders-workspace-header:not(.phone-section){background:transparent!important;border:0!important;padding:0!important}
@@ -311,6 +311,13 @@
  #inventory .stocktake-reused-operations>.stocktake-e-head,#inventory .w6-operation-switch .stocktake-start-mode{background:var(--app-mobile-panel);color:var(--app-mobile-text)}
  #inventory .w6-operation-switch .stocktake-start-mode.is-active{border:2px solid var(--app-mobile-accent)}
  #inventory .operation-tip{font-size:13px;line-height:1.4}
+ #inventory .operation-scan-toggle{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:10px;text-align:left}
+ #inventory .operation-scan-toggle strong{color:var(--app-mobile-accent)}
+ #inventory .stocktake-reused-operations .stocktake-start-mode>span{display:none}
+ #inventory .stocktake-reused-operations .w7-operation-location>div:first-child small{display:none}
+ .erp-main .clothing-source-size .picked-qty{color:var(--app-mobile-accent);font-weight:700}
+ .erp-main .clothing-source-inline .add-next-size{width:100%;margin-block:4px;min-height:44px}
+ .erp-main .clothing-source-inline .clothing-source-quick-actions{order:10}
  #inventory .stocktake-start-mode strong{white-space:normal;word-break:normal;overflow-wrap:normal;hyphens:auto}
  .erp-shell :is(.sector-finance,.sector-reports) .table-shell :is(.strict-report-table:not([data-compare]),.report-stat-table){table-layout:auto!important;min-width:100%!important;width:max-content!important;border-collapse:separate!important;border-spacing:0!important}
  .erp-shell :is(.sector-finance,.sector-reports) .table-shell :is(.strict-report-table:not([data-compare]),.report-stat-table) :is(th,td){font-size:12px!important;padding:8px!important;white-space:nowrap!important;font-variant-numeric:tabular-nums}
@@ -446,12 +453,14 @@
   #inventory .warehouse-w2-primary {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important;overflow:visible!important;padding:0!important;width:100%!important}
   #inventory .warehouse-w2-primary>button {display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;min-height:42px!important;white-space:normal!important;padding:7px!important;border-radius:9px!important;background:var(--app-mobile-bg)!important;color:var(--app-mobile-text)!important;border:1px solid var(--app-mobile-line)!important}
   #inventory .warehouse-w2-primary>button strong {font-size:13px!important;white-space:normal!important}
-  #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded)>button:not([data-warehouse-tab=overview],[data-warehouse-tab=movement],[data-warehouse-tab=stocktake],.is-active,.warehouse-mobile-more) {display:none!important}
+  #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded)>button:not([data-warehouse-tab=overview],[data-warehouse-tab=movement],[data-warehouse-tab=stocktake],[data-warehouse-tab=receiving],[data-warehouse-tab=barcodes],.is-active,.warehouse-mobile-more),
+  #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded):not(:has([data-warehouse-tab=overview].is-active))>button:is([data-warehouse-tab=receiving],[data-warehouse-tab=barcodes]):not(.is-active) {display:none!important}
   #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded) .warehouse-choice-hint {display:none!important}
   #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded):has(.is-active:not([data-warehouse-tab=overview],[data-warehouse-tab=movement],[data-warehouse-tab=stocktake])) .is-active {grid-column:1/-1;grid-row:1}
   #inventory .warehouse-w2-primary.warehouse-mobile-expanded {grid-template-columns:minmax(0,1fr)!important}
   #inventory .warehouse-w2-primary.warehouse-mobile-expanded>button {text-align:left!important;padding:9px 12px!important}
   #inventory .warehouse-w2-primary.warehouse-mobile-expanded small {display:block!important;font-size:12px!important;font-weight:400;line-height:1.35;color:var(--app-mobile-muted);white-space:normal!important}
+  #inventory .warehouse-w2-primary .warehouse-receiving-nav-count {margin-inline-start:4px}
   #inventory .warehouse-w2-primary .warehouse-mobile-more {color:var(--app-mobile-accent)!important}
   #inventory .warehouse-w2-primary>button.is-active {background:var(--app-mobile-accent)!important;color:var(--app-mobile-panel)!important}
   #inventory .warehouse-w2-primary>button.is-active>* {color:inherit!important}
@@ -485,6 +494,11 @@
  .erp-shell #inventory .stock-v13-browse[data-focus-model=false]>.stock-v13-detail-pane,.erp-shell #inventory .stock-v13-browse[data-focus-model=true]>.stock-v13-master {display:none!important}
  .erp-shell #inventory .stock-v13-browse[data-focus-model=true]>.stock-v13-detail-pane {display:block!important}
  .erp-shell #inventory .stock-v13-master-item {min-width:0!important;flex-wrap:wrap!important;padding:9px!important}
+}
+@media screen and (max-width:350px) {
+ .erp-main .mobile-order-mode{grid-template-columns:1fr 1.08fr 1.27fr .78fr .85fr}
+ .erp-main .mobile-order-mode button .mode-title{display:none}
+ .erp-main .mobile-order-mode button .mode-short{display:inline}
 }
 @media screen and (max-width:380px) {
  .erp-shell .mobile-order-mode>button {font-size:12px!important;letter-spacing:-.25px!important}

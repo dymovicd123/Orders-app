@@ -134,7 +134,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     setCreateDraft((current:any)=>({...current,items:[...current.items.filter((old:any)=>old.catalogVariantId||String(old.productName||'').trim()),...items]}))
     notify('Добавлено позиций в цех: '+items.length);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null)
   }
-  const chooseVariant=(choice:OrderPickerChoice,source:SourceKey|'workshop',fields:any,insufficient:boolean)=>{
+  const chooseVariant=(choice:OrderPickerChoice,source:SourceKey|'workshop',fields:any,insufficient:boolean,keepPicking=false)=>{
     const previous=editingIndex===null?null:createDraft.items[editingIndex]
     const own=previous&&Number(previous.catalogVariantId)===choice.variantId&&previous.sourceType===source
       ?Math.max(0,Number(previous.quantity)||0):0
@@ -164,7 +164,10 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
         ?current.items.map((existing:any,index:number)=>index===editingIndex?item:existing)
         :[...current.items.filter((existing:any)=>existing.catalogVariantId||String(existing.productName||'').trim()),item],
     }))
-    notify(editingIndex===null?'Товар добавлен в заказ':'Позиция обновлена')
+    if(keepPicking&&phone&&editingIndex===null){
+      setBrowse(true)
+      setNotice({message:choice.productName+' · '+choice.size+' добавлен в заказ',id:Date.now()})
+    }else notify(editingIndex===null?'Товар добавлен в заказ':'Позиция обновлена')
     setEditingIndex(null)
   }
 
@@ -292,7 +295,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                     {browse?'← В заказ · '+actualItems.length:'+ Добавить ещё товар'}
                   </button>}
                   <div className="main-sale-picker-pane">
-                    <MainClothingSourcePicker key={pickerRevision} wholesaleMode={wholesaleMode} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
+                    <MainClothingSourcePicker key={pickerRevision} allowNextSize={phone} wholesaleMode={wholesaleMode} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
                       onVariantsLoaded={setCatalogChoices}
                       onPendingChange={setPickerPending}
                       editing={editingIndex===null||!createDraft.items[editingIndex]?null:{index:editingIndex,item:createDraft.items[editingIndex]}}
@@ -381,9 +384,9 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       <div className="mini-item order-payment-card" key={`create-payment-${index}`}>
                         <div className="mini-item-head"><strong>Оплата {index + 1}</strong><button className="ghost danger compact" type="button" onClick={() => removeCreatePayment(index)}>Удалить</button></div>
                         <div className="subgrid order-payment-grid">
-                          <label><span>Дата</span><input type="date" value={payment.paymentDate} onChange={(event) => updateCreatePayment(index, 'paymentDate', event.target.value)} /></label>
-                          <label><span>Способ оплаты</span>{phone?<select value={payment.method||''} onChange={e=>updateCreatePayment(index,'method',e.target.value)}><option value="">Выберите</option>{suggestionValues.paymentMethods.map(v=><option key={v}>{v}</option>)}</select>:<SmartPickerInput value={payment.method} onChange={(value) => updateCreatePayment(index, 'method', value)} placeholder="Выберите способ" strictOptions options={suggestionValues.paymentMethods} />}</label>
-                          <label><span>Полученная сумма</span><FriendlyNumberInput type="number" min="0" value={payment.amount ?? 0} onChange={(event) => updateCreatePayment(index, 'amount', Number(event.target.value))} /></label>
+                          <label><span>Дата</span><input aria-label={'Дата оплаты '+(index+1)} type="date" value={payment.paymentDate} onChange={(event) => updateCreatePayment(index, 'paymentDate', event.target.value)} /></label>
+                          <label><span>Способ оплаты</span>{phone?<select aria-label={'Способ оплаты '+(index+1)} value={payment.method||''} onChange={e=>updateCreatePayment(index,'method',e.target.value)}><option value="">Выберите</option>{suggestionValues.paymentMethods.map(v=><option key={v}>{v}</option>)}</select>:<SmartPickerInput value={payment.method} onChange={(value) => updateCreatePayment(index, 'method', value)} placeholder="Выберите способ" strictOptions options={suggestionValues.paymentMethods} />}</label>
+                          <label><span>Полученная сумма</span><FriendlyNumberInput aria-label={'Полученная сумма '+(index+1)} type="number" min="0" value={payment.amount ?? 0} onChange={(event) => updateCreatePayment(index, 'amount', Number(event.target.value))} /></label>
                           {phone&&payment.method&&!Number(payment.amount)&&<p role="status">Сумма не введена. Оплата не учтена.</p>}
                           {phone&&createTotals.debtAmount>0&&payment.method&&<button className="secondary" type="button" onClick={()=>updateCreatePayment(index,'amount',Number(payment.amount||0)+Number(createTotals.debtAmount))}>Внести остаток · {formatMoney(createTotals.debtAmount)}</button>}
                         </div>
