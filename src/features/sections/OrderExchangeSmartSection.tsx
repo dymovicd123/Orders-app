@@ -294,21 +294,16 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
                           <div className="exchange-auto-state"><strong>Товар клиенту не выдавали</strong><span>Просто уберём его из заказа — остаток не увеличится.</span></div>
                         ) : (
                           <div className="exchange-physical-choice">
-                            <span>Товар уже вернулся?</span>
-                            <div className="exchange-choice-row">
-                              <button type="button" className={selected.physicalState === 'pending' ? 'is-active' : ''} onClick={() => patchOldItem(item.id, { physicalState: 'pending' })}>Нет, ещё у клиента</button>
-                              <button type="button" className={selected.physicalState !== 'pending' ? 'is-active' : ''} onClick={() => patchOldItem(item.id, { physicalState: defaultReturnedDestination(item) })}>Да, уже у нас</button>
-                            </div>
-                            {selected.physicalState === 'pending' ? <small>Когда товар вернётся, он появится в списке ожидающих сверху.</small> : (
-                              <label>
-                                <span>Куда вернуть товар</span>
-                                <select value={selected.physicalState} onChange={(event) => patchOldItem(item.id, { physicalState: event.target.value })}>
-                                  <option value="warehouse">На склад</option>
-                                  <option value="boutique">В бутик</option>
-                                  <option value="no_stock">Не добавлять в остаток</option>
-                                </select>
-                              </label>
-                            )}
+                            <label>
+                              <span>Товар уже вернулся?</span>
+                              <select aria-label={'Получение · '+item.productName+' · '+item.size} value={selected.physicalState} onChange={event=>patchOldItem(item.id,{physicalState:event.target.value})}>
+                                <option value="pending">Нет, ещё у клиента</option>
+                                <option value="warehouse">Да, на склад</option>
+                                <option value="boutique">Да, в бутик</option>
+                                <option value="no_stock">Да, без пополнения остатка</option>
+                              </select>
+                            </label>
+                            {selected.physicalState==='pending'&&<small>После обмена вещь будет ждать приёмки на складе.</small>}
                           </div>
                         )}
                       </div>

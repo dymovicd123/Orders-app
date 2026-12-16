@@ -10,6 +10,7 @@
 @media screen and (max-width:820px) {
  /* Sales workspace, search and actions */
  .phone-section{display:grid;gap:6px;min-width:0}
+ .phone-filter .short-date{display:none}
  .phone-search,.phone-buttons,.phone-pair,.phone-period{display:grid;gap:5px;align-items:center;min-width:0;grid-template-columns:minmax(0,1fr) auto}
  .phone-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
  .phone-period{grid-template-columns:1fr 1.38fr 1.1fr .84fr .95fr;gap:3px}
@@ -504,6 +505,12 @@
  .erp-shell #inventory .stock-v13-browse[data-focus-model=false]>.stock-v13-detail-pane,.erp-shell #inventory .stock-v13-browse[data-focus-model=true]>.stock-v13-master {display:none!important}
  .erp-shell #inventory .stock-v13-browse[data-focus-model=true]>.stock-v13-detail-pane {display:block!important}
  .erp-shell #inventory .stock-v13-master-item {min-width:0!important;flex-wrap:wrap!important;padding:9px!important}
+}
+@media screen and (max-width:820px) and (max-height:660px) {
+ .phone-filter:has(.phone-search button[aria-expanded=false])>.phone-period,
+ .erp-main:has(>.phone-filter .phone-search button[aria-expanded=false]) #orders .order-list-totals[data-custom=false]:not([open]) {display:none}
+ .phone-filter .short-date {display:inline}
+ .erp-main .phone-filter .phone-search button {font-size:12px;padding-inline:5px;max-width:145px}
 }
 @media screen and (max-width:350px) {
  .erp-main .mobile-order-mode{grid-template-columns:1fr 1.08fr 1.27fr .78fr .85fr}

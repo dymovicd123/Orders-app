@@ -681,7 +681,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                 </div>
               ) : ordinaryOrdersSeparated ? (
-                mobileOrder?null:phone?<details className="phone-list-summary"><summary>Заказов · {summary.count}　{partial?'Частичные · '+visibleRows.length:'Итоги и отбор'}</summary>
+                mobileOrder?null:phone?<details className="phone-list-summary order-list-totals" data-custom={partial||sort!=='original'}><summary>Заказов · {summary.count}　{partial?'Частичные · '+visibleRows.length:'Итоги и отбор'}</summary>
                   <p>Продажи {formatMoney(summary.total)} · долг {formatMoney(summary.debt)}</p>
                   <label><input type="checkbox" checked={partial} onChange={e=>setPartial(e.target.checked)}/> Только частичные на этой странице</label>
                   <select aria-label="Порядок на странице" value={sort} onChange={e=>setSort(e.target.value)}><option value="original">Исходный порядок</option><option value="oldest">На странице · старые сначала</option><option value="debt">На странице · долг по убыванию</option></select>

@@ -37,7 +37,7 @@ export function OrderFiltersSection({ ctx }: { ctx: SectionContext }) {
     return <section className="phone-section phone-filter" id="filters" style={{...sectorStyle(workspaceSector),...orderPanelStyle("list")}}>
       <div className="phone-search">
         <input aria-label="Найти заказ" type="search" value={filters.q} onChange={e=>setFilters(f=>({...f,q:e.target.value}))} placeholder="Заказ, покупатель, телефон"/>
-        <button aria-expanded={mobileFilters} type="button" className="secondary" onClick={()=>setMobileFilters(!mobileFilters)}>{mobileFilters?'Готово':'Фильтры'}{count?' · '+count:''}</button>
+        <button aria-expanded={mobileFilters} type="button" className="secondary" onClick={()=>setMobileFilters(!mobileFilters)}>{mobileFilters?'Готово':<><span className="short-date">{periodOptions.find(o=>o.value===orderPeriodPreset)?.label?.replace('Этот месяц','Месяц').replace('Свой период','Даты')||'Даты'} · </span>Фильтры<span className="short-date"> и итог</span></>}{count?' · '+count:''}</button>
       </div>
       <div className="phone-period">{periodOptions.map(o=><button className="secondary" type="button" key={o.value} aria-pressed={orderPeriodPreset===o.value} onClick={()=>applyOrderPeriodPreset(o.value)}>{o.value==='month'?'Месяц':o.value==='custom'?'Даты':o.label}</button>)}</div>
       {orderPeriodPreset==='custom'&&<div className="phone-pair">{['dateFrom','dateTo'].map((key,i)=><label key={key}>{i?'По':'С'}<input type="date" value={filters[key]} onChange={e=>setFilters(f=>({...f,[key]:e.target.value}))}/></label>)}</div>}
