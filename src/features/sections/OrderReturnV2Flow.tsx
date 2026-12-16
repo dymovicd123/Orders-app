@@ -244,7 +244,7 @@ export function OrderReturnV2Flow({
  if(viewMode==='error')return <section className="mini-panel debt-form-panel" aria-label="Ошибка проверки Return V2">
    <div className="mini-panel-head">
      <div><h3 data-return-form-title tabIndex={-1}>Возврат · требуется проверка</h3>
-       <p className="mini-panel-note">Не удалось проверить заказ. Пока проверка не пройдена, возврат не оформляется.</p>
+       <p className="mini-panel-note">{/денежному обмену/.test(error||'')?'Возврат остановлен. Передайте администратору номер заказа. В истории нужно сверить сумму выплаты при обмене и предыдущие возвраты.':'Не удалось проверить заказ. Пока проверка не пройдена, возврат не оформляется.'}</p>
      </div>
      <button className="secondary compact" type="button" onClick={onBack}>Назад к заказам</button>
    </div>

@@ -240,6 +240,13 @@
  .erp-main .debt-order-table[data-compact=true] tr>* {white-space:normal!important;overflow-wrap:anywhere!important;min-width:0!important;width:auto!important}
  .erp-main .debt-order-table[data-compact=true] tr>:nth-child(8) {width:34%!important}
  .erp-main .debt-order-table[data-compact=true] td button {display:block!important;text-align:left!important;color:var(--app-mobile-accent)!important;padding-inline:4px!important}
+ .erp-main .inventory-history-panel .inventory-panel-headline,
+ .erp-main .inventory-history-panel .inventory-history-actions{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:8px!important;width:100%!important;min-width:0!important;max-width:100%!important;align-items:stretch!important}
+ .erp-main .inventory-history-panel .inventory-history-actions>button{width:100%!important;max-width:100%!important;min-width:0!important;white-space:normal!important;min-height:44px!important;word-break:normal!important;overflow-wrap:normal!important}
+ .erp-main .inventory-history-panel .inventory-history-actions>.inventory-history-focus{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:5px!important;overflow-wrap:anywhere!important}
+ .erp-main #order-returns>.card-meta {display:none!important}
+ .erp-main #order-returns:has(#return-workspace-form .debt-form-panel)>.warehouse-receiving-hint{order:10}
+ .erp-main #order-returns:has(#return-workspace-form .debt-form-panel) {display:flex;flex-direction:column}
  .erp-main .exchange-set-workspace,.erp-main .exchange-set-step {min-width:0!important;padding-inline:0!important}
  .erp-main .exchange-order-context,.erp-main .return-smart-summary {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;overflow-wrap:anywhere}
  .erp-main .exchange-order-context>div:first-child {grid-column:1/-1}
