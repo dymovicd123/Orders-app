@@ -210,7 +210,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                                 <em>{formatDateShort(order.order_date)}</em>
                               </span>
                               {order.retained_only ? <span className="soft-badge">Краткая история</span> : null}
-                              <span className="client-order-card-main">{order.itemsText || order.items?.map((item) => item.productName).filter(Boolean).join('; ') || 'Товары не указаны'}</span>
+                              <span className="client-order-card-main">{order.itemsText || order.items?.map((item) => item.productName).filter(Boolean).join('; ') || (money.hasReturn&&money.total===0?'Возврат · состав в истории заказа':'Товары не указаны')}</span>
                               <span className="client-order-card-bottom">
                                 <small>{order.manager_name || '—'} · {order.city || '—'} · {money.hasReturn&&money.total===0?'Возврат':orderLifecycleLabel(order)}</small>
                                 <span className="client-order-money">

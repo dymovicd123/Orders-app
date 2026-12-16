@@ -21,6 +21,7 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
   } = ctx
 
   const [salesChannels,setSalesChannels]=useState(false)
+  const [salesBusy,setSalesBusy]=useState(false)
   const [salesRevision,setSalesRevision]=useState(0)
   const channelMode=Boolean(ctx.wholesaleReportsEnabled&&salesChannels)
   const phone=usePhone()
@@ -60,8 +61,8 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
                     />
                   </label></>)
   const actions=(<div className="actions orders-filter-actions">
-                    <button className="primary" type="button" disabled={!channelMode&&financeReportBusy} onClick={() => channelMode?setSalesRevision(v=>v+1):void reloadFinanceReports()}>
-                      {!channelMode&&financeReportBusy ? 'Считаю...' : 'Показать отчёт'}
+                    <button className="primary" type="button" disabled={channelMode?salesBusy:financeReportBusy} onClick={() => channelMode?setSalesRevision(v=>v+1):void reloadFinanceReports()}>
+                      {(channelMode?salesBusy:financeReportBusy) ? 'Считаю…' : 'Показать отчёт'}
                     </button>
                   </div>)
   return (
@@ -85,7 +86,7 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
                 </>}
               </div>
     
-              {channelMode ? (ctx.reportsActive&&<WholesaleFinanceReport apiFetch={financeReportContentCtx.apiFetch} from={financeReportFilters.dateFrom} to={financeReportFilters.dateTo} revision={salesRevision} selectedChannel={ctx.salesChannel}/>) : financeReportBusy ? <div className="mobile-read" role="status">Обновляем отчёт…</div>:FinanceReportContentRenderer({...financeReportContentCtx,financeReport:ctx.wholesaleReportsEnabled&&(financeReportContentCtx.financeReport?.salesChannel||'all')!==ctx.effectiveReportChannel?null:financeReportContentCtx.financeReport})}
+              {channelMode ? (ctx.reportsActive&&<WholesaleFinanceReport apiFetch={financeReportContentCtx.apiFetch} from={financeReportFilters.dateFrom} to={financeReportFilters.dateTo} revision={salesRevision} onBusy={setSalesBusy} selectedChannel={ctx.salesChannel}/>) : financeReportBusy ? <div className="mobile-read" role="status">Обновляем отчёт…</div>:FinanceReportContentRenderer({...financeReportContentCtx,financeReport:ctx.wholesaleReportsEnabled&&(financeReportContentCtx.financeReport?.salesChannel||'all')!==ctx.effectiveReportChannel?null:financeReportContentCtx.financeReport})}
             </article>
   )
 }

@@ -448,8 +448,7 @@ export function ProductKpiSection({apiFetch,isAdmin,currentManagerId,formatMoney
     {!editing&&!busy&&records.length===0?
       <div className="pkpi-empty">
         <strong>{isAdmin?'Заданий на этот месяц ещё нет':'На этот месяц KPI пока не назначены'}</strong>
-        {isAdmin?<><p>Создайте первое задание: выберите товар, участников и цель.</p>
-          <button type="button" className="secondary compact" onClick={create}>+ Создать KPI</button></>:null}
+        {isAdmin?<p>В «Создать KPI» выберите товар, участников и цель.</p>:null}
       </div>:null}
     {busy?<p className="pkpi-loading" role="status">Загружаем KPI…</p>:null}
     <KpiProgressOverview records={records} isAdmin={isAdmin} saving={saving}

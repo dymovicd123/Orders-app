@@ -26,6 +26,9 @@ export function CompareTable(props:ComponentPropsWithoutRef<'table'>){
     if(labels.join('|')===stamp)return
     setTitles(labels)
     const cols=labels.slice(1).map((label,i)=>({col:i+2,rank:/^продажи$|сумма|оплачено|остаток|бюджет|прибыль|выручка/i.test(label)?0:/поступило|долг|количество|обращени|итого/i.test(label)?1:2}))
+    if(labels.includes('Принято')&&labels.includes('Менеджер')) {
+      for(const col of cols)col.rank=labels[col.col-1]==='Менеджер'?-2:labels[col.col-1]==='Принято'?-1:col.rank
+    }
     cols.sort((a,b)=>a.rank-b.rank)
     choose([cols[0]?.col||2,cols[1]?.col||3]);setAll(false)
   },[phone,props.children,stamp])

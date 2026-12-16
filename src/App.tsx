@@ -1942,6 +1942,7 @@ function App() {
         isAdmin ? loadAuthUsers() : Promise.resolve(),
       ])
     }
+    if (activeSector==='leads'||activeSector==='plan') void loadReferencesData().catch(()=>null)
     if (activeSector === 'leads') {
       void loadLeadRecords()
       void loadCallCentreRecords()
