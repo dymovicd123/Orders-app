@@ -156,6 +156,8 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
  .crm-shell .crm-workspace{padding:7px!important;gap:7px!important}
  .crm-shell .crm-top{min-height:40px}.crm-shell .crm-top h1{font-size:19px}
  .crm-shell .crm-detail-nav{font-size:11px}
+ .crm-shell .crm-analytics-daily{display:grid;grid-template-columns:repeat(auto-fit,minmax(34px,1fr));overflow:visible;gap:4px;max-height:none;height:auto}
+ .crm-shell .crm-analytics-day{min-width:0}
  .crm-shell .crm-saved{color:var(--crm-accent)}
  .crm-shell .crm-phone-owner{display:block;line-height:1.45;margin-top:5px;font-size:12px}
  .crm-shell .crm-extra-filters:not(.crm-hidden){display:grid;grid-template-columns:minmax(0,1fr);width:100%}
