@@ -34,7 +34,7 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
   const period=(<div className="reports-filter-header">
                   <div>
                     <h3>Сводные отчёты</h3>
-                    {!channelMode&&<div className="muted-note">Период в финансовых отчётах всегда определяется по дате заказа.</div>}
+                    {!channelMode&&<div className="muted-note">{financeReportOptions.find(o=>o.value===financeReportType)?.note}</div>}
                   </div>
                   <div className="reports-period-buttons" role="tablist" aria-label="Период отчёта">
                     <button className="secondary compact" type="button" onClick={() => setFinanceReportFilters(getPeriodRange('today'))}>Сегодня</button>
@@ -68,7 +68,7 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
     <article className="card wide sector-reports" id="reports" style={sectorStyle('reports')}>
               <div className="card-label">Отчёты</div>
               <div className="card-meta">
-                Отчёты вынесены в отдельный раздел: показываются только нужные отчёты из старой системы, без лишних таблиц.
+                Выберите показатель и период.
               </div>
     
               {ctx.wholesaleReportsEnabled && (channelMode || !retailOnlyReport(financeReportType) ? <SalesChannelSelector value={ctx.salesChannel} onChange={ctx.setSalesChannel}/> : <div className="muted-note">Только розничные продажи</div>)}
@@ -78,13 +78,14 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
                     {period}
                     <div className="orders-filter-grid reports-main-filter-grid">{dates}</div>
                   </MobileFold>
+                  {!channelMode&&<small>{financeReportOptions.find(o=>o.value===financeReportType)?.note}</small>}
                   {actions}
                 </>:<>{period}
                   <div className="orders-filter-grid reports-main-filter-grid">{control}{dates}{actions}</div>
                 </>}
               </div>
     
-              {channelMode ? (ctx.reportsActive&&<WholesaleFinanceReport apiFetch={financeReportContentCtx.apiFetch} from={financeReportFilters.dateFrom} to={financeReportFilters.dateTo} revision={salesRevision} selectedChannel={ctx.salesChannel}/>) : FinanceReportContentRenderer({...financeReportContentCtx,financeReport:ctx.wholesaleReportsEnabled&&(financeReportContentCtx.financeReport?.salesChannel||'all')!==ctx.effectiveReportChannel?null:financeReportContentCtx.financeReport})}
+              {channelMode ? (ctx.reportsActive&&<WholesaleFinanceReport apiFetch={financeReportContentCtx.apiFetch} from={financeReportFilters.dateFrom} to={financeReportFilters.dateTo} revision={salesRevision} selectedChannel={ctx.salesChannel}/>) : financeReportBusy ? <div className="mobile-read" role="status">Обновляем отчёт…</div>:FinanceReportContentRenderer({...financeReportContentCtx,financeReport:ctx.wholesaleReportsEnabled&&(financeReportContentCtx.financeReport?.salesChannel||'all')!==ctx.effectiveReportChannel?null:financeReportContentCtx.financeReport})}
             </article>
   )
 }

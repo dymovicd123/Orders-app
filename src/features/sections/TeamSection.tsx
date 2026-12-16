@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {CompareTable} from '../../components/mobile/CompareTable'
 import { useEffect, useRef, useState } from 'react'
 import {usePhone} from '../../components/mobile/MobileWorkspace'
 import { TeamTimesheetWorkspace } from '../team/TeamTimesheetWorkspace'
@@ -392,7 +393,7 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
                         <label>Контакт необязательно
                           <input disabled={!isAdmin} value={teamDraft.phone} onChange={(event) => setTeamDraft((draft) => ({ ...draft, phone: event.target.value }))} placeholder="Телефон или рабочая почта" />
                         </label>
-                        <label className="span-2">Цвет сотрудника
+                        <details className="span-2 phone-list-summary" open={!phone}><summary>Цвет сотрудника</summary><label className="span-2">
                           <span className="manager-color-picker" role="radiogroup" aria-label="Цвет сотрудника">
                             {MANAGER_COLOR_OPTIONS.map((color) => (
                               <button
@@ -414,7 +415,7 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
                               <span>Свой цвет</span>
                             </span>
                           </span>
-                        </label>
+                        </label></details>
                         <label className="span-2">Комментарий
                           <input disabled={!isAdmin} value={teamDraft.comment} onChange={(event) => setTeamDraft((draft) => ({ ...draft, comment: event.target.value }))} placeholder="Внутреннее примечание, если нужно" />
                         </label>
@@ -897,10 +898,10 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
                     <div className="summary-card"><span>Бонус</span><strong>{formatMoney(teamSalaryReport?.totals.bonusAmount || 0)}</strong></div>
                     <div className="summary-card"><span>Итого</span><strong>{formatMoney(teamSalaryReport?.totals.totalSalary || 0)}</strong></div>
                   </div>
-                  <div className="table-shell"><table className="data-table mobile-metrics"><thead><tr><th>Сотрудник</th><th>Роль</th><th>Дней</th><th>План</th><th>Факт</th><th>%</th><th>Оклад</th><th>Бонус</th><th>Итого</th></tr></thead><tbody>
+                  <div className="table-shell"><CompareTable className="data-table mobile-metrics"><thead><tr><th>Сотрудник</th><th>Роль</th><th>Дней</th><th>План</th><th>Факт</th><th>%</th><th>Оклад</th><th>Бонус</th><th>Итого</th></tr></thead><tbody>
                     {(teamSalaryReport?.rows || []).map((row) => <tr key={`salary-${row.managerId || row.manager}`}><td data-metric="Сотрудник"><ManagerBadge name={row.manager} colorKey={row.managerColor} compact /></td><td data-metric="Роль">{row.role}</td><td data-metric="Дней">{row.workDays}</td><td data-metric="План">{formatMoney(row.plannedAmount)}</td><td data-metric="Факт">{formatMoney(row.factAmount)}</td><td data-metric="Выполнение">{formatPercent(row.completionRate)}</td><td data-metric="Оклад">{formatMoney(row.salaryBase)}</td><td data-metric="Бонус">{formatMoney(row.bonusAmount)}</td><td data-metric="Итого">{formatMoney(row.totalSalary)}</td></tr>)}
                     {!(teamSalaryReport?.rows || []).length ? <tr><td colSpan={9} className="empty-state">Зарплата пока не рассчитана.</td></tr> : null}
-                  </tbody></table></div>
+                  </tbody></CompareTable></div>
                 </>
               ) : null}
     
@@ -931,17 +932,17 @@ export function TeamSection({ ctx }: { ctx: SectionContext }) {
                   <div className="report-grid two-columns">
                     <section className="report-block">
                       <h3>Итого по менеджерам заказов</h3>
-                      <div className="table-shell"><table className="data-table mobile-metrics"><thead><tr><th>Менеджер заказа</th><th>Заказы</th><th>Закрытые долги</th><th>Оплаты</th><th>Возвраты</th><th>Обмены</th></tr></thead><tbody>
+                      <div className="table-shell"><CompareTable className="data-table mobile-metrics"><thead><tr><th>Менеджер заказа</th><th>Заказы</th><th>Закрытые долги</th><th>Оплаты</th><th>Возвраты</th><th>Обмены</th></tr></thead><tbody>
                         {(teamActivityReport?.summary || []).map((row) => <tr key={`activity-summary-${row.managerId || row.manager}`}><td data-metric="Менеджер заказа"><ManagerBadge name={row.manager} colorKey={row.managerColor} compact /></td><td data-metric="Заказы">{row.orders}</td><td data-metric="Закрытые долги">{row.debtClosed}</td><td data-metric="Оплаты">{row.payments}</td><td data-metric="Возвраты">{row.returns}</td><td data-metric="Обмены">{row.exchanges}</td></tr>)}
                         {teamActivityReport && !(teamActivityReport.summary || []).length ? <tr><td colSpan={6} className="empty-state">Рабочей активности за период нет.</td></tr> : null}
-                      </tbody></table></div>
+                      </tbody></CompareTable></div>
                     </section>
                     <section className="report-block">
                       <h3>История работы с заказами</h3>
-                      <div className="table-shell"><table className="data-table mobile-metrics"><thead><tr><th>Дата</th><th>Менеджер заказа</th><th>Заказ</th><th>Действие</th><th>Сумма</th></tr></thead><tbody>
+                      <div className="table-shell"><CompareTable className="data-table mobile-metrics"><thead><tr><th>Дата</th><th>Менеджер заказа</th><th>Заказ</th><th>Действие</th><th>Сумма</th></tr></thead><tbody>
                         {(teamActivityReport?.rows || []).map((entry) => <tr key={`team-activity-${entry.id}`}><td data-metric="Дата">{formatDateShort(entry.actionDate || entry.actionAt)}</td><td data-metric="Менеджер заказа"><ManagerBadge name={entry.manager} colorKey={entry.managerColor} compact /></td><td data-metric="Заказ">{entry.externalOrderId || '—'}</td><td data-metric="Действие"><strong>{entry.title}</strong><br /><span className="muted-note">{entry.details || '—'}</span></td><td data-metric="Сумма">{entry.amount ? formatMoney(entry.amount) : '—'}</td></tr>)}
                         {teamActivityReport && !(teamActivityReport.rows || []).length ? <tr><td colSpan={5} className="empty-state">За выбранный период событий по заказам нет.</td></tr> : null}
-                      </tbody></table></div>
+                      </tbody></CompareTable></div>
                       {teamActivityReport?.hasMore ? <button className="secondary compact team-activity-load-more" type="button" disabled={teamActivityBusy} onClick={() => void loadTeamActivityReport(teamActivityFilters, { append: true })}>{teamActivityBusy ? 'Загружаю…' : 'Показать ещё'}</button> : null}
                     </section>
                   </div>

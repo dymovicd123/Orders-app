@@ -159,3 +159,6 @@
  .mobile-app-nav-inner .is-current{color:var(--app-mobile-accent);font-weight:750}
  .mobile-app-nav-inner svg{flex:none}
 }
+
+.connection-alert{position:sticky;top:0;isolation:isolate;z-index:9999;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff2bd;color:#482e09;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;font:600 14px/1.4 system-ui}
+.connection-alert button{min-height:44px;border:1px solid currentColor;color:inherit;background:transparent;padding-inline:12px;border-radius:10px}

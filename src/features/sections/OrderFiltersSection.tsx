@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {usePhone} from '../../components/mobile/MobileWorkspace'
 import {useState} from 'react'
 type SectionContext = Record<string, any>
 
@@ -30,6 +31,24 @@ export function OrderFiltersSection({ ctx }: { ctx: SectionContext }) {
     { value: 'custom', label: 'Свой период' },
   ]
 
+  const phone=usePhone()
+  if(phone&&!kaspiMode){
+    const count=[filters.managerId,filters.shippingStatus!=='all',filters.deliveryType&&filters.deliveryType!=='all'].filter(Boolean).length
+    return <section className="order-filter-card phone-section" id="filters" style={sectorStyle(workspaceSector)}>
+      <div className="phone-search">
+        <input aria-label="Найти заказ" type="search" value={filters.q} onChange={e=>setFilters(f=>({...f,q:e.target.value}))} placeholder="Заказ, покупатель, телефон"/>
+        <button aria-expanded={mobileFilters} type="button" className="secondary" onClick={()=>setMobileFilters(!mobileFilters)}>{mobileFilters?'Готово':'Фильтры'}{count?' · '+count:''}</button>
+      </div>
+      <div className="phone-period">{periodOptions.map(o=><button className="secondary" type="button" key={o.value} aria-pressed={orderPeriodPreset===o.value} onClick={()=>applyOrderPeriodPreset(o.value)}>{o.value==='month'?'Месяц':o.value==='custom'?'Даты':o.label}</button>)}</div>
+      {orderPeriodPreset==='custom'&&<div className="phone-pair">{['dateFrom','dateTo'].map((key,i)=><label key={key}>{i?'По':'С'}<input type="date" value={filters[key]} onChange={e=>setFilters(f=>({...f,[key]:e.target.value}))}/></label>)}</div>}
+      {mobileFilters&&<div className="phone-menu">
+        <label>Менеджер<ManagerPicker valueId={filters.managerId} valueName={filters.manager} options={references?.managerOptions||[]} placeholder="Все менеджеры" onChange={m=>setFilters(f=>({...f,managerId:m?.id||0,manager:m?.name||''}))}/></label>
+        <label>Отправка<select value={filters.shippingStatus} onChange={e=>setFilters(f=>({...f,shippingStatus:e.target.value}))}>
+          <option value="all">Все</option><option value="not_sent">Не отправлено</option><option value="sent">Отправлено</option>
+        </select></label><button type="button" className="secondary" onClick={resetOrderFilters}>Сбросить фильтры</button>
+      </div>}
+    </section>
+  }
   return (
     <article className={`card wide sector-${workspaceSector} order-filter-card`} id={kaspiMode ? 'kaspi-filters' : 'filters'} style={{ ...sectorStyle(workspaceSector), ...(kaspiMode ? (orderPanel === 'list' ? {} : { display: 'none' }) : orderPanelStyle('list')) }}>
       <div className={'orders-filter-panel'+(mobileFilters?' mobile-filters-open':'')}>

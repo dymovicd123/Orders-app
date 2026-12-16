@@ -210,8 +210,8 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                                 <small>{active} из {allRows.length} поз. с остатком или резервом</small>
                               </span>
                               <span className="stock-v13-master-quantity">
-                                <b>{formatMoney(free)}</b>
-                                <small>свободно</small>
+                                <b>{formatMoney(Math.abs(free))}</b>
+                                <small>{free<0?'не хватает для заказов':'свободно'}</small>
                               </span>
                               <span className="stock-v13-master-subtotals">На месте {formatMoney(physical)} · Резерв {formatMoney(reserved)}</span>
                             </button>

@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {CompareTable} from '../../components/mobile/CompareTable'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {MobileFold,usePhone} from '../../components/mobile/MobileWorkspace'
 import { LinkedTableScroll } from '../../components/tables/LinkedTableScroll'
@@ -202,7 +203,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           <div className="card-label">Цех</div>
           <div className="card-meta">Рабочая очередь производства и накладные — отдельно для обычных заказов и Kaspi магазина.</div>
         </div>
-        <span className={`workshop-load-state ${workshopBusy ? 'is-busy' : ''}`}>{workshopBusy ? 'Обновление…' : 'Данные актуальны'}</span>
+        <span className={`workshop-load-state ${workshopBusy ? 'is-busy' : ''}`}>{ctx.workshopFailure?'Ошибка обновления':workshopBusy||ctx.stale?'Обновление…':'Данные актуальны'}</span>
       </div>
 
       <div className="workshop-channel-tabs" hidden={!!ctx.wholesaleOnly} style={ctx.wholesaleOnly?{display:"none"}:undefined} role="tablist" aria-label="Тип заказов цеха">
@@ -256,7 +257,10 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           openCatalogPrice={ctx.openWorkshopCatalogPrice} isAdmin={Boolean(ctx.isAdmin)}
           askActionConfirmation={ctx.askActionConfirmation}
           askActionTextPrompt={ctx.askActionTextPrompt}/>
-      ) : <>
+      ) : phone&&(ctx.stale||ctx.workshopFailure||workshopBusy)?<div role="status" className="mobile-read">
+        {ctx.workshopFailure?<button className="secondary" type="button" onClick={ctx.retryRead}>Повторить загрузку очереди</button>:'Обновляем очередь…'}
+      </div>: <>
+      {phone&&workshopChannel==='kaspi'&&<p>Срочные позиции Kaspi — во вкладке «Заказы». Для печати откройте «Накладная».</p>}
       <div className="workshop-section-tabs" role="tablist" aria-label="Раздел цеха">
         <button type="button" className={workshopPanel === 'orders' ? 'is-active' : ''} onClick={openOrders}>Заказы</button>
         <button type="button" className={workshopPanel === 'invoice' ? 'is-active' : ''} onClick={openInvoice}>Накладная</button>
@@ -553,7 +557,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           </div>
 
           <div className="table-shell workshop-invoice-table-shell">
-            <table className="data-table mobile-metrics workshop-simple-invoice-table">
+            <CompareTable className="data-table mobile-metrics workshop-simple-invoice-table">
               <thead>
                 <tr>
                   <th>Изделие</th>
@@ -578,7 +582,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
                   <tr><td colSpan={6} className="empty-state">{workshopChannel === 'kaspi' ? 'Нет активных позиций Kaspi магазина за выбранный период.' : 'Нет позиций для накладной.'}</td></tr>
                 )}
               </tbody>
-            </table>
+            </CompareTable>
           </div>
         </>
       )}

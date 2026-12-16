@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {CompareTable} from '../../components/mobile/CompareTable'
 import { SectionJump } from '../../components/mobile/MobileWorkspace'
 import { useState } from 'react'
 import { ProductKpiSection } from './ProductKpiSection'
@@ -78,15 +79,15 @@ export function PlanSection({ ctx }: { ctx: SectionContext }) {
                 <strong>Единое правило:</strong> деньги входят в период по фактической дате операции. Факт = оплаты, поступившие в период, минус возвраты, оформленные в период.
               </div>
               <div id="planReportExport"><div className="report-grid two-columns">
-                <section className="report-block"><h3>План менеджеров</h3><div className="table-shell"><table className="data-table mobile-metrics"><thead><tr><th>Период</th><th>Менеджер</th><th>План</th><th>Получено</th><th>Возвраты</th><th>Факт</th><th>%</th><th>Оклад</th><th>Бонус</th><th>Итого</th><th className="export-hide">Действия</th></tr></thead><tbody>
+                <section className="report-block"><h3>План менеджеров</h3><div className="table-shell"><CompareTable className="data-table mobile-metrics"><thead><tr><th>Период</th><th>Менеджер</th><th>План</th><th>Получено</th><th>Возвраты</th><th>Факт</th><th>%</th><th>Оклад</th><th>Бонус</th><th>Итого</th><th className="export-hide">Действия</th></tr></thead><tbody>
                   {(planReport?.managerPlans || []).map((row) => <tr key={`mp-${row.id}`}><td data-metric="Период">{formatDateShort(row.periodStart)} — {formatDateShort(row.periodEnd)}</td><td data-metric="Менеджер"><ManagerBadge name={row.manager} colorKey={row.managerColor} compact /></td><td data-metric="План">{formatMoney(row.plannedAmount)}</td><td data-metric="Получено">{formatMoney(Number(row.factAmount || 0) + Number(row.returnAmount || 0))}</td><td data-metric="Возвраты">{formatMoney(row.returnAmount)}</td><td data-metric="Факт">{formatMoney(row.factAmount)}</td><td data-metric="Выполнение">{formatPercent(row.completionRate)}</td><td data-metric="Оклад">{formatMoney(row.salaryBase)}</td><td data-metric="Бонус">{formatMoney(row.bonusAmount || 0)}</td><td data-metric="Итого">{formatMoney(row.totalSalary || row.salaryBase || 0)}</td><td data-metric="Действия" className="export-hide">{isAdmin ? <div className="row-actions compact-actions"><button className="secondary compact" type="button" onClick={() => editManagerPlan(row)}>Редактировать</button><button className="ghost danger compact" type="button" onClick={() => void deleteManagerPlan(row.id)}>Удалить</button></div> : '—'}</td></tr>)}
                   {!(planReport?.managerPlans || []).length ? <tr><td colSpan={11} className="empty-state">Планов менеджеров пока нет.</td></tr> : null}
     
-                </tbody></table></div></section>
-                <section className="report-block"><h3>План отдела</h3><div className="table-shell"><table className="data-table mobile-metrics"><thead><tr><th>Период</th><th>План</th><th>Получено</th><th>Возвраты</th><th>Факт</th><th>%</th><th className="export-hide">Действия</th></tr></thead><tbody>
+                </tbody></CompareTable></div></section>
+                <section className="report-block"><h3>План отдела</h3><div className="table-shell"><CompareTable className="data-table mobile-metrics"><thead><tr><th>Период</th><th>План</th><th>Получено</th><th>Возвраты</th><th>Факт</th><th>%</th><th className="export-hide">Действия</th></tr></thead><tbody>
                   {(planReport?.departmentPlans || []).map((row) => <tr key={`dp-${row.id}`}><td data-metric="Период">{formatDateShort(row.periodStart)} — {formatDateShort(row.periodEnd)}</td><td data-metric="План">{formatMoney(row.plannedAmount)}</td><td data-metric="Получено">{formatMoney(Number(row.factAmount || 0) + Number(row.returnAmount || 0))}</td><td data-metric="Возвраты">{formatMoney(row.returnAmount)}</td><td data-metric="Факт">{formatMoney(row.factAmount)}</td><td data-metric="Выполнение">{formatPercent(row.completionRate)}</td><td data-metric="Действия" className="export-hide">{isAdmin ? <div className="row-actions compact-actions"><button className="secondary compact" type="button" onClick={() => editDepartmentPlan(row)}>Редактировать</button><button className="ghost danger compact" type="button" onClick={() => void deleteDepartmentPlan(row.id)}>Удалить</button></div> : '—'}</td></tr>)}
                   {!(planReport?.departmentPlans || []).length ? <tr><td colSpan={7} className="empty-state">Плана отдела пока нет.</td></tr> : null}
-                </tbody></table></div></section>
+                </tbody></CompareTable></div></section>
               </div></div></>}
             </article>
   )

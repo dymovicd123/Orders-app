@@ -419,11 +419,11 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
 
     {(mode==='transfer'||mode==='writeoff'||mode==='manual_set'||mode==='arrival') && stage!=='review' && stage!=='complete' && <section className="operation-barcode-area" aria-label="Поиск товара по штрихкоду">
       <div className="operation-barcode-head"><strong>Найти товар по штрихкоду</strong><span>Источник: {sourceName(source)}{mode==='manual_set'||mode==='arrival'?'':` · индивидуальных вещей: ${scannedUnits.length}`}</span></div>
-      <p className="operation-barcode-explain">{mode==='arrival'
+      <details className="operation-help"><summary>Как учитывается сканирование</summary><p className="operation-barcode-explain">{mode==='arrival'
         ? 'Необязательный поиск по общему SKU для уже маркированных вариантов. Введите количество поступивших вещей самостоятельно. Товары без этикеток выбирайте в обычном списке.'
         : mode==='manual_set'
           ? 'Общий SKU и индивидуальная метка только находят вариант. Укажите полный фактический остаток вручную, включая вещи без этикеток. Скан не меняет количество.'
-          : 'Каждый скан общего SKU добавит +1 только в черновик. Индивидуальная метка также учтёт одну вещь без повтора. Количество всегда можно исправить вручную. Остатки изменятся лишь после подтверждения.'}</p>
+          : 'Каждый скан общего SKU добавит +1 только в черновик. Индивидуальная метка также учтёт одну вещь без повтора. Количество всегда можно исправить вручную. Остатки изменятся лишь после подтверждения.'}</p></details>
       <form className="operation-barcode-form" onSubmit={event=>{event.preventDefault();void scanOperationUnit()}}>
         <input ref={scanInputRef} aria-label={mode==='arrival'?'Общий штрихкод SKU для прихода':'Штрихкод товара — общий SKU или индивидуальный'} value={scanCode} onChange={event=>setScanCode(event.target.value)}
           autoComplete="off" spellCheck={false} placeholder="Отсканируйте или введите код и нажмите Enter" disabled={scanBusy||busy||loading||matchedSkuId!==null}/>
@@ -468,7 +468,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
             setScanNotice('Код убран из операции.')
           }}>Убрать</button>
         </div>)}</div>}
-      <small>{mode==='arrival'
+      <small className="operation-tip">{mode==='arrival'
         ? 'Скан общего SKU только находит вариант. Он не создаёт приход и не добавляет количество. После сохранения можно распечатать этикетки.'
         : mode==='manual_set'
           ? 'Код используется только для поиска. Не забудьте посчитать вещи без этикеток. Корректировка не создаёт физический учёт меток.'
@@ -558,7 +558,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         </div><button type="button" className="primary stocktake-e-start-button"
           disabled={busy || (!chosen.length && !(mode === 'arrival' && extraArrival.rows>0))}
           onClick={() => {if(!chosen.length){review();return}setCurrent(chosen[0]?.key||'');setStage('quantities')}}>
-          {chosen.length?'Начать работу с выбранными товарами':'Проверить новые варианты прихода'}
+          {chosen.length?'К количествам · '+chosen.length:mode==='arrival'&&extraArrival.rows?'Проверить новые варианты прихода':'Сначала выберите товар'}
         </button></div>
       </section>
     </> : stage === 'quantities' ? <>

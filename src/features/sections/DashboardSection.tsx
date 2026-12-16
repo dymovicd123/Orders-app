@@ -169,12 +169,13 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
         </section>)
   return (
     <section className="card wide sector-overview dashboard-home" id="dashboard" style={sectorStyle('overview')}>
-      {phone&&quickActions}
+      {phone&&!dashboardInsights&&<div className="mobile-read" role="status">{busy?'Получаем показатели…':<button type="button" onClick={()=>void loadOverviewDashboard()}>Загрузить показатели</button>}</div>}
+      {(!phone||!!dashboardInsights)&&<>
       <SectionJump sections={[[ "dashboard-month","За месяц" ],["dashboard-day","За день"],["dashboard-pace","Прогноз"]]} />
       <div className="dashboard-hero" id="dashboard-month">
         <div>
           <div className="card-label">Инфопанель</div>
-          <h2>Дэшборд месяца</h2>
+          <h2>Итоги месяца</h2>
           <p>Главные цифры месяца и незавершённый цех. Просроченные и срочные заказы выносятся вперёд.</p>
         </div>
         <div className="dashboard-hero-actions">
@@ -199,6 +200,8 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
         <div className="summary-card warning-card"><span>Цех активные</span><strong>{dashboardSummary.workshopActiveTotal ?? workshopData?.activeCount ?? summary.workshop ?? 0}</strong></div>
       </div>
 
+      </>}
+      {phone&&<details className="phone-list-summary"><summary>Быстрые действия</summary>{quickActions}</details>}
       <section id="dashboard-pace" className="mini-panel dashboard-pace-panel">
         <div className="mini-panel-head">
           <div>

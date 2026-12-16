@@ -1,3 +1,5 @@
+import {CompareTable} from '../../components/mobile/CompareTable'
+import {MobileFold,usePhone} from '../../components/mobile/MobileWorkspace'
 import {CreativeSection} from '../target/CreativeSection'
 import {useEffect,useState} from 'react'
 import {blankMetrics,indicators,metricKeys,monthDates,summarize,type Campaign,type Daily,type MetricKey,type Metrics} from '../../../shared/targetMetrics'
@@ -31,7 +33,7 @@ function BusinessOverview({business}:{business:Business}){
    <div className="target-business-metrics"><div><span>Цена квалифицированного лида</span><strong>{tenge(business.costPerQualified)}</strong><small>{costNote(business.qualifiedCost)}</small></div><div><span>Покупатели / квал. лиды</span><strong>{business.buyerLeadRatio===null?'—':fmt(business.buyerLeadRatio,1)+'%'}</strong>{business.buyerLeadCoverage&&<small>По заполненным дням: {business.buyerLeadCoverage.days} / {business.buyerLeadCoverage.expectedDays} · {business.buyerLeadCoverage.buyers} / {business.buyerLeadCoverage.qualified}</small>}<small>Соотношение, не точная конверсия отдельных лидов</small></div><div><span>Оплаченные заказы (включая частично оплаченные)</span><strong>{fmt(sales.orders)}</strong></div></div>
   </div>
   {lead.invalid>0&&<p className="muted-note">Проверьте неквалифицированные лиды.</p>}
-  <details className="target-daily-business"><summary>Результаты по дням</summary><div className="table-shell target-table"><table className="data-table"><thead><tr><th>Дата</th><th>Расход, ₸</th><th>Лиды</th><th>Неквал</th><th>Квал</th><th>Купили</th><th>Цена клиента, ₸</th></tr></thead><tbody>{business.days.map(d=><tr key={d.date}><th>{d.date.slice(8)}.{d.date.slice(5,7)}</th><td>{d.complete?fmt(d.budget!/100,2):d.budget===null?'—':fmt(d.budget/100,2)+' (часть)'}</td><td>{fmt(d.lead?.accepted??null)}</td><td>{fmt(d.lead?.bad??null)}</td><td>{fmt(d.lead?.qualified??null)}</td><td>{fmt(d.newCustomers)}</td><td>{fmt(d.budget!==null&&d.newCustomers>0?d.budget/100/d.newCustomers:null,2)}{!d.complete&&d.budget!==null&&d.newCustomers>0?' (предв.)':''}</td></tr>)}</tbody></table></div></details>
+  <details className="target-daily-business"><summary>Результаты по дням</summary><div className="table-shell target-table"><CompareTable className="data-table"><thead><tr><th>Дата</th><th>Расход, ₸</th><th>Лиды</th><th>Неквал</th><th>Квал</th><th>Купили</th><th>Цена клиента, ₸</th></tr></thead><tbody>{business.days.map(d=><tr key={d.date}><th>{d.date.slice(8)}.{d.date.slice(5,7)}</th><td>{d.complete?fmt(d.budget!/100,2):d.budget===null?'—':fmt(d.budget/100,2)+' (часть)'}</td><td>{fmt(d.lead?.accepted??null)}</td><td>{fmt(d.lead?.bad??null)}</td><td>{fmt(d.lead?.qualified??null)}</td><td>{fmt(d.newCustomers)}</td><td>{fmt(d.budget!==null&&d.newCustomers>0?d.budget/100/d.newCustomers:null,2)}{!d.complete&&d.budget!==null&&d.newCustomers>0?' (предв.)':''}</td></tr>)}</tbody></CompareTable></div></details>
  </div>
 }
 function WholesaleOverview({business,summary}:{business:Business;summary:ReturnType<typeof summarize>}){
@@ -51,9 +53,10 @@ const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'nu
 const empty=()=>Object.fromEntries(metricKeys.map(k=>[k,''])) as Record<MetricKey,string>
 const strings=(m:Metrics)=>Object.fromEntries(metricKeys.map(k=>[k,m[k]===null?'':String(m[k]!/(money(k)?100:1))])) as Record<MetricKey,string>
 export function TargetSection({apiFetch}:Props){
+ const phone=usePhone()
  const [creativeMode,setCreativeMode]=useState(false)
  const [month,setMonth]=useState(today().slice(0,7)),[type,setType]=useState<Campaign>('messages')
- const [overview,setOverview]=useState(true),[ready,setReady]=useState(false)
+ const [overview,setOverview]=useState(!phone),[ready,setReady]=useState(false)
  const [business,setBusiness]=useState<Business|null>(null)
  const [wholesaleOverview,setWholesaleOverview]=useState<{business:Business;summary:ReturnType<typeof summarize>}|null>(null)
  const [pendingChange,setPendingChange]=useState<(()=>void)|null>(null)
@@ -86,25 +89,29 @@ export function TargetSection({apiFetch}:Props){
   }catch(e){setError(e instanceof Error?e.message:'Ошибка сохранения.')}finally{setSaving(false)}
  }
  const cell=(r:Metrics,k:MetricKey)=>fmt(r[k]===null?null:r[k]!/(money(k)?100:1),money(k)?2:0)
+ const dayForm=(<form className="target-entry mini-panel" onSubmit={e=>{e.preventDefault();void save()}}>
+   <div className="target-head"><h3>Показатели за день</h3><select aria-label="Дата записи" value={date} disabled={saving||loading} onChange={e=>select(e.target.value)}>{dates.filter(d=>d<=today()).map(d=><option key={d} value={d}>{d.split('-').reverse().join('.')}</option>)}</select></div>
+   <div className="target-fields">{metricKeys.map(k=><label key={k}>{labels[k]}<input inputMode={money(k)?'decimal':'numeric'} value={draft[k]} placeholder="Не заполнено" disabled={loading||saving||!ready||date>today()} onChange={e=>{setDraft(v=>({...v,[k]:e.target.value}));setDirty(true)}}/></label>)}</div>
+   <div className="target-actions"><button className="primary" disabled={loading||saving||!ready||!dirty||date>today()}>{saving?'Сохраняю…':'Сохранить день'}</button><span>{revision?'Запись сохранена ранее':'Новая запись'}</span></div>
+  </form>)
  if(creativeMode)return <CreativeSection apiFetch={apiFetch} onBack={()=>setCreativeMode(false)}/>
  return <section className="target-rnp card">
   {pendingChange&&<div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-label="Несохранённые изменения" onKeyDown={e=>{if(e.key==='Escape')setPendingChange(null)}}><h3>Несохранённые изменения</h3><p>Отбросить введённые данные и перейти к другой записи?</p><div className="modal-actions"><button type="button" className="secondary" autoFocus onClick={()=>setPendingChange(null)}>Продолжить ввод</button><button type="button" className="danger" onClick={()=>{const action=pendingChange;setPendingChange(null);action()}}>Отбросить</button></div></section></div>}
   <div className="target-head"><div><h2>Таргет / РНП</h2></div><label>Месяц<input type="month" value={month} max={today().slice(0,7)} disabled={saving} onChange={e=>{if(e.target.value)change(()=>setMonth(e.target.value))}}/></label><button className="secondary" disabled={saving||loading} onClick={()=>change(()=>setReload(n=>n+1))}>Обновить</button></div>
-  <div className="target-tabs"><button className={overview?'primary':'secondary'} disabled={saving} onClick={()=>{if(!overview)change(()=>{setOverview(true);if(type==='wholesale')setType('messages')})}}>Общие результаты</button>{([['messages','Обычный таргет'],['traffic','Переход'],['wholesale','Оптовка']] as const).map(([id,name])=><button key={id} className={!overview&&type===id?'primary':'secondary'} disabled={saving} onClick={()=>{if(overview||type!==id)change(()=>{setOverview(false);setType(id)})}}>{name}</button>)}<button type="button" className="secondary" disabled={saving} onClick={()=>change(()=>setCreativeMode(true))}>Крео</button></div>
-  {overview?(loading?<p>Загрузка…</p>:business?<>{wholesaleOverview&&<div className="target-summary"><div className="summary-card"><span>Общий внесённый рекламный расход</span><strong>{enteredBudget(business.budget===null&&wholesaleOverview.business.budget===null?null:(business.budget??0)+(wholesaleOverview.business.budget??0))}</strong><small>{business.complete&&wholesaleOverview.business.complete?'Бюджеты заполнены':'По внесённым данным'}</small></div><div className="summary-card"><span>Розница</span><strong>{enteredBudget(business.budget)}</strong></div><div className="summary-card"><span>Оптовка</span><strong>{enteredBudget(wholesaleOverview.business.budget)}</strong></div></div>}<BusinessOverview business={business}/></>:<p className="muted-note">Нет данных для общей сводки. Обновите месяц.</p>):<>
+  <div className="target-tabs"><button className={overview?'primary':'secondary'} disabled={saving} onClick={()=>{if(!overview)change(()=>{setOverview(true);if(type==='wholesale')setType('messages')})}}>{phone?'Результаты':'Общие результаты'}</button>{([['messages',phone?'Ввод за день':'Обычный таргет'],['traffic','Переход'],['wholesale','Оптовка']] as const).map(([id,name])=><button key={id} className={!overview&&type===id?'primary':'secondary'} disabled={saving} onClick={()=>{if(overview||type!==id)change(()=>{setOverview(false);setType(id)})}}>{name}</button>)}<button type="button" className="secondary" disabled={saving} onClick={()=>change(()=>setCreativeMode(true))}>Крео</button></div>
+  {overview?(loading?<p>Загрузка…</p>:business?<>{wholesaleOverview&&<div className="target-summary"><div className="summary-card"><span>Общий внесённый рекламный расход</span><strong>{enteredBudget(business.budget===null&&wholesaleOverview.business.budget===null?null:(business.budget??0)+(wholesaleOverview.business.budget??0))}</strong><small>{business.complete&&wholesaleOverview.business.complete?'Бюджеты заполнены':'По внесённым данным'}</small></div><div className="summary-card"><span>Розница</span><strong>{enteredBudget(business.budget)}</strong></div><div className="summary-card"><span>Оптовка</span><strong>{enteredBudget(wholesaleOverview.business.budget)}</strong></div></div>}<BusinessOverview business={business}/></>:<p className="muted-note">Нет данных для общей сводки. Обновите месяц.</p>):<>{phone&&dayForm}
+   {!loading&&<>
+
   {type==='wholesale'&&!loading&&business&&<WholesaleOverview business={business} summary={summary}/>}
   {type==='wholesale'&&!loading&&!ready&&<p className="error" role="alert">Оптовая реклама пока недоступна.</p>}
   <div className="target-summary">{[['Расход',cell(summary.sums,'budgetKzt')+' ₸'],['Обращения',cell(summary.sums,'whatsapp')],['CTR',fmt(calc.ctr,2)+' %'],['Цена обращения',fmt(calc.cpl,2)+' ₸'],['CPM / 1 000 показов',fmt(calc.cpm,2)+' ₸'],['Заполнено дней',summary.entered+' / '+dates.filter(d=>d<=today()).length]].map(([label,value])=><div className="summary-card" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
   {Object.values(summary.missing).some(Boolean)&&<p className="muted-note">Есть незаполненные показатели.</p>}
-  <form className="target-entry mini-panel" onSubmit={e=>{e.preventDefault();void save()}}>
-   <div className="target-head"><h3>Показатели за день</h3><select aria-label="Дата записи" value={date} disabled={saving||loading} onChange={e=>select(e.target.value)}>{dates.filter(d=>d<=today()).map(d=><option key={d} value={d}>{d.split('-').reverse().join('.')}</option>)}</select></div>
-   <div className="target-fields">{metricKeys.map(k=><label key={k}>{labels[k]}<input inputMode={money(k)?'decimal':'numeric'} value={draft[k]} placeholder="Не заполнено" disabled={loading||saving||!ready||date>today()} onChange={e=>{setDraft(v=>({...v,[k]:e.target.value}));setDirty(true)}}/></label>)}</div>
-   <div className="target-actions"><button className="primary" disabled={loading||saving||!ready||!dirty||date>today()}>{saving?'Сохраняю…':'Сохранить день'}</button><span>{revision?'Запись сохранена ранее':'Новая запись'}</span></div>
-  </form>
-  {loading?<p>Загрузка…</p>:<div className="table-shell target-table"><table className="data-table"><thead><tr><th>Дата</th>{metricKeys.map(k=><th key={k}>{labels[k]}</th>)}<th>CPM, ₸</th><th>CTR</th><th>CPC, ₸</th><th>Цена заявки, ₸</th></tr></thead><tbody>
+</>}
+   {!phone&&dayForm}
+  <MobileFold title="Все дни месяца и показатели">{loading?<p>Загрузка…</p>:<div className="table-shell target-table"><CompareTable className="data-table"><thead><tr><th>Дата</th>{metricKeys.map(k=><th key={k}>{labels[k]}</th>)}<th>CPM, ₸</th><th>CTR</th><th>CPC, ₸</th><th>Цена заявки, ₸</th></tr></thead><tbody>
    <tr className="target-total"><th>Итого</th>{metricKeys.map(k=><td key={k}>{cell(summary.sums,k)}</td>)}<td>{fmt(calc.cpm,2)}</td><td>{fmt(calc.ctr,2)}{calc.ctr!==null?'%':''}</td><td>{fmt(calc.cpc,2)}</td><td>{fmt(calc.cpl,2)}</td></tr>
    {dates.map(d=>{const r=rows.find(r=>r.date===d)||blankMetrics(),v=indicators(r);return <tr key={d} className={d===date?'target-selected':''}><th><button type="button" className="secondary compact" disabled={saving||d>today()} onClick={()=>select(d)}>{d.slice(8)}.{d.slice(5,7)}</button></th>{metricKeys.map(k=><td key={k}>{cell(r,k)}</td>)}<td>{fmt(v.cpm,2)}</td><td>{fmt(v.ctr,2)}{v.ctr!==null?'%':''}</td><td>{fmt(v.cpc,2)}</td><td>{fmt(v.cpl,2)}</td></tr>})}
-  </tbody></table></div>}
+  </tbody></CompareTable></div>}</MobileFold>
   </>}
   {error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="success" role="status">{notice}</p>}
  </section>

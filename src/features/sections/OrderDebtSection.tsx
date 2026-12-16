@@ -48,7 +48,7 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
               <div className="card-meta">Найдите заказ с долгом, добавьте одну или несколько оплат и сохраните. Остаток долга пересчитывается автоматически.</div>
     
               <MobileFold key={debtSelectedOrder?.id||0} title={debtSelectedOrder?'Выбрать другой заказ':'Заказы с долгом'} initial={!debtSelectedOrder}>
-              <div className="editor-summary debt-summary-panel">
+              <MobileFold title="Сводка долгов"><div className="editor-summary debt-summary-panel">
                 <div className="editor-summary-grid">
                   <div>
                     <span>Заказов с долгом</span>
@@ -67,8 +67,7 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                     <strong>{formatMoney(debtOverview.historyAmount)}</strong>
                   </div>
                 </div>
-              </div>
-    
+              </div></MobileFold>
               <div className="orders-filter-panel debt-filter-panel">
                 <div className="orders-filter-grid debt-filter-grid">
                   <label>
@@ -243,13 +242,13 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                               />
                             </label>
                             <label>
-                              <span>Способ оплаты</span>
+                              <span>Способ оплаты</span>{window.matchMedia('(max-width:820px)').matches?<select value={payment.method||''} onChange={e=>updateDebtPayment(index,'method',e.target.value)}><option value="">Выберите способ</option>{suggestionValues.paymentMethods.map(v=><option key={v}>{v}</option>)}</select>:
                               <SmartPickerInput
                                 value={payment.method}
                                 onChange={(value) => updateDebtPayment(index, 'method', value)}
                                 placeholder="Выберите способ"
                                 strictOptions options={suggestionValues.paymentMethods}
-                              />
+                              />}
                             </label>
                             <label>
                               <span>Сумма</span>

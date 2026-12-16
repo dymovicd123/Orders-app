@@ -528,18 +528,18 @@ export function OrderExchangeSmartSection({ ctx }: { ctx: SectionContext }) {
                 <div className="exchange-debt-after"><span>Останется долг</span><strong>{formatMoney(remainingDebt)}</strong></div>
               </div>
             ) : (
-              <div className="exchange-settlement-card is-even"><strong>Доплата не нужна</strong><span>Клиент уже оплатил ровно новый итог заказа.</span></div>
+              <div className="exchange-settlement-card is-even">{removedQuantity&&addedQuantity?<><strong>Доплата не нужна</strong><span>Оплата совпадает с итогом заказа.</span></>:<span>Сумма уточнится после выбора товаров.</span>}</div>
             )}
           </section>
 
           <section id="swap-final" className="exchange-final-summary exchange-final-summary-compact">
-            <div className="exchange-final-summary-head"><span className="exchange-set-kicker">Готово к сохранению</span><h3>Провести обмен</h3></div>
+            <div className="exchange-final-summary-head"><span className="exchange-set-kicker">{saveBlockReason?'Проверьте обмен':'Готово к сохранению'}</span><h3>Провести обмен</h3></div>
             <div className="exchange-final-checkline">
               <span>Убираем <strong>{removedQuantity} шт.</strong></span>
               <span>Получает <strong>{addedQuantity} шт.</strong></span>
               <span>Итог заказа <strong>{formatMoney(projectedTotal)}</strong></span>
               <span className={refundAmount > 0 ? 'is-refund' : dueBeforeSettlement > 0 ? 'is-payment' : 'is-even'}>
-                {refundAmount > 0 ? <>Вернуть <strong>{formatMoney(refundAmount)}</strong></> : dueBeforeSettlement > 0 ? <>К доплате <strong>{formatMoney(dueBeforeSettlement)}</strong></> : <strong>Доплата не нужна</strong>}
+                {refundAmount > 0 ? <>Вернуть <strong>{formatMoney(refundAmount)}</strong></> : dueBeforeSettlement > 0 ? <>К доплате <strong>{formatMoney(dueBeforeSettlement)}</strong></> : <strong>{removedQuantity&&addedQuantity?'Доплата не нужна':'Ожидаем выбор'}</strong>}
               </span>
             </div>
             <div className="exchange-final-meta">

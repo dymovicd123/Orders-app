@@ -113,8 +113,7 @@ export function OrderTableDispatchModal({
                           <div style={{marginTop:24}}>
                             <h4>Ранее отправлено</h4>
                             {dispatchDraft.history.filter((x)=>Number(x.cancelledQuantity)<Number(x.quantity))
-                              .map((x)=><div key={x.dispatchItemId}
-                                style={{display:'flex',gap:12,alignItems:'center',padding:'8px 0'}}>
+                              .map((x)=><div key={x.dispatchItemId} className="dispatch-history-line">
                                 <div style={{flex:1,minWidth:0}}>
                                   <strong>{x.productName}</strong>
                                   <small style={{display:'block',opacity:.8}}>

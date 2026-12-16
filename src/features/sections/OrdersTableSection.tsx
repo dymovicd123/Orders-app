@@ -1,3 +1,4 @@
+import {currentDetail,setHistoryDetail} from '../../components/mobile/orderHistory'
 import {useOrderColumns} from '../../components/mobile/OrderColumns'
 import {usePhone} from '../../components/mobile/MobileWorkspace'
 import {OrderCreativeCorrectionModal} from '../target/CreativePicker'
@@ -18,9 +19,17 @@ type SectionContext = OrderTableSectionContext
 
 export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
   const phone=usePhone()
-  const [detailTab,setDetailTab]=useState<'items'|'payments'|'info'>('items')
-  const {mode:mobileMode, columns, picker}=useOrderColumns(ctx.wholesaleMode?'wholesale':ctx.kaspiMode?'kaspi':'retail')
-  const [mobileOrderId,setMobileOrderId]=useState<number|null>(null)
+  const [detailTab,setDetailTab]=useState<'items'|'payments'|'info'|'history'>('items')
+  const {mode:mobileMode, columns, picker}=useOrderColumns(ctx.wholesaleMode?'wholesale':ctx.kaspiMode?'kaspi':'retail',ctx.draftUserId,ctx.hideWholesaleMargin)
+  const [mobileOrderId,setMobileOrderId]=useState<number|null>(()=>currentDetail(ctx.draftUserId))
+  const [partial,setPartial]=useState(false)
+  const [sort,setSort]=useState('original')
+  useEffect(()=>{
+    if(!phone)return
+    const onBack=()=>{setMobileOrderId(currentDetail(ctx.draftUserId));setExtraActionsOrderId(null)}
+    window.addEventListener('popstate',onBack)
+    return ()=>window.removeEventListener('popstate',onBack)
+  },[phone,ctx.draftUserId])
   const mobileListRef=useRef<HTMLDivElement>(null)
   const [creativeOrder,setCreativeOrder]=useState<OrderRecord|null>(null)
   const [deliveryExpenseOrder,setDeliveryExpenseOrder]=useState<OrderRecord|null>(null)
@@ -215,6 +224,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
   const mobileOrder=phone?orders.find(order=>order.id===mobileOrderId)||null:null
   function openMobileOrder(id:number|null){
     const previous=mobileOrderId
+    setHistoryDetail(id)
     setMobileOrderId(id)
     setDetailTab('items')
     setExtraActionsOrderId(null)
@@ -226,6 +236,8 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
       ;(id===null?target:region)?.scrollIntoView({block:id===null?'center':'start',behavior:'instant'})
     })
   }
+  const visibleRows=phone?orders.filter(o=>!partial || projectOrderShipmentDisplay(o).state==='partial'):orders
+  if(phone&&sort!=='original')visibleRows.sort((a,b)=>sort==='debt'?b.debt_amount-a.debt_amount:a.order_date.localeCompare(b.order_date))
   function renderOrder(order:OrderRecord,detail=false){
                       const projection = projectOrderOperationalState(order, { isAdmin })
                       const editProjection = canManageOrderEdit ? projectOrderOperationalState(order, { isAdmin: true }) : projection
@@ -373,7 +385,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                                 {order.stock_handover_review_needed ? 'Проверить выдачу после ревизии' : 'Выдать готовые товары'}
                               </button>
                             ) : null}
-                            {!retainedOnly && !archived && !projection.deleted && !fullyShipped ? (
+                            {!detail && !retainedOnly && !archived && !projection.deleted && !fullyShipped ? (
                               <button className="secondary compact mobile-dispatch" type="button"
                                 disabled={savingOrder} onClick={event=>{event.stopPropagation();openDispatchDraft(order)}}>
                                 Отправить товары
@@ -392,7 +404,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                                 Снять «Отправлен»
                               </button>
                             ) : null}
-                            {!kaspiMode && projection.canOpenDebt ? (
+                            {!detail && !kaspiMode && projection.canOpenDebt ? (
                               <button className="secondary compact debt-action-button" type="button"
                                 onClick={(event) => { event.stopPropagation(); handleOpenDebt(order) }}>Закрыть долг</button>
                             ) : null}
@@ -560,9 +572,24 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
       {order.customer_phone&&<a className="mobile-order-phone" href={'tel:'+order.customer_phone}>{order.customer_phone}</a>}
       <div className="mobile-order-money"><div><small>Сумма</small><strong>{formatMoney(order.total_amount)}</strong></div><div><small>Получено</small><strong>{formatMoney(projection.receivedAmount)}</strong></div><div><small>Долг</small><strong>{formatMoney(projection.debtAmount)}</strong></div></div>
       <div className="mobile-order-state-note">{projection.paymentLabel}{projection.workshopLabel?' · '+projection.workshopLabel:''}{projection.refundAmount>0?' · Возврат '+formatMoney(projection.refundAmount):''}</div></div>
-      <section className="mobile-order-command" aria-label="Действия с заказом"><h3>Действия</h3>{actionsContent}</section>
-      <div className="mobile-detail-tabs" role="group" aria-label="Подробности заказа">{([['items','Товары'],['payments','Оплаты'],['info','Детали']] as const).map(([id,label])=><button type="button" key={id} aria-pressed={detailTab===id} onClick={()=>setDetailTab(id)}>{label}{id==='items'?' · '+fullItemCount:''}</button>)}</div>
-      <div className="mobile-detail-content">{detailTab==='items'?<>{itemsContent}</>:detailTab==='payments'?<>{paymentsContent}{projection.refundAmount>0&&<p>Возвращено: {formatMoney(projection.refundAmount)} · осталось {formatMoney(projection.netRetainedAmount)}</p>}{!order.payments.length&&!retainedOnly&&<p>Оплаты отсутствуют</p>}</>:<div className="mobile-order-info"><div><small>Номер</small><strong>{order.external_id}</strong></div><div><small>Дата</small><strong>{order.order_date}</strong></div>{!wholesaleMode&&<div><small>Менеджер</small><strong>{order.manager_name||'—'}</strong></div>}<div><small>Город</small><strong>{order.city||'—'}</strong></div><div><small>Доставка</small><strong>{order.delivery_type||'—'}</strong></div><div><small>Комментарий</small><strong>{order.comment||'—'}</strong></div><div><small>Статус</small><strong>{projection.lifecycleLabel} · {shipmentDisplay.label}</strong></div>{!fullyShipped&&<div><small>Ожидание</small><strong>{waitingDaysLabel(order)||'—'}</strong></div>}{wholesaleMode&&!hideWholesaleMargin&&marginContent}</div>}</div>
+      <section className="mobile-order-command" aria-label="Действия с заказом">
+        {order.delivery_type&&<p>{[order.delivery_type,order.city].filter(Boolean).join(' · ')}</p>}
+        {shipmentDisplay.state==='partial'&&<p>Отправлена часть. Проверьте оставшиеся позиции.</p>}
+        {!retainedOnly&&!archived&&!projection.deleted&&<div className="phone-buttons">
+          {!fullyShipped&&<button type="button" className={projection.workshopPending&&projection.canOpenDebt?'secondary':'primary'} disabled={savingOrder} onClick={()=>openDispatchDraft(order)}>{shipmentDisplay.state==='partial'?'Доотправить':projection.workshopPending?'Проверить готовность':'Отправить'}</button>}
+          {!kaspiMode&&projection.canOpenDebt&&<button className={!fullyShipped&&!projection.workshopPending?'secondary':'primary'} type="button" onClick={()=>void handleOpenDebt(order)}>Принять оплату</button>}
+        </div>}
+        <details className="phone-secondary"><summary>Изменить, вернуть и другие действия</summary>{actionsContent}</details>
+      </section>
+      <div className="mobile-detail-tabs" role="group" aria-label="Подробности заказа">{([['items','Товары'],['payments','Оплаты'],['info','Детали'],['history','История']] as const).map(([id,label])=><button type="button" key={id} aria-pressed={detailTab===id} onClick={()=>setDetailTab(id)}>{label}{id==='items'?' · '+fullItemCount:''}</button>)}</div>
+      <div className="mobile-detail-content">{detailTab==='history'?<div className="mobile-order-info">
+        <div><small>Создан</small><strong>{order.order_date}</strong></div>
+        {order.shipping_date&&<div><small>Отправка</small><strong>{order.shipping_date}</strong></div>}
+        <div><small>Возвраты</small><strong>{order.committed_return_count??'—'} · {formatMoney(projection.refundAmount)}</strong></div>
+        <div><small>Обмены</small><strong>{order.committed_exchange_count??'—'}</strong></div>
+        {order.returnHistoryItems?.map((r,i)=><div key={i}><small>{r.productName} · {r.quantity} шт.</small><strong>{r.physicallyReturned?'Принято '+(r.physicalReceivedAt||''):'Нет отметки о приёмке'}</strong></div>)}
+        {order.archived_at&&<div><small>Архив</small><strong>{order.archived_at}</strong></div>}
+      </div>:detailTab==='items'?<>{itemsContent}</>:detailTab==='payments'?<>{paymentsContent}{projection.refundAmount>0&&<p>Возвращено: {formatMoney(projection.refundAmount)} · осталось {formatMoney(projection.netRetainedAmount)}</p>}{!order.payments.length&&!retainedOnly&&<p>Оплаты отсутствуют</p>}</>:<div className="mobile-order-info"><div><small>Номер</small><strong>{order.external_id}</strong></div><div><small>Дата</small><strong>{order.order_date}</strong></div>{!wholesaleMode&&<div><small>Менеджер</small><strong>{order.manager_name||'—'}</strong></div>}<div><small>Город</small><strong>{order.city||'—'}</strong></div><div><small>Доставка</small><strong>{order.delivery_type||'—'}</strong></div><div><small>Комментарий</small><strong>{order.comment||'—'}</strong></div><div><small>Статус</small><strong>{projection.lifecycleLabel} · {shipmentDisplay.label}</strong></div>{!fullyShipped&&<div><small>Ожидание</small><strong>{waitingDaysLabel(order)||'—'}</strong></div>}{wholesaleMode&&!hideWholesaleMargin&&marginContent}</div>}</div>
     </section>
     return (                      <tr
                         key={order.id}
@@ -571,7 +598,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                         className={`${mobileOrder?.id===order.id?'mobile-order-selected':''} ${selectedOrderId === order.id ? 'row-active' : ''} ${archived ? 'row-archived' : ''} ${projection.hasCommittedDownstreamOperation ? 'row-returned' : ''}`}
                       >
                         <td data-col="order" data-label="Дата / заказ">
-                          <button className="mobile-order-open" type="button" aria-label={`Открыть заказ ${order.external_id}`} onClick={()=>openMobileOrder(order.id)}><strong title={order.external_id}>{String(order.external_id).replace(/^ORD-\d{14}-([0-9a-f]{8})$/i,'№$1')}</strong><span>{order.customer_name||order.customer_phone||'—'}</span><small>{formatDateShort(order.order_date)}</small><span className="mobile-open-label">Действия ›</span></button><div className="order-cell-stack order-desktop-copy">
+                          <button className="mobile-order-open" type="button" aria-label={`Открыть заказ ${order.external_id}`} onClick={()=>openMobileOrder(order.id)}><strong title={order.external_id}>{String(order.external_id).replace(/^ORD-\d{14}-([0-9a-f]{8})$/i,'№$1')}</strong><span>{order.customer_name||order.customer_phone||'—'}</span><small>{formatDateShort(order.order_date)}</small></button><div className="order-cell-stack order-desktop-copy">
                             <strong>{order.order_date}</strong>
                             <span>{order.external_id}</span>
                             {retainedOnly
@@ -654,7 +681,12 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                 </div>
               ) : ordinaryOrdersSeparated ? (
-                <div className="orders-current-filter-note">
+                phone?<details className="phone-list-summary"><summary>Заказов · {summary.count}　{partial?'Частичные · '+visibleRows.length:'Итоги и порядок'}</summary>
+                  <p>Продажи {formatMoney(summary.total)} · долг {formatMoney(summary.debt)}</p>
+                  <label><input type="checkbox" checked={partial} onChange={e=>setPartial(e.target.checked)}/> Только частичные на этой странице</label>
+                  <select aria-label="Порядок на странице" value={sort} onChange={e=>setSort(e.target.value)}><option value="original">Исходный порядок</option><option value="oldest">На странице · старые сначала</option><option value="debt">На странице · долг по убыванию</option></select>
+                  {partial&&!visibleRows.length&&<p>На этой странице нет частичных отправок.</p>}
+                </details>:<div className="orders-current-filter-note">
                   Найдено <strong>{summary.count}</strong> · сумма <strong>{formatMoney(summary.total)}</strong> · долг <strong>{formatMoney(summary.debt)}</strong>
                 </div>
               ) : orderFinanceReport && orderFinanceReport.startDate === filters.dateFrom && orderFinanceReport.endDate === filters.dateTo ? (() => {
@@ -730,7 +762,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {orders.length ? orders.map(order=>renderOrder(order)) : (                      <tr>
+                    {visibleRows.length ? visibleRows.map(order=>renderOrder(order)) : (                      <tr>
                         <td colSpan={12} className="empty-state">
                           Заказы не найдены. Попробуйте очистить фильтры.
                         </td>

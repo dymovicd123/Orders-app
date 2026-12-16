@@ -481,7 +481,7 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
                     <span className="barcode-color-chevron" aria-hidden="true">{expanded ? '⌄' : '›'}</span>
                     <strong>{group.color}</strong>
                     <small>{group.variants.length} вар. · в наличии {group.physical} шт.</small>
-                    {group.marked > 0 ? <span className="barcode-color-selected">Выбрано {group.marked}</span> : null}
+                    {group.marked > 0 ? <span className="barcode-color-selected">Вариантов · {group.marked}</span> : null}
                   </button>
                   {expanded ? <div className="barcode-color-items">
                     {group.variants.map(variant => {

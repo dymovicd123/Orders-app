@@ -1,4 +1,5 @@
 // @ts-nocheck -- extracted view renderer; controller remains typed in App.tsx.
+import {CompareTable} from '../../components/mobile/CompareTable'
 import { financeRecordedAt } from '../finance/FinanceDayView'
 import { BusinessPerformanceWorkspace } from '../finance/BusinessPerformanceWorkspace'
 import { DdsWorkspace } from '../finance/DdsWorkspace'
@@ -181,10 +182,10 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                 </div>
                 <div className={`cash-auto-status ${cashRegister.autoTrackingEnabled ? 'is-enabled' : 'is-paused'}`}>
                   <strong>{cashRegister.autoTrackingEnabled ? 'Автоучёт включён' : 'Автоучёт остановлен'}</strong>
-                  <span>{cashRegister.autoTrackingEnabled ? 'Новые наличные оплаты и возвраты учитываются автоматически.' : 'Автоматические движения приостановлены. Ручные операции, сверка и журнал продолжают работать.'}</span>
+                  <span>{cashRegister.autoTrackingEnabled ? 'Новые наличные оплаты и возвраты учитываются автоматически.' : 'Автоматические движения приостановлены. Ручные операции, сверка и журнал продолжают работать.'}</span><details className="phone-list-summary" open={!window.matchMedia('(max-width:820px)').matches}><summary>Настроить автоучёт</summary>
                   <button className={cashRegister.autoTrackingEnabled ? 'secondary compact danger-outline' : 'primary compact'} type="button" disabled={cashRegisterBusy} onClick={() => void setCashAutoTracking(!cashRegister.autoTrackingEnabled)}>
                     {cashRegister.autoTrackingEnabled ? 'Остановить автоучёт' : 'Включить автоучёт'}
-                  </button>
+                  </button></details>
                 </div>
               </div>
 
@@ -271,7 +272,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                       </div>
                     </div>
                     <div className="table-shell">
-                      <table className="data-table cash-business-day-table">
+                      <CompareTable className="data-table cash-business-day-table">
                         <thead><tr><th>Операция</th><th>Заказ / источник</th><th>Комментарий</th><th>Когда внесено</th><th className="num">Приход</th><th className="num">Расход</th></tr></thead>
                         <tbody>
                           {day.entries.map((entry: any) => {
@@ -287,7 +288,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                             </tr>
                           })}
                         </tbody>
-                      </table>
+                      </CompareTable>
                     </div>
                   </section>
                 )) : <div className="empty-state">История наличных пока пуста.</div>}
@@ -304,7 +305,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                   </div>
                 </div>
                 <div className="table-shell">
-                  <table className="data-table cash-register-ledger">
+                  <CompareTable className="data-table cash-register-ledger">
                     <thead><tr><th>Внесено / относится к</th><th>Операция</th><th>Заказ / источник</th><th>Комментарий</th><th className="num">Приход</th><th className="num">Расход</th><th className="num">Остаток</th><th>Действия</th></tr></thead>
                     <tbody>
                       {cashRegister.entries.length ? cashRegister.entries.map((entry) => (
@@ -320,7 +321,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                         </tr>
                       )) : <tr><td colSpan={8} className="empty-state">Журнал пока пуст.</td></tr>}
                     </tbody>
-                  </table>
+                  </CompareTable>
                 </div>
               </section>
               </details>
@@ -552,7 +553,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
               </div>
             </div>
             <div className="table-shell">
-              <table className="data-table finance-days-truth-table">
+              <CompareTable className="data-table finance-days-truth-table">
                 <thead><tr><th>Дата</th><th className="num">Поступило</th><th className="num">Возвращено</th><th className="num">Расход на доставку</th><th className="num">Чистое движение</th><th className="num">Продажи</th><th>Состояние</th></tr></thead>
                 <tbody>
                   {cashDays.map((row) => <tr key={`finance-cash-day-${row.date}`}>
@@ -566,7 +567,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                   </tr>)}
                   {!cashDays.length ? <tr><td colSpan={7} className="empty-state">За выбранный период нет заказов и денежных операций.</td></tr> : null}
                 </tbody>
-              </table>
+              </CompareTable>
             </div>
           </section>
 
@@ -606,7 +607,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                   <span className="soft-badge finance-info-badge">{crossDatePaymentOperations.length} операций · {formatMoney(crossDatePaymentOperations.reduce((sum, row) => sum + Number(row.amount || 0), 0))}</span>
                 </div>
                 <div className="table-shell">
-                  <table className="data-table finance-anomaly-table finance-cross-date-table">
+                  <CompareTable className="data-table finance-anomaly-table finance-cross-date-table">
                     <thead><tr><th>Дата оплаты</th><th>Дата заказа</th><th>Заказ</th><th>Вид</th><th className="num">Сумма</th><th>Действие</th></tr></thead>
                     <tbody>{crossDatePaymentOperations.map((row) => (
                       <tr key={`finance-cross-date-${row.id}`}>
@@ -618,7 +619,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                         <td><div className="finance-row-actions"><button className="secondary compact finance-order-link" type="button" onClick={() => void openOrderFromFinance(row)}>К заказу</button><button className="secondary compact finance-money-link" type="button" onClick={() => openMoneyHistoryForOrder(row)}>Денежная история</button></div></td>
                       </tr>
                     ))}</tbody>
-                  </table>
+                  </CompareTable>
                 </div>
               </div>
               </details>
@@ -635,7 +636,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                 <span className="soft-badge warning-soft">Проверить: {paymentTraceReview.length}</span>
               </div>
               <div className="table-shell">
-                <table className="data-table finance-anomaly-table">
+                <CompareTable className="data-table finance-anomaly-table">
                   <thead><tr><th>Дата оплаты</th><th>Дата заказа</th><th>Заказ</th><th>Заказ введён</th><th>Менеджер</th><th>Вид</th><th className="num">Сумма</th><th>Что означает</th><th>Действие</th></tr></thead>
                   <tbody>{paymentTraceReview.map((row) => (
                     <tr key={`finance-review-${row.id}`}>
@@ -650,7 +651,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                       <td><div className="finance-row-actions"><button className="secondary compact finance-order-link" type="button" onClick={() => void openOrderFromFinance(row)}>К заказу</button><button className="secondary compact finance-money-link" type="button" onClick={() => openMoneyHistoryForOrder(row)}>Денежная история</button></div></td>
                     </tr>
                   ))}</tbody>
-                </table>
+                </CompareTable>
               </div>
             </section>
           ) : null}
@@ -666,7 +667,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                 <span className="soft-badge finance-info-badge">Пояснений: {visiblePaymentTraceInfo.length}</span>
               </div>
               <div className="table-shell">
-                <table className="data-table finance-anomaly-table">
+                <CompareTable className="data-table finance-anomaly-table">
                   <thead><tr><th>Дата оплаты</th><th>Дата заказа</th><th>Заказ</th><th>Заказ введён</th><th>Менеджер</th><th>Вид</th><th className="num">Сумма</th><th>Что означает</th><th>Действие</th></tr></thead>
                   <tbody>{visiblePaymentTraceInfo.map((row) => (
                     <tr key={`finance-info-${row.id}`}>
@@ -681,7 +682,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
                       <td><div className="finance-row-actions"><button className="secondary compact finance-order-link" type="button" onClick={() => void openOrderFromFinance(row)}>К заказу</button><button className="secondary compact finance-money-link" type="button" onClick={() => openMoneyHistoryForOrder(row)}>Денежная история</button></div></td>
                     </tr>
                   ))}</tbody>
-                </table>
+                </CompareTable>
               </div>
             </section>
           ) : null}
@@ -740,18 +741,18 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
           <div className="report-grid two-columns finance-payment-classification">
             <section className="report-block">
               <div className="strict-section-head"><h3>По видам операций</h3><span className="soft-badge">что именно принесло деньги</span></div>
-              <div className="table-shell"><table className="data-table"><thead><tr><th>Вид операции</th><th className="num">Операций</th><th className="num">Сумма</th></tr></thead><tbody>
+              <div className="table-shell"><CompareTable className="data-table"><thead><tr><th>Вид операции</th><th className="num">Операций</th><th className="num">Сумма</th></tr></thead><tbody>
                 {paymentKinds.map((row) => <tr key={`finance-kind-${row.operationType}`}><td>{row.label}</td><td className="num">{row.count}</td><td className="num"><strong>{formatMoney(row.total)}</strong></td></tr>)}
                 <tr className="total-row"><td>ВСЕГО ПОСТУПИЛО</td><td className="num">{paymentOperations.length}</td><td className="num">{formatMoney(paymentTotal)}</td></tr>
-              </tbody></table></div>
+              </tbody></CompareTable></div>
             </section>
             <section className="report-block">
               <div className="strict-section-head"><h3>По способам оплаты</h3><span className="soft-badge">куда поступили деньги</span></div>
-              <div className="table-shell"><table className="data-table"><thead><tr><th>Способ оплаты</th><th className="num">Операций</th><th className="num">Сумма</th><th className="num">Доля</th></tr></thead><tbody>
+              <div className="table-shell"><CompareTable className="data-table"><thead><tr><th>Способ оплаты</th><th className="num">Операций</th><th className="num">Сумма</th><th className="num">Доля</th></tr></thead><tbody>
                 {financeReport.reports.paymentMethods.map((row) => <tr key={`finance-pay-${row.method}`}><td>{row.method || '—'}</td><td className="num">{row.count}</td><td className="num">{formatMoney(row.total)}</td><td className="num">{formatPercent(paymentTotal ? Number(row.total || 0) / paymentTotal : 0)}</td></tr>)}
                 {!financeReport.reports.paymentMethods.length ? <tr><td colSpan={4} className="empty-state">Оплат за выбранный период нет.</td></tr> : null}
                 {financeReport.reports.paymentMethods.length ? <tr className="total-row"><td>ИТОГО</td><td className="num">{paymentOperations.length}</td><td className="num">{formatMoney(paymentTotal)}</td><td className="num">100%</td></tr> : null}
-              </tbody></table></div>
+              </tbody></CompareTable></div>
             </section>
           </div>
 
@@ -837,10 +838,10 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
 
           <section className="report-block finance-payment-days-table">
             <div className="strict-section-head"><h3>По способам оплаты и дням</h3><span className="soft-badge">контроль банковских и кассовых итогов</span></div>
-            <div className="table-shell"><table className="data-table finance-ledger-table finance-ledger-days"><thead><tr><th>Дата оплаты</th>{paymentMethodNames.map((method) => <th className="num" key={`finance-method-head-${method}`}>{method}</th>)}<th className="num">Итого</th></tr></thead><tbody>
+            <div className="table-shell"><CompareTable className="data-table finance-ledger-table finance-ledger-days"><thead><tr><th>Дата оплаты</th>{paymentMethodNames.map((method) => <th className="num" key={`finance-method-head-${method}`}>{method}</th>)}<th className="num">Итого</th></tr></thead><tbody>
               {paymentMethodsByDay.map((row) => <tr key={`finance-pay-day-${row.date}`}><td>{formatDateShort(row.date)}</td>{paymentMethodNames.map((method) => <td className="num" key={`finance-pay-day-${row.date}-${method}`}>{formatMoney(row.methods?.[method] || 0)}</td>)}<td className="num"><strong>{formatMoney(row.total)}</strong></td></tr>)}
               {!paymentMethodsByDay.length ? <tr><td colSpan={paymentMethodNames.length + 2} className="empty-state">Оплат за выбранный период нет.</td></tr> : null}
-            </tbody></table></div>
+            </tbody></CompareTable></div>
           </section>
           </details>
         </div>
@@ -856,17 +857,17 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
               <div className="summary-card"><span>Заказов с долгом</span><strong>{financeReport.overview.currentDebtOrders}</strong></div>
               <div className="summary-card"><span>Закрыто за период</span><strong>{formatMoney(debtPaymentsTotal)}</strong></div>
             </div>
-            <div className="table-shell"><table className="data-table"><thead><tr><th>Заказ</th><th>Клиент</th><th>Дата</th><th>Долг</th></tr></thead><tbody>
+            <div className="table-shell"><CompareTable className="data-table"><thead><tr><th>Заказ</th><th>Клиент</th><th>Дата</th><th>Долг</th></tr></thead><tbody>
               {financeReport.reports.currentDebtTop.map((row) => <tr key={`finance-debt-${row.id}`}><td>{row.external_id}</td><td>{row.customer || '—'}</td><td>{formatDateShort(row.order_date)}</td><td>{formatMoney(row.debt_amount)}</td></tr>)}
               {!financeReport.reports.currentDebtTop.length ? <tr><td colSpan={4} className="empty-state">Открытых долгов нет.</td></tr> : null}
-            </tbody></table></div>
+            </tbody></CompareTable></div>
           </section>
           <section className="report-block">
             <h3>Закрытия долгов за период</h3>
-            <div className="table-shell"><table className="data-table"><thead><tr><th>Дата заказа</th><th>Заказ</th><th>Дата оплаты</th><th>Способ</th><th>Сумма</th></tr></thead><tbody>
+            <div className="table-shell"><CompareTable className="data-table"><thead><tr><th>Дата заказа</th><th>Заказ</th><th>Дата оплаты</th><th>Способ</th><th>Сумма</th></tr></thead><tbody>
               {financeReport.reports.closedDebts.map((row) => <tr key={`finance-closed-${row.id}`}><td>{formatDateShort(row.order_date)}</td><td>{row.external_id}</td><td>{formatDateShort(row.payment_date)}</td><td>{row.method}</td><td>{formatMoney(row.amount)}</td></tr>)}
               {!financeReport.reports.closedDebts.length ? <tr><td colSpan={5} className="empty-state">За выбранный период закрытий долга нет.</td></tr> : null}
-            </tbody></table></div>
+            </tbody></CompareTable></div>
           </section>
         </div>
       ) : null}
@@ -876,18 +877,18 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
           <section className="report-block">
             <h3>Возвраты за период</h3>
             <div className="summary-grid compact-summary"><div className="summary-card danger-card"><span>Возвратов</span><strong>{activeReturns.length}</strong></div><div className="summary-card danger-card"><span>Сумма</span><strong>{formatMoney(totalReturned)}</strong></div></div>
-            <div className="table-shell"><table className="data-table"><thead><tr><th>Дата заказа</th><th>Заказ</th><th>Дата возврата</th><th>Менеджер</th><th>Вид</th><th>Сумма</th></tr></thead><tbody>
+            <div className="table-shell"><CompareTable className="data-table"><thead><tr><th>Дата заказа</th><th>Заказ</th><th>Дата возврата</th><th>Менеджер</th><th>Вид</th><th>Сумма</th></tr></thead><tbody>
               {financeReport.reports.returns.map((row) => <tr key={`finance-return-${row.id}`}><td>{formatDateShort(row.order_date)}</td><td>{row.external_id}</td><td>{formatDateShort(row.return_date)}</td><td><ManagerBadge name={row.manager || '—'} colorKey={row.manager_color || managerColorFor(row.manager)} compact /></td><td>{row.return_type === 'exchange_refund' ? 'Возврат при обмене' : 'Обычный возврат'}</td><td>{formatMoney(row.amount)}</td></tr>)}
               {!financeReport.reports.returns.length ? <tr><td colSpan={6} className="empty-state">За выбранный период возвратов нет.</td></tr> : null}
-            </tbody></table></div>
+            </tbody></CompareTable></div>
           </section>
           <section className="report-block">
             <h3>Обмены за период</h3>
             <div className="summary-grid compact-summary"><div className="summary-card"><span>Обменов</span><strong>{activeExchanges.length}</strong></div><div className="summary-card"><span>Доплаты</span><strong>{formatMoney(extraExchangeTotal)}</strong></div><div className="summary-card danger-card"><span>Возврат по обменам</span><strong>{formatMoney(refundExchangeTotal)}</strong></div></div>
-            <div className="table-shell"><table className="data-table"><thead><tr><th>Дата заказа</th><th>Заказ</th><th>Дата обмена</th><th>Действие</th><th>Сумма</th></tr></thead><tbody>
+            <div className="table-shell"><CompareTable className="data-table"><thead><tr><th>Дата заказа</th><th>Заказ</th><th>Дата обмена</th><th>Действие</th><th>Сумма</th></tr></thead><tbody>
               {financeReport.reports.exchanges.map((row) => <tr key={`finance-exchange-${row.id}`}><td>{formatDateShort(row.order_date)}</td><td>{row.external_id}</td><td>{formatDateShort(row.exchange_date)}</td><td>{row.financial_action === 'extra_payment' ? 'Доплата' : row.financial_action === 'refund' ? 'Возврат' : 'Без денег'}</td><td>{row.financial_action === 'extra_payment' ? `+${formatMoney(row.financial_amount)}` : row.financial_action === 'refund' ? `-${formatMoney(row.financial_amount)}` : '—'}</td></tr>)}
               {!financeReport.reports.exchanges.length ? <tr><td colSpan={5} className="empty-state">За выбранный период обменов нет.</td></tr> : null}
-            </tbody></table></div>
+            </tbody></CompareTable></div>
           </section>
         </div>
       ) : null}

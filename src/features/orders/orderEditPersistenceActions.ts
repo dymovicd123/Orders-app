@@ -1,3 +1,4 @@
+import {forget,memoryKey} from '../../components/mobile/workspaceMemory'
 import type { Dispatch, SetStateAction } from 'react'
 import type { AppSector, EditorDraft, OrderPanel, OrderRecord } from '../../app/types'
 import type { OrderOperationalProjection } from '../../app/orderOperationalProjection'
@@ -17,6 +18,7 @@ type OrderEditPersistenceArgs = {
   prepareCriticalRequest: <T extends Record<string, unknown>>(key: string, basePayload: T) => { requestId: string; payload: T & { requestId: string } }
   completeCriticalRequest: (key: string, requestId: string) => void
   apiFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+  draftUserId?:number
   setEditorDraft: Dispatch<SetStateAction<EditorDraft | null>>
   setEditorOrderOverride: Dispatch<SetStateAction<OrderRecord | null>>
   setSelectedOrderId: Dispatch<SetStateAction<number | null>>
@@ -45,6 +47,7 @@ export function createOrderEditPersistenceActions({
   prepareCriticalRequest,
   completeCriticalRequest,
   apiFetch,
+  draftUserId,
   setEditorDraft,
   setEditorOrderOverride,
   setSelectedOrderId,
@@ -385,6 +388,7 @@ export function createOrderEditPersistenceActions({
           ? `Заказ ${order.external_id} обновлён.`
           : `Заказ ${order.external_id} обновлён.`)
       }
+      if(draftUserId)forget(memoryKey(draftUserId,'edit.'+(order.sales_channel||'retail')+'.'+order.id))
       if (result?.order) {
         const savedOrder = result.order as OrderRecord
         upsertOrderInState(savedOrder)

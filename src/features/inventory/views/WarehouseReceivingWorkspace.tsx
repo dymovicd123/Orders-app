@@ -104,8 +104,7 @@ export function WarehouseReceivingWorkspace({
         <div>
           <span className="card-label">Физическое получение</span>
           <h2>Приёмка товаров</h2>
-          <p>Здесь только вещи, ожидающие поступления от клиента после возврата или обмена.
-            Оформление и финансовые операции остаются в разделе «Заказы».</p>
+          
         </div>
         <div className="warehouse-receiving-summary">
           <span>Всего ожидают</span>
@@ -129,10 +128,9 @@ export function WarehouseReceivingWorkspace({
       <div id="warehouse-receiving-list" role="tabpanel" className="warehouse-receiving-panel">
         <div className="warehouse-receiving-intro">
           <strong>{mode === 'return' ? 'Приёмка возвратов' : 'Приёмка вещей по обменам'}</strong>
-          <p>Подтверждайте получение только после фактического поступления. До подтверждения остаток не увеличивается.
-            Для каждой вещи укажите, куда она поступила.</p>
+          <p>Подтверждайте только полученные вещи. Остаток изменится после приёмки.</p>
         </div>
-        <section className="warehouse-receiving-barcode" aria-label="Поиск ожидающей приёмки по штрихкоду">
+        <details className="phone-list-summary" open={!window.matchMedia('(max-width:820px)').matches}><summary>Найти по штрихкоду</summary><section className="warehouse-receiving-barcode" aria-label="Поиск ожидающей приёмки по штрихкоду">
           <div className="warehouse-receiving-barcode-intro">
             <strong>Найти ожидающий товар по штрихкоду</strong>
             <p>Можно сканировать общий SKU или индивидуальную метку выбывшей вещи. Без штрихкода выбирайте приёмку в списке ниже.</p>
@@ -159,7 +157,7 @@ export function WarehouseReceivingWorkspace({
             <small>Это только поиск возможных позиций. Штрихкод не подтверждает принадлежность вещи к заказу и не регистрирует физическую метку в новом остатке. Сверьте номер заказа, клиента, характеристики и количество перед приёмкой.</small>
             {(returnInbox.hasMore || exchangeInbox.hasMore) ? <small>Очередь загружена не полностью: при отсутствии результата загрузите следующие позиции или найдите заказ вручную.</small> : null}
           </div> : null}
-        </section>
+        </section></details>
         {feedback ? <p className="warehouse-receiving-feedback" role="status">{feedback}</p> : null}
         {receivedForLabels ? <div className="warehouse-receiving-label-next" role="region" aria-label="Маркировка после приёмки">
           <div><strong>Товар принят в остаток</strong>

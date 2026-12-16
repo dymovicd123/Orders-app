@@ -318,9 +318,9 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
     </div>
     <div className="dds-wallet">
       <div><span>Доступный остаток</span><strong>{data?ddsMoney(data.currentBalance):'—'}</strong>
-        <small>{data&&data.currentBalance<0?'Накопленный минус. Пополните ДДС, чтобы записывать новые расходы.':'Общие средства для расходов'}</small></div>
+        <small>{data&&data.currentBalance<0?'Накопленный минус. Проверьте операции и поступления.':'Общие средства для расходов'}</small></div>
       {canManage&&<div className="dds-section-tools">
-        <button type="button" className="secondary dds-add-funds" onClick={()=>setView('funds')}>+ Пополнить баланс</button>
+        <button type="button" className="secondary dds-add-funds desktop-funds" onClick={()=>setView('funds')}>+ Пополнить баланс</button>
         <button type="button" className="secondary" disabled={!accurate||saving||loading} onClick={()=>{if(accurate){setError('');setNotice('');setAdjustment({expected:accurate.currentBalance,actual:'',reason:''})}}}>Корректировка остатка</button>
       </div>}
     </div>
@@ -332,7 +332,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
       <button type="button" role="tab" aria-selected={view==='expenses'} className={view==='expenses'?'is-active':''}
         onClick={()=>setView('expenses')}>Расходы</button>
       {canManage&&<button type="button" role="tab" aria-selected={view==='funds'} className={view==='funds'?'is-active':''}
-        onClick={()=>setView('funds')}>Пополнения</button>}
+        onClick={()=>setView('funds')}>Поступления</button>}
       <button type="button" role="tab" aria-selected={view==='report'} className={view==='report'?'is-active':''}
         onClick={()=>setView('report')}>Отчёт за месяц</button>
       {canManage&&<button type="button" role="tab" aria-selected={view==='directory'} className={view==='directory'?'is-active':''}

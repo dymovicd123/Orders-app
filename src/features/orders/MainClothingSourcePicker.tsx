@@ -399,7 +399,7 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
          </button>
         })}
        </div>:materials.length===1?<div className="clothing-source-single-material">Материал: <strong>{material(model.rows[0].material)}</strong></div>:null}
-       <div className="clothing-source-own-variant">
+       <details className="clothing-source-own-variant"><summary>Другие параметры и ручной ввод</summary>
         <div>
          <strong>{selectedMaterial===null?'Нет нужного материала?':'Не нашли подходящий вариант?'}</strong>
          <small>Для другого размера используйте кнопку ниже. Для другого цвета сначала выберите размер похожего товара.</small>
@@ -407,7 +407,7 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
         <button type="button" onClick={()=>openManualForModel(model)}>
          Указать вручную
         </button>
-       </div>
+       </details>
        {selectedMaterial===null&&<p className="clothing-source-info">Выберите материал или добавьте свой вариант этой модели.</p>}
        {selectedMaterial!==null&&<>
         {refinements.visible&&<div className="clothing-source-refinements" aria-label="Фильтры внутри материала">

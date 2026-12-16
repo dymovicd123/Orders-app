@@ -1,5 +1,6 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
 import {OrderCreativeCorrection} from '../target/CreativePicker'
+import {useEditCopy} from '../../components/mobile/workspaceMemory'
 import {useState} from 'react'
 import { projectOrderOperationalState } from '../../app/orderOperationalProjection'
 import {ItemizedOrderEditorWorkspace} from '../orders/ItemizedOrderEditorWorkspace'
@@ -47,6 +48,7 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
     updateEditorPayment,
   } = ctx
 
+  const copy=useEditCopy(ctx.draftUserId,selectedOrder,editorDraft,selectedOrder?createEditorDraft(selectedOrder):null,!!(editorOpen&&selectedOrder&&isAdmin&&!savingOrder))
   const [itemPickerBlocking,setItemPickerBlocking]=useState(false)
   const [editorPickerRevision,setEditorPickerRevision]=useState(0)
   const [creativePending,setCreativePending]=useState(false)
@@ -81,6 +83,10 @@ export function OrderEditorSection({ ctx }: { ctx: SectionContext }) {
               style={{ ...sectorStyle('orders'), ...orderPanelStyle('edit'), display: isAdmin && selectedOrder && projection?.canEdit && editorDraft && editorOpen ? undefined : 'none' }}
             >
               <div className="card-label">Редактирование заказа</div>
+              {copy.offer&&<div className="mobile-resume" role="status">Есть несохранённая правка
+                <button type="button" onClick={()=>setEditorDraft(copy.offer.draft)}>Продолжить</button>
+                <button type="button" onClick={()=>{if(confirm('Удалить черновик правки?'))copy.discard()}}>Удалить черновик</button>
+              </div>}
               <div className="actions form-top-actions">
                 <button
                   className="secondary compact back-action"

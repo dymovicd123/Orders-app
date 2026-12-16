@@ -17,14 +17,16 @@ const money=n=>Number(n||0).toLocaleString('ru-RU')+' ₸'
 const orders=Array.from({length:5},(_,i)=>({id:i+1,external_id:'O-'+(2841+i),order_date:'2026-12-14',customer_name:'Покупатель '+i,customer_phone:'77001111111',city:'Алматы',delivery_type:'Самовывоз',order_status:'active',shipping_status:i===0?'sent':'not_sent',total_amount:1234567+i,received_amount:50000,debt_amount:1184567,return_amount:0,items:i===1?[{id:10,productName:'Жилет',quantity:3,sourceType:'warehouse',shipmentSentQuantity:1,stockWriteoffStatus:'fulfilled'}]:i===2?[{id:11,productName:'Жилет',quantity:1,sourceType:'warehouse',stockWriteoffStatus:'fulfilled'}]:[],payments:[],returns:[],sales_channel:variant==='wholesale'?'wholesale':'retail',comment:'Комментарий к заказу'}))
 const noop=()=>{},ctx={orderPanel:'list',orders,wholesaleMode:variant==='wholesale',kaspiMode:variant==='kaspi',ordinaryOrdersSeparated:true,filters:{},summary:{count:5,total:6172845,debt:5922835,received:250000,returns:0,debtOrders:5},isAdmin:true,canManageOrderEdit:true,formatMoney:money,formatDateShort:s=>s?.slice(5)||'',sectorStyle:()=>({}),orderPanelStyle:()=>({}),ManagerBadge:()=>React.createElement('span',null,'Менеджер'),expandedOrderItemCounts:{},summarizeOrderItemLines:()=>({lines:[],rest:0}),summarizeOrderPaymentLines:()=>({lines:[],rest:0}),suggestionValues:()=>[],waitingDaysLabel:()=>'',normalizeSuggestion:s=>s||'',orderPageInfo:{totalCount:5,offset:0,hasMore:false},handleEditOrder:o=>window.edited=o.id,handleOpenDebt:noop,handleOpenExchange:noop,handleOpenReturn:noop,changeOrderPage:noop,setExpandedOrderItemCounts:noop,apiFetch:async()=>Response.json({ok:true}),setMessage:noop,askActionConfirmation:async()=>false,askStockResolution:async()=>null}
 const user=employeeRole=>({role:employeeRole==='Админ'?'admin':'manager',employeeRole,managerId:5,login:'mobile'})
+const extra={id:'crm',label:'CRM',href:'#crm'}
 const root=createRoot(document.getElementById('root'))
 window.renderRole=role=>{
- const items=mobileWorkspaceItems(user(role))
+ const items=mobileWorkspaceItems(user(role),role==="Менеджер"?extra:undefined)
  window.nav=items
  root.render(<main className="erp-shell"><MobileWorkspaceNav items={items} active={items[0]?.id} open={false} onNavigate={noop} onMenu={noop}/></main>)
 }
 window.renderGate=stage=>root.render(<AuthGate key={stage} stage={stage} authUser={user('Менеджер')} authHasUsers={true} authLogin="" authPassword="" passwordChangeDraft={{currentPassword:'',newPassword:''}} setAuthLogin={noop} setAuthPassword={noop} setPasswordChangeDraft={noop}/>)
-const nav=mobileWorkspaceItems(user('Менеджер'))
+if(mobileWorkspaceItems(user('Менеджер')).map(i=>i.id).join(',')!=='orders,workshop,inventory,leads') throw Error('ERP navigation')
+const nav=mobileWorkspaceItems(user('Менеджер'),extra)
 window.nav=nav;window.edited=0
 root.render(<main className="erp-shell" data-sector="orders"><aside className="erp-sidebar">Menu</aside><MobileWorkspaceNav items={nav} active="orders" open={false} onNavigate={noop} onMenu={()=>window.menu=true}/><div className="erp-main"><header className="erp-topbar"><h2 className="erp-page-title">Заказы</h2></header><OrdersTableSection ctx={ctx}/><section className="card sector-finance"><div className="profit-metrics"><div className="profit-metric"><strong>12 345 678 ₸</strong></div><div className="profit-metric"><strong>9 123 456 ₸</strong></div></div><div className="table-shell"><table className="data-table strict-report-table"><thead><tr><th>Менеджер</th><th>Продажи</th><th>Получено</th><th>Возвраты</th><th>Долги</th></tr></thead><tbody><tr><td>Менеджер А</td><td>12345678</td><td>12345678</td><td>12345678</td><td>12345678</td></tr></tbody></table></div></section></div></main>)
 `
@@ -47,7 +49,7 @@ const click=async(t)=>{await until(()=>btn(t)&&!btn(t).disabled,'button '+t);btn
   await click('Финансы');check(cols().length===4&&table.getBoundingClientRect().width<=shell.clientWidth+2,'financial mode overflow')
   await click('Доставка');check(cols().length===4&&table.getBoundingClientRect().width<=shell.clientWidth+2,'delivery mode overflow')
   await click('Все');check(cols().length===12&&shell.scrollWidth>shell.clientWidth,'full mode missing');check(getComputedStyle(q('th[data-col=order]')).position==='sticky','full mode not pinned')
-  await click('Открыть заказ O-2841');check(!q('.order-list-table')&&visible(q('.mobile-order-command')),'independent order screen missing');check(q('.mobile-order-money').textContent.includes('Получено'),'money summary missing');check(visible(q('.mobile-order-command button')),'actions missing');await click('Детали');check(q('.mobile-order-info').textContent.includes('O-2841'),'info missing');await click('Оплаты');check(q('.mobile-detail-content'),'payment tab missing')
+  await click('Открыть заказ O-2841');check(!q('.order-list-table')&&visible(q('.mobile-order-command')),'independent order screen missing');check(q('.mobile-order-money').textContent.includes('Получено'),'money summary missing');check(visible(q('.mobile-order-command button')),'actions missing');q('.mobile-order-command summary').click();await wait(60);await click('Детали');check(q('.mobile-order-info').textContent.includes('O-2841'),'info missing');await click('Оплаты');check(q('.mobile-detail-content'),'payment tab missing')
   check(visible(btn('Редактировать')),'edit action missing');await click('Редактировать');check(window.edited===1,'wrong order action')
   await click('← К заказам');check(row().length===5,'back failed');await click('Основное')
   check(document.documentElement.scrollWidth<=innerWidth+2,'page overflow '+document.documentElement.scrollWidth+'/'+innerWidth)
@@ -55,14 +57,14 @@ const click=async(t)=>{await until(()=>btn(t)&&!btn(t).disabled,'button '+t);btn
   document.documentElement.dataset.ordersTheme='dark';await wait(100);check(getComputedStyle(q('.erp-shell')).getPropertyValue('--app-mobile-bg').trim()==='#151b23','dark mobile tokens missing')
   await click('Все разделы');check(window.menu,'menu action missing')
   for(const [role,expected] of [
-    ['Админ','dashboard,orders,inventory,crm'], ['Менеджер','orders,inventory,workshop,crm'],
-    ['Завсклад','orders,inventory,workshop,finance'], ['Менеджер оптовых заказов','wholesale,workshop'],
-    ['Упаковщик','orders,inventory,workshop,finance'], ['Таргетолог','']
+    ['Админ','dashboard,orders,inventory,finance'], ['Менеджер','orders,workshop,inventory,crm'],
+    ['Завсклад','inventory,orders,workshop,receiving'], ['Менеджер оптовых заказов','wholesale,workshop'],
+    ['Упаковщик','orders,workshop,inventory'], ['Таргетолог','']
   ]){
     window.renderRole(role);await wait(100)
     check(window.nav.map(m=>m.id).join(',')===expected,role+' modules')
     const links=all('.mobile-app-nav a').filter(visible)
-    check(links.map(e=>e.hash.substring(1)).join(',')===expected,role+' links')
+    check(links.map(e=>e.hash.substring(1)).join(',')===expected.replace('receiving','inventory'),role+' links')
     check(links.every(e=>e.getBoundingClientRect().right<=innerWidth+1&&e.getBoundingClientRect().height>=36),role+' hit targets')
   }
   for (const stage of ['login','change-password']){

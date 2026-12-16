@@ -1,4 +1,6 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {usePhone} from '../../components/mobile/MobileWorkspace'
+import {readDraft} from '../../components/mobile/orderDraft'
 import {useState} from 'react'
 type SectionContext = Record<string, any>
 
@@ -14,6 +16,23 @@ export function OrdersHeaderSection({ ctx }: { ctx: SectionContext }) {
   } = ctx
 
   const [mobileMore,setMobileMore]=useState(false)
+  const phone=usePhone()
+  if(phone&&!kaspiMode){
+    const wholesale=orderPanelOptions.some(p=>p.kind==='wholesale-list')
+    const list=wholesale?'wholesale-list':'list',create=wholesale?'wholesale-create':'create'
+    const active=orderPanel===list
+    const saved=active&&readDraft(ctx.draftUserId,wholesale)
+    const options=orderPanelOptions.filter(p=>p.kind!==list&&p.kind!==create)
+    function open(kind){setMobileMore(false);setOrderPanel(kind);if(kind!=='edit')setEditorOpen(false)}
+    return <section id="orders-tabs" className="orders-workspace-header phone-section" style={sectorStyle(workspaceSector)}>
+      <div className="phone-buttons">
+        {active?<button type="button" className="primary" onClick={()=>open(create)}>{saved?'Продолжить заказ · '+saved.step+'/4':wholesale?'+ Оптовый заказ':'+ Создать заказ'}</button>:
+          <button type="button" className="secondary" onClick={()=>open(list)}>← К заказам</button>}
+        {options.length>0&&<button type="button" className="secondary" aria-expanded={mobileMore} onClick={()=>setMobileMore(v=>!v)}>{mobileMore?'Закрыть':'Операции ▾'}</button>}
+      </div>
+      {mobileMore&&<div className="phone-menu">{options.map(p=><button type="button" key={p.kind} className="secondary" aria-pressed={p.kind===orderPanel} onClick={()=>open(p.kind)}>{p.label}</button>)}</div>}
+    </section>
+  }
   return (
     <article className={`card wide sector-${workspaceSector} orders-workspace-header`} id={kaspiMode ? 'kaspi-orders-tabs' : 'orders-tabs'} style={sectorStyle(workspaceSector)}>
       {kaspiMode ? (

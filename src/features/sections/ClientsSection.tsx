@@ -174,6 +174,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                       <div className="empty-state">Открываю историю клиента...</div>
                     ) : selectedClientSummary ? (
                       <>
+                        {phone&&selectedClientSummary.phone&&<a className="phone-call" href={'tel:'+selectedClientSummary.phone.replace(/[^+0-9]/g,'')}>Позвонить · {selectedClientSummary.phone}</a>}
                         <div className="client-drawer-stats">
                           <div><span>Заказов</span><strong>{selectedClientSummary.orderCount}</strong></div>
                           <div><span>Сумма</span><strong>{formatMoney(selectedClientSummary.totalAmount)}</strong></div>
@@ -211,7 +212,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                               {order.retained_only ? <span className="soft-badge">Краткая история</span> : null}
                               <span className="client-order-card-main">{order.itemsText || order.items?.map((item) => item.productName).filter(Boolean).join('; ') || 'Товары не указаны'}</span>
                               <span className="client-order-card-bottom">
-                                <small>{order.manager_name || '—'} · {order.city || '—'} · {orderLifecycleLabel(order)}</small>
+                                <small>{order.manager_name || '—'} · {order.city || '—'} · {money.hasReturn&&money.total===0?'Возврат':orderLifecycleLabel(order)}</small>
                                 <span className="client-order-money">
                                   <b>{formatMoney(money.total)}</b>
                                   {money.hasReturn ? <span className="client-order-refund">{money.refund > 0 ? 'Возврат: ' + formatMoney(money.refund) : 'Возврат / отмена без выплаты'}</span> : null}

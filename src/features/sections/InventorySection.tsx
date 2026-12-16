@@ -2344,22 +2344,39 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                     ...(isFinanceAdmin ? [{ value: 'reports' as const, label: 'Финансы склада', hint: 'Капитал, потенциальная выручка и замороженные средства' }] : []),
                   ].map((entry) => (
                     <button key={entry.value} data-warehouse-tab={entry.value} aria-pressed={inventoryPanel===entry.value} type="button" className={inventoryPanel === entry.value ? 'is-active' : ''} onClick={() => {openInventoryPanel(entry.value);setMobileWarehouseMore(false)}} title={entry.hint}>
-                      <strong>{entry.label}</strong>
+                      <strong>{entry.value==='stocktake'?'Ревизия':entry.value==='catalog'?'Каталог':entry.label}</strong>
                       <small className="warehouse-choice-hint">{entry.hint}</small>
                       {entry.value === 'receiving' && warehousePhysicalReceivingCount > 0 ? <b className="warehouse-receiving-nav-count" aria-label={`${warehousePhysicalReceivingCount} товаров ждут приёмки`}>{warehousePhysicalReceivingCount}</b> : null}
                     </button>
                   ))}
                   <button type="button" className="warehouse-mobile-more" aria-expanded={mobileWarehouseMore} onClick={()=>setMobileWarehouseMore(v=>!v)}><strong>{mobileWarehouseMore?'Свернуть':'Ещё на складе'}</strong></button>
                 </div>
+                {mobileWarehouseMore&&<div className="phone-operations">
+                  {([['arrival','Приход'],['transfer','Перемещение'],['writeoff','Списание'],['manual_set','Корректировка']] as const)
+                    .filter(([id])=>isAdmin||id!=='arrival').map(([id,label])=>
+                    <button type="button" className="secondary" key={id} disabled={inventoryMovementBusy} onClick={async()=>{
+                      if(inventoryDraft.movementType!==id){
+                        if(arrivalCompletion){openInventoryPanel('movement');setMobileWarehouseMore(false);return}
+                        if((inventoryArrivalSummary.rows||inventoryDraft.comment||inventoryDraft.items.some((i:any)=>i.variantId||i.touched))
+                          &&!await askActionConfirmation('Сменить операцию и очистить несохранённые количества?'))return
+                        clearInventoryMovementError()
+                        resetInventoryArrivalForm()
+                        setArrivalBarcodeReceipt(null)
+                        selectInventoryOperationMode(id)
+                      }
+                      openInventoryPanel('movement')
+                      setMobileWarehouseMore(false)
+                    }}>{label}</button>)}
+                </div>}
                 {(warehousePendingIntakeCount > 0 || warehouseClarificationCount > 0) ? (
-                  <div className="warehouse-w2-secondary">
+                  <details className="warehouse-queues" open={inventoryPanel==='attention'||!window.matchMedia('(max-width:820px)').matches}><summary>Уточнения и учёт · {warehousePendingIntakeCount + warehouseClarificationCount}</summary><div className="warehouse-w2-secondary">
                     {warehousePendingIntakeCount > 0 ? <button type="button" className={`warehouse-w2-recovery warehouse-w3-intake ${inventoryPanel === 'attention' && attentionCategory === 'intake' ? 'is-active' : ''}`} onClick={() => { setAttentionCategory('intake'); openInventoryPanel('attention') }} title="Физически полученные вещи, по которым осталось завершить складской учёт">
                       <span>Завершить учёт</span><b>{warehousePendingIntakeCount}</b>
                     </button> : null}
                     {warehouseClarificationCount > 0 ? <button type="button" className={`warehouse-w2-recovery ${inventoryPanel === 'attention' && attentionCategory !== 'intake' ? 'is-active' : ''}`} onClick={() => { setAttentionCategory(Number(warehouseAttention?.counts?.handover || 0) > 0 ? 'handover' : 'identify'); openInventoryPanel('attention') }} title="Позиции, где нужно уточнить товар или фактическое движение">
                       <span>Нужно уточнить</span><b>{warehouseClarificationCount}</b>
                     </button> : null}
-                  </div>
+                  </div></details>
                 ) : null}
               </div>
 
