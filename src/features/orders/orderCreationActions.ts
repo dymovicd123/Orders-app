@@ -224,7 +224,7 @@ export function createOrderCreationActions({
   }
 
   function resetCreateOrderDraft(preserveCrm = true) {
-    if(authUser && !createDraft.crmLeadId) clearDraft(authUser.id,orderPanel==='wholesale-create')
+    if(authUser) clearDraft(authUser.id,orderPanel==='wholesale-create',createDraft.crmLeadId?'deal.'+createDraft.crmLeadId:'')
     const next=createOrderDraftWithDefaultManager()
     setCreateDraft(current=>preserveCrm&&orderPanel==='create'&&current.crmLeadId?{...next,crmLeadId:current.crmLeadId,crmLeadName:current.crmLeadName,customerName:current.customerName,customerPhone:current.customerPhone,city:current.city}:next)
   }

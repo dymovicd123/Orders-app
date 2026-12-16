@@ -58,12 +58,12 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
   const [issue,setIssue]=useState('')
   const [volatile,setVolatile]=useState(false)
   const saving=useRef(false)
-  const [resume,setResume]=useState(()=>createDraft.crmLeadId?null:readDraft(ctx.draftUserId,wholesaleMode))
+  const [resume,setResume]=useState(()=>readDraft(ctx.draftUserId,wholesaleMode,ctx.draftSource))
   const [mobileStep,setMobileStep]=useState(resume?.step||1)
   const initialDraft=useRef(createDraft)
   useEffect(()=>{
-    if(!phone || createDraft.crmLeadId || (initialDraft.current===createDraft&&!resume) || orderBusy)return
-    setVolatile(!saveDraft(ctx.draftUserId,wholesaleMode,createDraft,mobileStep))
+    if(!phone || (initialDraft.current===createDraft&&!resume) || orderBusy)return
+    setVolatile(!saveDraft(ctx.draftUserId,wholesaleMode,createDraft,mobileStep,ctx.draftSource))
   },[ctx.draftUserId,createDraft,mobileStep,wholesaleMode,orderBusy])
   useStepBack(setMobileStep)
   function goStep(step:number){
@@ -170,7 +170,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
 
   return (
     <article className="card wide sector-orders mobile-create-workspace" data-mobile-step={mobileStep} id={wholesaleMode ? 'wholesale-create' : 'create'} style={{ ...sectorStyle('orders'), ...orderPanelStyle(wholesaleMode ? 'wholesale-create' : 'create') }}>
-              <div className="mobile-create-steps">{resume&&!createDraft.crmLeadId&&<div className="mobile-resume" role="status">Черновик восстановлен<button type="button" disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>{if(!confirm("Очистить данные и начать заново?"))return;resetCreateOrderDraft();setResume(null);goStep(1);setPickerRevision(x=>x+1)}}>Начать заново</button></div>}{volatile&&<strong role="alert">Память недоступна. Оставьте форму открытой.</strong>}<div className="mobile-create-title"><strong>{wholesaleMode?'Новый оптовый заказ':'Новый заказ'}</strong><span>Шаг {mobileStep} из 4</span></div><div className="mobile-create-progress" role="group" aria-label="Шаги создания заказа">{['Клиент','Товары','Оплата','Проверка'].map((label,i)=><button type="button" key={label} aria-current={mobileStep===i+1?'step':undefined} disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(i+1)}><span>{i+1}</span>{label}</button>)}</div></div>
+              <div className="mobile-create-steps">{resume&&<div className="mobile-resume" role="status">Черновик восстановлен<button type="button" disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>{if(!confirm("Очистить данные и начать заново?"))return;resetCreateOrderDraft();setResume(null);goStep(1);setPickerRevision(x=>x+1)}}>Начать заново</button></div>}{volatile&&<strong role="alert">Память недоступна. Оставьте форму открытой.</strong>}<div className="mobile-create-title"><strong>{wholesaleMode?'Новый оптовый заказ':'Новый заказ'}</strong><span>Шаг {mobileStep} из 4</span></div><div className="mobile-create-progress" role="group" aria-label="Шаги создания заказа">{['Клиент','Товары','Оплата','Проверка'].map((label,i)=><button type="button" key={label} aria-current={mobileStep===i+1?'step':undefined} disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(i+1)}><span>{i+1}</span>{label}</button>)}</div></div>
               <div className="create-hero">
                 <div>
                   <div className="card-label">{wholesaleMode ? 'Новый оптовый заказ' : 'Новый заказ'}</div>
