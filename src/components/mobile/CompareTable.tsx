@@ -42,18 +42,21 @@ export function CompareTable(props:ComponentPropsWithoutRef<'table'>){
     return ()=>window.removeEventListener(key,sync)
   },[phone,stamp])
   const select=(next:Pair,full:boolean)=>window.dispatchEvent(new CustomEvent(key,{detail:{stamp,pair:next,all:full}}))
+  const ordered:Pair=pair[0]<=pair[1]?pair:[pair[1],pair[0]]
   const active=phone&&titles.length>=4
   const compact=active&&!all
+  const dates=compact?titles.flatMap((label,i)=>/^дата(?:\s|$)|^день$/iu.test(label)?['#'+id+' tbody tr>td:nth-child('+(i+1)+'):not([colspan])']:[]).join(','):''
   const hide=compact?titles.map((_,i)=>i+1).filter(c=>c!==1&&!pair.includes(c)).map(c=>'#'+id+' tr>:nth-child('+c+'):not([colspan])').join(','):''
   return <>
     {active&&!empty&&<div className="compare-choices">
-      {!all&&pair.map((c,i)=><select aria-label={'Показатель '+(i+1)} key={i} value={c} onChange={e=>{
-        const n=Number(e.target.value),next:Pair=[...pair]
+      {!all&&ordered.map((c,i)=><select aria-label={'Показатель '+(i+1)} key={i} value={c} onChange={e=>{
+        const n=Number(e.target.value),next:Pair=[...ordered]
         if(next[1-i]===n)next[1-i]=c
         next[i]=n;select(next,false)
       }}>{titles.slice(1).map((label,j)=><option key={j} value={j+2}>{label||'Поле '+(j+2)}</option>)}</select>)}
       <button type="button" className="secondary" aria-pressed={all} onClick={()=>select(pair,!all)}>{all?'К сравнению':'Все'}</button>
     </div>}
+    {dates&&<style>{dates+'{padding-inline:1px;font-size:12px;letter-spacing:-.35px;word-break:normal}'}</style>}
     {hide&&<style>{hide+'{display:none}'}</style>}
     <table {...props} ref={ref} id={props.id||id} data-compare={compact?empty?'empty':'metrics':undefined}/>
   </>

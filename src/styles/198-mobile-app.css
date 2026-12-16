@@ -268,6 +268,9 @@
  .dashboard-home>.dashboard-hero .dashboard-hero-actions {justify-content:space-between!important;width:100%}
  .dashboard-home>.dashboard-hero {padding:0!important;margin:0!important}
  /* Reporting */
+ .erp-main .cash-manual-form-v2 label {grid-template-columns:minmax(0,1fr);min-width:0}
+ .erp-main .cash-manual-form-v2 label>span {white-space:normal;overflow-wrap:anywhere}
+ .erp-main .cash-manual-form-v2 label>input {min-width:0;max-width:100%;box-sizing:border-box}
  .erp-main .dds-switch {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px!important}
  .erp-main .dds-switch>button {width:100%!important}
  .erp-main .reports-workspace-panel>label {display:grid;gap:4px;font-size:13px}
