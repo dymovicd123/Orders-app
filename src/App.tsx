@@ -1,4 +1,6 @@
 import {canAccessWholesale,isWholesaleManager,canManageWholesaleCosts} from '../shared/wholesaleAccess'
+import {PromotionsSection} from './features/sections/PromotionsSection'
+import {canReadPromotions,canManagePromotions} from '../shared/promotions'
 import { retailOnlyReport, type SalesChannel } from './features/finance/SalesChannelSelector'
 import {TargetSection} from './features/sections/TargetSection'
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from 'react'
@@ -4069,8 +4071,11 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders'} label="Заказы">
-        <OrdersHeaderSection ctx={{ orderPanel, orderPanelOptions: inWholesaleWorkspace ? [{...wholesaleCreatePanelOption,label:'Создать заказ'},{...wholesaleListPanelOption,label:'Все оптовые заказы'}] : orderPanelOptions, sectorStyle, setEditorOpen, setOrderPanel }} />
+        <OrdersHeaderSection ctx={{ orderPanel, orderPanelOptions: inWholesaleWorkspace ? [{...wholesaleCreatePanelOption,label:'Создать заказ'},{...wholesaleListPanelOption,label:'Все оптовые заказы'}] : orderPanelOptions.filter(p=>p.kind!=='promotions'||canReadPromotions(authUser)), sectorStyle, setEditorOpen, setOrderPanel }} />
         </DeferredSection>
+
+        {activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'promotions' && canReadPromotions(authUser) &&
+          <PromotionsSection key={authUser.id} apiFetch={apiFetch} canManage={canManagePromotions(authUser)}/>}
 
         <DeferredSection active={activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'list'} label="Заказы">
         <OrderFiltersSection ctx={{ applyOrderPeriodPreset, busy, ChoicePills, filters, ManagerPicker, orderPanelStyle, orderPeriodPreset, references, resetOrderFilters, sectorStyle, setFilters }} />

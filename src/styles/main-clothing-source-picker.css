@@ -141,3 +141,15 @@
 .clothing-source-comparison-options button strong{font-size:13px}
 .clothing-source-comparison-options button span{font-size:11px}
 .clothing-source-comparison-options button small{color:#4f718f}
+
+/* Promotion information belongs to the price field, not to the whole form. */
+.clothing-source-price-field{display:grid;align-content:start;gap:6px;min-width:0}
+.clothing-source-fields:has(.clothing-source-price-field){align-items:start}
+.clothing-source-price-line{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:4px 8px;min-width:0;font-size:12px;line-height:1.35}
+.clothing-source-promo-note{display:grid;gap:3px;min-width:0;color:var(--b-promo-text)}
+.clothing-source-promo-tag{display:inline-block;padding:3px 7px;border-radius:5px;background:var(--b-promo-bg);color:var(--b-promo-text);font-size:12px;line-height:1.3}
+.clothing-source-price-field{--b-promo-bg:#dcfce7;--b-promo-text:#166534}
+:root[data-orders-theme="dark"] .clothing-source-price-field{--b-promo-bg:#173c2c;--b-promo-text:#a7f3c0}
+.clothing-source-price-field .clothing-source-link{padding:3px 0;min-width:0;white-space:normal;text-align:left;text-decoration:underline;text-underline-offset:2px}
+.clothing-source-regular-price small{font-size:12px}
+@media(max-width:480px){.clothing-source-price-field .clothing-source-price-line{align-items:flex-start;gap:4px 6px}.clothing-source-price-field .clothing-source-link{font-size:12px}}

@@ -1,0 +1,95 @@
+name: Main retail promotions controlled release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/main-retail-promotions-release-20261217.yml']
+permissions:
+  contents: read
+concurrency:
+  group: orders-app-main-promotions-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.head_commit.message == 'main: retail promotions selective release 20261217'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Guard exact environment
+        run: |
+          test "$(git rev-parse HEAD^)" = '3185e02a538f9b380f5158daac3926ef12e3b5c9'
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          const cfg=fs.readFileSync('wrangler.jsonc','utf8')
+          if(!cfg.includes('"name": "orders-app"')||!cfg.includes('17e68a41-1d58-4a36-8a63-47c3e32443c4'))throw Error('Wrong Worker or D1')
+          NODE
+      - name: Guard selective file scope
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          allowed=["migrations/0163_retail_promotions.sql","scripts/test-retail-promotions.mjs","shared/promotions.ts","src/app/constants.ts","src/features/sections/PromotionsSection.tsx","worker/domains/retail-promotions.ts","src/App.tsx","src/app/types.ts","worker/index.ts","src/features/orders/MainClothingSourcePicker.tsx","src/features/orders/MainWorkshopOrderModal.tsx","src/features/sections/CreateOrderSection.tsx","src/styles/main-clothing-source-picker.css",".github/workflows/main-retail-promotions-release-20261217.yml"]
+          changed=subprocess.check_output(['git','diff','--name-only','HEAD^','HEAD'],text=True).splitlines()
+          assert set(changed)==set(allowed),(changed,allowed)
+          PY
+      - run: npm ci --no-audit --no-fund
+      - name: Role isolation tests and build
+        run: |
+          set -e
+          node scripts/test-retail-promotions.mjs
+          node scripts/test-wholesale-manager-role-20261215.mjs
+          node scripts/test-wholesale-read-20261204.mjs
+          node scripts/test-wholesale-operation-ui-20261204.mjs
+          npm run build
+      - name: Verify active binding read only
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          h={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip()}
+          def call(path):
+              with urllib.request.urlopen(urllib.request.Request(root+path,headers=h),timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='17e68a41-1d58-4a36-8a63-47c3e32443c4' for x in b)
+          open('/tmp/promotions-previous-version','w').write(v[0]['version_id'])
+          PY
+      - name: Dry run without DB writes
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app --keep-vars --strict --dry-run
+      - name: Apply additive promotions schema only
+        run: |
+          npx --no-install wrangler d1 execute orders_db_prod --remote --config wrangler.jsonc --file migrations/0163_retail_promotions.sql
+          npx --no-install wrangler d1 execute orders_db_prod --remote --config wrangler.jsonc --command "SELECT COUNT(*) AS promotion_count FROM retail_promotions"
+      - name: Publish only Main
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app --keep-vars --strict
+      - name: Verify active release
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          h={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip()}
+          def call(path):
+              with urllib.request.urlopen(urllib.request.Request(root+path,headers=h),timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100 and v[0]['version_id']!=open('/tmp/promotions-previous-version').read()
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='17e68a41-1d58-4a36-8a63-47c3e32443c4' for x in b)
+          print('PROMOTIONS_RELEASE_ACTIVE')
+          PY
