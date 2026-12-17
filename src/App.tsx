@@ -99,6 +99,7 @@ import './styles/197-compact-workspace.css'
 import './styles/198-mobile-app.css'
 import { Design, DesignSwitch, WorkspaceBar, UserIcon, useWorkspaceDesign } from './design/Workspace'
 import './design/index.css'
+import './styles/199-legacy-consistency.css'
 import { mobileWorkspaceItems, MobileNavIcon } from './components/MobileWorkspaceNav'
 
 
@@ -3666,7 +3667,7 @@ function removeDebtPayment(index: number) {
   if (authUser.mustChangePassword) return <AuthGate stage="change-password" {...authGateProps} />
 
   if((isTargetOnly||activeSector==='crm')&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
-  if(isTargetOnly)return <main className="target-only"><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch} account={<><strong>{authUser.displayName||authUser.login}</strong><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></>}/></main>
+  if(isTargetOnly)return <main className="target-only" data-legacy-polish={design.enabled || undefined}><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch} account={<><strong>{authUser.displayName||authUser.login}</strong><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></>}/></main>
   if ((wholesaleOnly&&activeSector!=='orders'&&activeSector!=='workshop') || !canOpenWorkspaceSector(accessRole, activeSector) || (activeSector==='crm'&&!canUseCrm(authUser))) {
     return <main className="auth-shell" role="status">Открываем раздел «Заказы»…</main>
   }
@@ -3685,7 +3686,7 @@ function removeDebtPayment(index: number) {
   const menuClass = (legacy: string, next: string) => shell ? next : legacy
   return (
     <Design.Provider value={design.flags}>
-    <main className="erp-shell" data-sector={activeSector} data-b-shell={shell || undefined} data-b={scope}>
+    <main className="erp-shell" data-sector={activeSector} data-b-shell={shell || undefined} data-b={scope} data-legacy-polish={design.enabled && !scope ? true : undefined}>
       <TableDragScrollManager />
       <div className="global-alert-stack" aria-live="assertive" aria-atomic="true">
         {error ? (

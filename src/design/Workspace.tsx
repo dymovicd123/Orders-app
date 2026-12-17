@@ -14,9 +14,9 @@ export const useDesign = () => useContext(Design)
 function preferences(key: string) {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '{}')
-    return Object.fromEntries(keys.map(k => [k, saved?.[k] !== false])) as Flags
+    return Object.fromEntries(keys.map(k => [k, saved?.[k] === true])) as Flags
   } catch {
-    return pilot
+    return original
   }
 }
 
@@ -51,7 +51,7 @@ export function DesignSwitch({settings, available}: {
       </button>)}
     </div>
     <div className="b-options-grid">
-      <button type="button" onClick={() => change(original)}>Всё r16</button>
+      <button type="button" onClick={() => change(original)}>Старый интерфейс</button>
       <button type="button" onClick={() => change(pilot)}>Всё B</button>
     </div>
   </details>

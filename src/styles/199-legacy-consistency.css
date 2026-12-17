@@ -1,0 +1,175 @@
+/* r21: polish the existing interface, not Design B.
+   Scope to the authenticated Branch2 legacy surface. Preserve layout ownership,
+   mobile layers, status colours, table geometry, print, and all handlers.
+   --b-legacy-* tokens are explicit for both themes (dark palette plugin skips them). */
+@media screen {
+  :is(.erp-shell,.target-only)[data-legacy-polish] {
+    --b-legacy-bg:#f3f6fa;
+    --b-legacy-panel:#fff;
+    --b-legacy-line:#d9e1eb;
+    --b-legacy-text:#1e2937;
+    --b-legacy-muted:#526278;
+    --b-legacy-accent:#1958ba;
+    --b-legacy-on-accent:#fff;
+    --b-legacy-active:#eaf1fc;
+    --b-legacy-danger:#a12635;
+    --b-legacy-danger-bg:#fff1f2;
+    --b-legacy-radius:10px;
+    --b-legacy-control:40px;
+  }
+  :root[data-orders-theme="dark"] :is(.erp-shell,.target-only)[data-legacy-polish] {
+    --b-legacy-bg:#151b23;
+    --b-legacy-panel:#202833;
+    --b-legacy-line:#394655;
+    --b-legacy-text:#e7edf5;
+    --b-legacy-muted:#a4b3c5;
+    --b-legacy-accent:#7aaff5;
+    --b-legacy-on-accent:#14243a;
+    --b-legacy-active:#273c55;
+    --b-legacy-danger:#ffb4bc;
+    --b-legacy-danger-bg:#40252c;
+  }
+  /* Keep the existing sidebar and navigation. The working surface is shared. */
+  .erp-shell[data-legacy-polish]:not([data-b-shell]),
+  .target-only[data-legacy-polish] {
+    background:var(--b-legacy-bg);
+    color:var(--b-legacy-text);
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    :is(.card,.mini-panel,.order-step-card,.reports-workspace-panel) {
+    border-radius:var(--b-legacy-radius);
+    box-shadow:none;
+  }
+  /* Only ordinary surfaces: do not erase semantic warning/success cards. */
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    :is(.card,.mini-panel):not(.danger-card,.warning-card,.success-card,.error,.success,.warning) {
+    background:var(--b-legacy-panel);
+    border-color:var(--b-legacy-line);
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    :is(.card-label,.field-label,.form-grid label>span:first-child,.filter-row label>span:first-child,.report-filter-row label>span:first-child) {
+    font-size:13px;
+    font-weight:600;
+    line-height:1.35;
+    letter-spacing:normal;
+    text-transform:none;
+    color:var(--b-legacy-muted);
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    :is(.card-meta,.mini-panel-note,.muted-note) {
+    font-size:13px;
+    line-height:1.45;
+    overflow-wrap:anywhere;
+  }
+  /* Common buttons only. Do not change custom controls, tabs' selection
+     logic, icon-only buttons, or destructive action availability. */
+  :is(.erp-shell[data-legacy-polish] .erp-main,.erp-shell[data-legacy-polish] .modal-card,.target-only[data-legacy-polish])
+    button:is(.primary,.secondary,.ghost,.danger,.danger-outline):not(.icon-button,.icon-only,[data-icon-only]) {
+    border-radius:var(--b-legacy-radius);
+    box-shadow:none;
+    font-weight:600;
+    letter-spacing:normal;
+    text-transform:none;
+    line-height:1.3;
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.erp-shell[data-legacy-polish] .modal-card,.target-only[data-legacy-polish])
+    button.primary:not(.danger,.danger-outline,.icon-button,.icon-only,[data-icon-only]) {
+    background:var(--b-legacy-accent);
+    color:var(--b-legacy-on-accent);
+    border-color:var(--b-legacy-accent);
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.erp-shell[data-legacy-polish] .modal-card,.target-only[data-legacy-polish])
+    button:is(.secondary,.ghost):not(.primary,.danger,.danger-outline,.is-active,.active,.is-selected,[aria-pressed=true],[aria-selected=true],.icon-button,.icon-only,[data-icon-only]) {
+    background:var(--b-legacy-panel);
+    color:var(--b-legacy-text);
+    border-color:var(--b-legacy-line);
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.erp-shell[data-legacy-polish] .modal-card,.target-only[data-legacy-polish])
+    button:is(.secondary,.ghost):not(.danger,.danger-outline):is(.is-active,.active,.is-selected,[aria-pressed=true],[aria-selected=true]) {
+    background:var(--b-legacy-active);
+    color:var(--b-legacy-accent);
+    border-color:var(--b-legacy-accent);
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.erp-shell[data-legacy-polish] .modal-card,.target-only[data-legacy-polish])
+    button:is(.danger,.danger-outline) {
+    background:var(--b-legacy-danger-bg);
+    color:var(--b-legacy-danger);
+    border-color:var(--b-legacy-danger);
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.erp-shell[data-legacy-polish] .modal-card,.target-only[data-legacy-polish])
+    :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[type=hidden],[type=button],[type=submit],[type=reset]),select,textarea,button.manager-picker-trigger) {
+    border-radius:var(--b-legacy-radius);
+    border-color:var(--b-legacy-line);
+    background-color:var(--b-legacy-panel);
+    color:var(--b-legacy-text);
+    box-shadow:none;
+    min-width:0;
+    max-width:100%;
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.erp-shell[data-legacy-polish] .modal-card,.target-only[data-legacy-polish])
+    :is(button,input,select,textarea,a,summary):focus-visible {
+    outline:2px solid var(--b-legacy-accent);
+    outline-offset:2px;
+  }
+  /* Align field labels and wrap existing toolbars, without adding a row,
+     changing their order, hiding an action, or altering the form's grid. */
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    :is(.form-grid,.filter-row,.report-filter-row,.orders-filter-grid) > label {
+    min-width:0;
+    max-width:100%;
+    gap:5px;
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    :is(.actions,.button-row,.row-actions,.mini-panel-actions,.team-roster-toolbar,.team-system-admins-head-actions,.workshop-control-row,.workshop-bulk-actions,.target-actions,.target-head) {
+    flex-wrap:wrap;
+    gap:8px;
+    min-width:0;
+    max-width:100%;
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    :is(.mini-panel-head,.workshop-list-head,.team-system-admins-head,.editor-summary-head) {
+    flex-wrap:wrap;
+    gap:8px 12px;
+    min-width:0;
+  }
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    :is(.mini-panel-head,.workshop-list-head,.team-system-admins-head,.editor-summary-head)>* {
+    min-width:0;
+    max-width:100%;
+  }
+  /* Table heading typography only; retain sticky cells, column settings,
+     scroll containers, status colours and row heights. */
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    .data-table thead th {
+    text-transform:none;
+    letter-spacing:normal;
+    font-weight:650;
+  }
+  .erp-shell[data-legacy-polish] :is(.modal-card,.dds-modal,.action-confirmation-modal,.inventory-calm-detail) {
+    border-radius:14px;
+    border-color:var(--b-legacy-line);
+  }
+  .erp-shell[data-legacy-polish] :is(.modal-head,.modal-actions,.modal-footer) {
+    flex-wrap:wrap;
+    gap:8px;
+  }
+}
+@media screen and (min-width:821px) {
+  :is(.erp-shell[data-legacy-polish] .erp-main,.target-only[data-legacy-polish])
+    :is(.form-grid,.filter-row,.report-filter-row,.orders-filter-grid) > label
+    :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[type=hidden]),select,button.manager-picker-trigger) {
+    min-height:var(--b-legacy-control);
+    font-size:14px;
+  }
+  .erp-shell[data-legacy-polish] .erp-main .orders-filter-grid-simple .order-filter-manager {
+    min-width:0;
+    flex:1 1 280px;
+  }
+  .erp-shell[data-legacy-polish] .erp-main .orders-filter-grid-simple .order-filter-shipping {
+    min-width:0;
+    flex:1 1 180px;
+  }
+  .erp-shell[data-legacy-polish] .erp-main .orders-filter-grid-simple .order-search-main {
+    min-width:0;
+  }
+}
