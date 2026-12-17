@@ -27,7 +27,7 @@
   :is(main[data-b], [data-b-portal], .b-options, .b-settings) :is(.secondary,.ghost,.primary,.b-primary,.danger,.danger-outline),
   .b-options button,.b-tools button,.b-stock :is(.b-back,.b-history-return,.b-refresh-point,.b-filter button,.b-colors-jump button) {
     font:600 .875rem/1.25 var(--b-type); min-height:var(--b-hit); min-width:0; padding:8px 13px;
-    display:inline-flex; align-items:center; justify-content:center; gap:6px; text-align:center; letter-spacing:normal;
+    align-items:center; justify-content:center; gap:6px; text-align:center; letter-spacing:normal;
     box-shadow:none; background:var(--b-paper); color:var(--b-ac); border:var(--b-stroke); border-radius:var(--b-radius);
     cursor:pointer; text-transform:none; white-space:normal; overflow-wrap:anywhere;
   }
@@ -64,7 +64,7 @@
   .erp-shell[data-b] .b-tabs button:not(.b-primary):is(.is-active,[aria-pressed=true])::after {
     content:"";position:absolute;inset:auto 1px 0;height:3px;background:var(--b-ac);border-radius:2px
   }
-  .erp-shell[data-b] :is(.b-surface,.b-days,.b-fields>div,.b-metric,.b-execution,.b-size-card,.b-model) {
+  .erp-shell[data-b] :where(.b-surface,.b-days,.b-fields>div,.b-metric,.b-execution,.b-size-card,.b-model) {
     min-width:0; background:var(--b-paper); border:var(--b-stroke); border-radius:var(--b-radius); box-shadow:none
   }
   .erp-shell[data-b] :is(.muted-note,.mini-panel-note,.b-name small,.b-subtitle) {color:var(--b-muted);font-size:var(--b-small);line-height:1.36}

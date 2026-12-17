@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: design B parity r17.1'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: design B polish r18'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

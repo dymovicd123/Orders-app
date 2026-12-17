@@ -2,9 +2,17 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {build} from 'esbuild'
 import {createRequire} from 'node:module'
+// Exercise the production guards on in-memory request objects. Nothing is sent.
+const warehouseGuard=fs.readFileSync('worker/index.ts','utf8').match(/function warehouseSupervisorEndpoint\([\s\S]*?\n}/)?.[0]
+assert.ok(warehouseGuard)
 const {outputFiles}=await build({
   stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
     import React from 'react'
+    export {requireAdminUser,requireAdminAccess,withAuthenticatedHeaders} from './worker/domains/auth'
+    export {targetAccessDenied} from './worker/domains/target'
+    export {canAccessWholesale,canManageWholesaleCosts} from './shared/wholesaleAccess'
+    export {canOpenWorkspaceSector} from './src/app/managerWorkspaceAccess'
+    export ${warehouseGuard}
     import {renderToStaticMarkup as render} from 'react-dom/server'
     import {Design,WorkspaceBar} from './src/design/Workspace'
     import {mobileWorkspaceItems} from './src/components/MobileWorkspaceNav'
@@ -48,3 +56,24 @@ for(const file of fs.readdirSync('src/design')){
   assert.doesNotMatch(data,/\b(apiFetch|fetch|XMLHttpRequest|eval)\s*\(/)
 }
 console.log('PASS: design B · 12 navigation combinations, 43 SKU, matching variant facts and actions, isolated CSS')
+
+const {requireAdminUser,requireAdminAccess,withAuthenticatedHeaders,targetAccessDenied,canAccessWholesale,
+  canManageWholesaleCosts,canOpenWorkspaceSector,warehouseSupervisorEndpoint}=api.exports
+for (const employeeRole of ['Админ','Менеджер','Менеджер оптовых заказов','Завсклад','Упаковщик','Логист','Аналитик','Таргетолог']){
+  const admin=employeeRole==='Админ'
+  const employee={id:17,login:'pilot',role:admin?'admin':'manager',employeeRole}
+  const request=withAuthenticatedHeaders(new Request('https://example.invalid/'),employee)
+  assert.equal(requireAdminUser(employee)?.status,admin?undefined:403)
+  assert.equal(requireAdminAccess(request)?.status,admin?undefined:403)
+  assert.equal(canOpenWorkspaceSector(employee.role,'dashboard'),admin)
+  assert.equal(canManageWholesaleCosts(employee),admin||employeeRole==='Завсклад')
+  assert.equal(canAccessWholesale(employee),admin||['Завсклад','Менеджер оптовых заказов'].includes(employeeRole))
+  assert.equal(targetAccessDenied(employee,'/api/orders','GET')?.status,employeeRole==='Таргетолог'?403:undefined)
+  assert.equal(targetAccessDenied(employee,'/api/target/day','PUT')?.status,admin||employeeRole==='Таргетолог'?undefined:403)
+}
+assert.equal(requireAdminUser(null)?.status,403)
+assert.equal(warehouseSupervisorEndpoint('/api/catalog/products','POST'),true)
+assert.equal(warehouseSupervisorEndpoint('/api/inventory/settings','PATCH'),true)
+assert.equal(warehouseSupervisorEndpoint('/api/inventory/settings','DELETE'),false)
+assert.equal(warehouseSupervisorEndpoint('/api/orders','POST'),false)
+console.log('PASS: 8 roles, Worker guards, administrator and target 403, wholesale permissions, warehouse route checks (offline)')

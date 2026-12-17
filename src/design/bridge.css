@@ -17,11 +17,13 @@
     }
     main.erp-shell[data-b-shell][data-b=inventory]>.erp-main,main.erp-shell[data-b-shell][data-b=finance]>.erp-main {max-width:1370px!important}
     main.erp-shell[data-b] .b-orders .order-list-table [data-col=actions] {position:sticky!important;right:0!important}
+    main.erp-shell[data-b] .b-orders .order-list-table [data-col=city] {min-width:94px!important;max-width:150px!important}
+    main.erp-shell[data-b] .b-orders .order-list-table [data-col=delivery] {min-width:148px!important}
     main.erp-shell[data-b] .b-orders .order-list-table [data-col=items] {min-width:215px!important}
   }
   @media screen and (max-width:820px) {
     main.erp-shell[data-b-shell]>.erp-main {padding-inline:clamp(10px,3.8vw,20px)!important}
-    main.erp-shell[data-b] .b-stock .b-find input {padding-inline:39px!important}
+    main.erp-shell[data-b] #inventory.b-stock .b-find input[type=text] {border:none!important;box-shadow:none!important;padding-inline:8px!important}
     main.erp-shell[data-b] .b-tabs button:not(.b-primary) {white-space:nowrap!important;min-height:44px!important;border-radius:0!important}
     main.erp-shell[data-b] .b-orders .mobile-order-mode button[aria-pressed=true] {background:var(--b-active)!important;color:var(--b-ac)!important}
     main.erp-shell[data-b] .b-orders .order-list-table tr>th {font-size:12px!important;color:var(--b-muted)!important;background:var(--b-bg)!important}

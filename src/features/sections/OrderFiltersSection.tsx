@@ -52,7 +52,7 @@ export function OrderFiltersSection({ ctx }: { ctx: SectionContext }) {
   return (
     <article className={ctx.designB?'b-order-filter':`card wide sector-${workspaceSector} order-filter-card`} id={kaspiMode ? 'kaspi-filters' : 'filters'} style={{ ...sectorStyle(workspaceSector), ...(kaspiMode ? (orderPanel === 'list' ? {} : { display: 'none' }) : orderPanelStyle('list')) }}>
       <div className={ctx.designB?'b-order-controls':'orders-filter-panel'+(mobileFilters?' mobile-filters-open':'')}>
-        <button type="button" className="secondary compact mobile-filter-toggle" aria-expanded={mobileFilters} onClick={()=>setMobileFilters(v=>!v)}>{mobileFilters?'Скрыть фильтры':'Фильтры'}{filters.managerId||filters.shippingStatus!=='all'||filters.deliveryType&&filters.deliveryType!=='all'?' •':''}</button>
+        {!ctx.designB&&<button type="button" className="secondary compact mobile-filter-toggle" aria-expanded={mobileFilters} onClick={()=>setMobileFilters(v=>!v)}>{mobileFilters?'Скрыть фильтры':'Фильтры'}{filters.managerId||filters.shippingStatus!=='all'||filters.deliveryType&&filters.deliveryType!=='all'?' •':''}</button>}
         <div className={ctx.designB?'b-period':'orders-period-row'}>
           <span className="orders-filter-title">Период:</span>
           <ChoicePills value={orderPeriodPreset} onChange={(value) => applyOrderPeriodPreset(value)} options={periodOptions} />

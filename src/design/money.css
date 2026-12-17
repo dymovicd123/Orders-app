@@ -12,7 +12,7 @@
   .b-dates .finance-auto-refresh {align-self:center}
   .b-finance .b-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px}
   .b-finance .b-metric {display:grid;gap:6px;align-content:start;padding:15px}
-  .b-finance .b-metric.is-sales {background:var(--b-active);border-color:transparent}
+  .erp-shell[data-b] .b-finance .b-metric.is-sales {background:var(--b-active);border-color:transparent}
   .b-finance .b-metric .b-amount {font-size:clamp(1.3rem,1.05rem + .55vw,1.8rem);letter-spacing:-.025em;font-weight:680;line-height:1.18;overflow-wrap:anywhere}
   .b-finance :is(.is-sales,.is-net) .b-amount {color:var(--b-ac)}
   .b-metric-head {display:grid;gap:2px;font-weight:640}
@@ -41,13 +41,13 @@
   .b-finance .b-section-tabs {scrollbar-width:none}
   [data-b] .b-section-tabs button:not(.b-primary) {padding-inline:8px}
   [data-b] .b-finance .b-metrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
-  [data-b] .b-metrics .b-metric {border:0;border-bottom:var(--b-stroke);border-radius:0;background:none;gap:5px;padding:10px 0}
+  .erp-shell[data-b] .b-finance .b-metrics .b-metric {border:0;border-bottom:var(--b-stroke);border-radius:0;background:none;gap:5px;padding:10px 0}
   [data-b] .b-metric .b-amount {font-size:clamp(1.12rem,4.9vw,1.43rem)}
   .b-metric-head {font-size:.91rem}
   .b-metric-head small,.b-metric-lines {font-size:.8rem}
   .b-metric-lines {gap:5px;margin-top:1px}
   .b-metric-lines>div {gap:1px 5px}
-  .b-finance .b-days {border:0;padding:8px 0}
+  .erp-shell[data-b] .b-finance .b-days {border:0;padding:8px 0}
   .b-report .b-report-filters,.b-report .b-presets,.b-finance .b-presets {display:grid;grid-template-columns:minmax(0,1fr);width:100%}
   .b-report .b-dates,.b-finance .b-dates {display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}
   .b-dates label:only-of-type,.b-dates .finance-auto-refresh {grid-column:1/-1}
