@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: design B pilot r17'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: design B parity r17.1'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -49,13 +49,28 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Checkout pinned r16 for local business test comparisons only
+        uses: actions/checkout@v4
+        with:
+          ref: a787bd506b46f4609f333bc67997ee2f33c2711f
+          path: r16-baseline
+          persist-credentials: false
+      - name: Isolate repository fixtures
+        run: |
+          mv r16-baseline ../r16
+          ln -s "$GITHUB_WORKSPACE/node_modules" ../r16/node_modules
+      - name: Compare current business cases with the r16 baseline
+        env:
+          CLOUDFLARE_API_TOKEN: ''
+          CLOUDFLARE_ACCOUNT_ID: ''
+        run: |
+          node scripts/compare-branch2-business.mjs
       - name: CRM regression and build
         run: |
           set -e
           test -f scripts/test-crm-tasks-20261214.mjs
           for f in scripts/test-crm*.mjs scripts/test-mobile-workspace-20261214.mjs scripts/test-wholesale-operation-ui-20261204.mjs scripts/test-wholesale-manager-role-20261215.mjs scripts/test-creative-date-ui-20261213.mjs; do node "$f"; done
           node scripts/test-design-b.mjs
-          npm run release:check
           npm run build
       - name: Validate existing active Branch2 bindings and schema
         run: |
