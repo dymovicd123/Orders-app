@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: design B contrast and mobile layout r19'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: design B explicit theme tokens and refresh control r20'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

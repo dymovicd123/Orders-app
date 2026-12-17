@@ -4,10 +4,6 @@
   @media screen {
     main.erp-shell[data-b-shell] {display:block!important;width:100%!important;max-width:none!important;min-height:100dvh!important;padding:0!important;background:var(--b-paper)!important}
     main.erp-shell[data-b-shell]>.erp-main {width:100%!important;margin:0 auto!important;min-width:0!important;background:transparent!important}
-    /* r16's dark theme assigns a pale foreground to every filled action. Keep each pair together. */
-    :is(main.erp-shell[data-b],[data-b-portal]) button:is(.b-primary,.primary):not(.danger,.danger-outline) {
-      color:var(--b-fg)!important;background-color:var(--b-ac)!important;border-color:var(--b-ac)!important
-    }
     main.erp-shell[data-b] .b-orders {padding:0!important;border:0!important;box-shadow:none!important}
     main.erp-shell[data-b] .b-orders td[data-due] {color:var(--b-warn)!important}
     main.erp-shell[data-b] :is(.b-finance,.b-report)>.actions[aria-label="Канал продаж"] {margin:0!important}

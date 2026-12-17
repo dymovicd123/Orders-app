@@ -155,7 +155,9 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                         <button className={stockB?'b-refresh-point':'secondary compact stock-v14-refresh'} type="button"
                           onClick={() => setSimpleStockSource(simpleStockSource)}
                           title={`Обновить остатки точки ${sourceLabel(simpleStockSource)}`}
-                          aria-label={`Обновить остатки точки ${sourceLabel(simpleStockSource)}`}>↻ Обновить</button>
+                          aria-label={`Обновить остатки точки ${sourceLabel(simpleStockSource)}`}>
+                          {stockB ? <><span aria-hidden="true" className="b-refresh-icon">↻</span><span className="b-refresh-label"> Обновить</span></> : '↻ Обновить'}
+                        </button>
                       </div>
                     </div>
 

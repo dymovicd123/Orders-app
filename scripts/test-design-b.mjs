@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {build} from 'esbuild'
+import postcss from 'postcss'
 import {createRequire} from 'node:module'
 // Exercise the production guards on in-memory request objects. Nothing is sent.
 const warehouseGuard=fs.readFileSync('worker/index.ts','utf8').match(/function warehouseSupervisorEndpoint\([\s\S]*?\n}/)?.[0]
@@ -8,6 +9,7 @@ assert.ok(warehouseGuard)
 const {outputFiles}=await build({
   stdin:{loader:'tsx',resolveDir:process.cwd(),contents:`
     import React from 'react'
+    export {ordersDarkPalette} from './build/ordersDarkPalette'
     export {requireAdminUser,requireAdminAccess,withAuthenticatedHeaders} from './worker/domains/auth'
     export {targetAccessDenied} from './worker/domains/target'
     export {canAccessWholesale,canManageWholesaleCosts} from './shared/wholesaleAccess'
@@ -30,7 +32,28 @@ const {outputFiles}=await build({
   `},jsx:'automatic',platform:'node',format:'cjs',bundle:true,packages:'external',write:false})
 const api={}
 new Function('require','module',outputFiles[0].text)(createRequire(import.meta.url),api)
-const {nav,detail}=api.exports
+const {nav,detail,ordersDarkPalette}=api.exports
+// Exercise the same PostCSS plugin as Vite. Explicit tokens stay intact, legacy conversion still works.
+const file='src/design/foundation.css'
+const palette=await postcss([ordersDarkPalette()]).process(fs.readFileSync(file,'utf8')+'\n.legacy-control {color:#06291f}',{from:file})
+const pairs=[]
+palette.root.walkRules(rule=>{
+  const props=Object.fromEntries(rule.nodes.filter(n=>n.type==='decl').map(n=>[n.prop,n.value]))
+  if (props['--b-fg']) pairs.push([props['--b-fg'],props['--b-ac']])
+  if (rule.selector==='.legacy-control') assert.match(props.color,/var\(--orders-tone-text-/)
+})
+assert.deepEqual(pairs,[['#fff','#006857'],['#06291f','#70dfbc']])
+const luminance=hex=>{
+  const value=hex.length===4?hex.slice(1).replace(/./g,x=>x+x):hex.slice(1)
+  const rgb=value.match(/../g).map(n=>parseInt(n,16)/255).map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4)
+  return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722
+}
+for(const pair of pairs){
+  const [a,b]=pair.map(luminance).sort((x,y)=>x-y)
+  const ratio=(b+.05)/(a+.05)
+  assert.ok(ratio>=4.5)
+  console.log('PASS: PostCSS button contrast',pair.join(' / '),ratio.toFixed(2))
+}
 for(const role of ['Админ','Менеджер','Завсклад','Упаковщик','Логист','Аналитик']){
   for(const crm of [false,true]){
     const html=nav(role,crm)
