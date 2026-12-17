@@ -318,7 +318,8 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
    length:row.length,
    size:change==='size'?'':noSize(row.size)?'БЕЗ РАЗМЕРА':row.size,
    quantity:1,
-   unitPrice:row.salePrice??undefined,
+   unitPrice:wholesaleMode?row.salePrice??undefined:undefined,
+   catalogPriceHint:wholesaleMode?undefined:row.salePrice??undefined,
    quickChange:hasDetails?change:undefined,
    previousValue:explicitBase?(change==='size'?row.size:row.color):undefined,
   })

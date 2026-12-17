@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: fix promotion panel lifecycle and price labels'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: fix custom execution promotion prices'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -97,8 +97,8 @@ jobs:
           PY
       - name: Dry run without schema changes
         run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict --dry-run
-      - name: Apply additive promotion schema to isolated Branch2 only
-        run: npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --file migrations/0163_retail_promotions.sql
+      - name: Verify existing promotions table read only
+        run: npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --command "SELECT COUNT(*) AS promotion_count FROM retail_promotions"
       - name: Deploy test Worker only
         run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --strict
       - name: Verify active Branch2 binding and tasks schema
