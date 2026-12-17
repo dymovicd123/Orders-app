@@ -1,5 +1,6 @@
 import {useEffect,useId,useMemo,useRef,useState,type FormEvent} from 'react'
 import type {OrderPickerChoice} from './MainOrderSourcePicker'
+import {resolvePromotion,type Promotion} from '../../../shared/promotions'
 import {findExactExistingManualVariant} from './manualOrderCatalogPreview'
 import {MainManualChoiceInput} from './MainManualChoiceInput'
 import '../../styles/main-sale-picker.css'
@@ -7,7 +8,7 @@ import '../../styles/main-sale-picker.css'
 export type ManualSource='warehouse'|'boutique'|'workshop'
 export type WorkshopOrderFields={
  productName:string;audienceType:string;gender:string;color:string;material:string;length:string;size:string;
- sourceType:ManualSource;quantity:number;unitPrice:number;shortageAcknowledged:boolean;
+ sourceType:ManualSource;quantity:number;unitPrice:number;promotionPrice?:number|null;shortageAcknowledged:boolean;
  workshopComment:string;workshopUrgent:boolean;workshopDueDate:string;workshopDueTime:string;
  priceOrigin:'manual';catalogVariantId:undefined;manualCatalogEntry:true;catalogPriceSnapshot:null;priceNeedsConfirmation:false
 }
@@ -17,12 +18,13 @@ type Props={
  initial?:Partial<WorkshopOrderFields>|null
  preset?:ManualOrderPreset|null
  catalogVariants?:readonly OrderPickerChoice[]
+ promotions?:readonly Promotion[]
  suggestions?:{products?:readonly string[];colors?:readonly string[];materials?:readonly string[];lengths?:readonly string[];sizes?:readonly string[];childAges?:readonly string[]}
 }
 const clean=(value:unknown)=>String(value??'')
 const sourceTitle=(source:ManualSource)=>source==='warehouse'?'Товар со Склада':source==='boutique'?'Товар из Бутика':'Товар в цех'
 
-export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='workshop',initial,preset,suggestions,catalogVariants=[]}:Props){
+export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='workshop',initial,preset,suggestions,catalogVariants=[],promotions=[]}:Props){
  const titleId=useId()
  const first=useRef<HTMLInputElement>(null)
  const defaults=initial||preset
@@ -41,7 +43,16 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
  const [sizeRows,setSizeRows]=useState<{size:string;quantity:string;unitPrice:string;manualPrice:boolean}[]>(()=>defaults?.size?[{size:clean(defaults.size),quantity:clean(defaults.quantity??1),unitPrice:clean(defaults.unitPrice),manualPrice:defaults.unitPrice!=null}]:[])
  const [customSize,setCustomSize]=useState('')
  const sizeOptions=[...new Map(['БЕЗ РАЗМЕРА',...(item.audienceType==='ДЕТСКИЙ'?(suggestions?.childAges||[]):(suggestions?.sizes||[])),...sizeRows.map(row=>row.size)].filter(x=>x.trim()).map(x=>[sizeKey(x),x])).values()]
+ const promotionFor=(size:string)=>{
+  const exact=findExactExistingManualVariant({...item,size},catalogVariants)
+  if(exact)return resolvePromotion(promotions,exact)
+  const ids=[...new Set(catalogVariants.filter(v=>sizeKey(v.productName)===sizeKey(item.productName)).map(v=>v.productId))]
+  if(ids.length!==1||!item.audienceType||!item.gender||!item.color||!item.material||!item.length||!size)return null
+  return resolvePromotion(promotions,{productId:ids[0],category:item.audienceType==='ДЕТСКИЙ'?'child':'adult',gender:item.gender,material:item.material,length:item.length,color:item.color,size})
+ }
  const priceFor=(size:string)=>{
+  const promotion=promotionFor(size)
+  if(promotion)return promotion.price
   const exact=findExactExistingManualVariant({...item,size},catalogVariants)
   if(exact)return exact.salePrice
   if(!item.productName.trim()||!item.audienceType||!item.material.trim()||!item.length.trim())return null
@@ -99,7 +110,7 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
   const buildItem=(size:string,quantity:number,unitPrice:number):WorkshopOrderFields=>({
    productName:item.productName.trim(),audienceType:item.audienceType,gender:item.gender,
    color:item.color.trim(),material:item.material.trim(),length:item.length.trim(),size:size.trim(),
-   sourceType:mode,quantity,unitPrice,shortageAcknowledged:!isWorkshop,
+   sourceType:mode,quantity,unitPrice,promotionPrice:promotionFor(size)?.price??null,shortageAcknowledged:!isWorkshop,
    workshopComment:isWorkshop?item.workshopComment.trim():'',
    workshopUrgent:isWorkshop&&item.workshopUrgent,
    workshopDueDate:isWorkshop&&item.workshopUrgent?item.workshopDueDate:'',
@@ -215,6 +226,7 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
          <label className="main-workshop-field">Количество *<input type="number" min="1" step="1" value={row.quantity} onChange={event=>changeRow(row.size,'quantity',event.target.value)}/></label>
          <label className="main-workshop-field">Цена за штуку, ₸ *<input type="number" min="0" step="1" value={rowPrice(row)} onChange={event=>changeRow(row.size,'unitPrice',event.target.value)} placeholder="Цена продажи"/></label>
         </div>
+        {promotionFor(row.size)&&<small>Акция: {promotionFor(row.size)!.price.toLocaleString('ru-RU')} ₸{Number(rowPrice(row))!==promotionFor(row.size)!.price?' · цена изменена':''}</small>}
         <small>Сумма: {(Math.max(0,Number(row.quantity)||0)*Math.max(0,Number(rowPrice(row))||0)).toLocaleString('ru-RU')} ₸</small>
        </div>)}
        <strong>Итого: {sizeRows.reduce((sum,row)=>sum+Math.max(0,Number(row.quantity)||0)*Math.max(0,Number(rowPrice(row))||0),0).toLocaleString('ru-RU')} ₸ · {sizeRows.reduce((sum,row)=>sum+Math.max(0,Number(row.quantity)||0),0)} шт.</strong>
@@ -224,6 +236,7 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
        </label>
        <label className="main-workshop-field">Цена за штуку, ₸ *
         <input type="number" min="0" step="1" value={singlePrice} onChange={e=>{setSinglePriceEdited(true);set('unitPrice',e.target.value)}} placeholder="Цена продажи"/>
+        {promotionFor(item.size)&&<small>Акция: {promotionFor(item.size)!.price.toLocaleString('ru-RU')} ₸{Number(singlePrice)!==promotionFor(item.size)!.price?' · цена изменена':''} <button type="button" className="secondary compact" onClick={()=>{setSinglePriceEdited(true);set('unitPrice',String(promotionFor(item.size)!.price))}}>Подставить</button></small>}
        </label>
       </div>}
      </fieldset>

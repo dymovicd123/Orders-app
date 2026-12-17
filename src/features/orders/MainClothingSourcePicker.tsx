@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState,type FormEvent} from 'react'
 import type {OrderItem} from '../../app/types'
+import {resolvePromotion,type Promotion} from '../../../shared/promotions'
 import {pickerKey,type OrderPickerChoice,type SourceKey} from './MainOrderSourcePicker'
 import {parseSaleSearch,foldSaleName} from './MainSalePicker'
 import {modelNameTokensMatch} from './catalogModelNameSearch'
@@ -7,7 +8,7 @@ import type {ManualOrderPreset} from './MainWorkshopOrderModal'
 import '../../styles/main-clothing-source-picker.css'
 
 type Origin=SourceKey|'workshop'
-type SaleFields={quantity:number;unitPrice:number;comment:string;urgent:boolean;dueDate:string;dueTime:string}
+type SaleFields={promotionPrice?:number|null;quantity:number;unitPrice:number;comment:string;urgent:boolean;dueDate:string;dueTime:string}
 type Props={
  allocated:ReadonlyMap<string,number>
  onCommit:(choice:OrderPickerChoice,source:Origin,fields:SaleFields,insufficient:boolean,keepPicking?:boolean)=>void
@@ -20,6 +21,7 @@ type Props={
  allowManualWhileEditing?:boolean
  initialVariants?:OrderPickerChoice[]
  wholesaleMode?:boolean
+ promotions?:readonly Promotion[]
 }
 type Model={id:number;name:string;rows:OrderPickerChoice[]}
 type ColorGroup={name:string;rows:OrderPickerChoice[]}
@@ -135,7 +137,7 @@ export function sourceColorGroups(variants:readonly OrderPickerChoice[]){
   .map(([name,rows]):ColorGroup=>({name,rows}))
 }
 
-export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit,onManual,editing,onCancelEdit,onPendingChange,onVariantsLoaded,allowManualWhileEditing=false,initialVariants,wholesaleMode=false}:Props){
+export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit,onManual,editing,onCancelEdit,onPendingChange,onVariantsLoaded,allowManualWhileEditing=false,initialVariants,wholesaleMode=false,promotions=[]}:Props){
  const [source,setSource]=useState<SourceKey>('warehouse')
  const [showAll,setShowAll]=useState(false)
  const [variants,setVariants]=useState<OrderPickerChoice[]>(initialVariants||[])
@@ -155,6 +157,7 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
  const [itemSource,setItemSource]=useState<Origin>('warehouse')
  const [quantity,setQuantity]=useState('1')
  const [price,setPrice]=useState('')
+ const [priceEdited,setPriceEdited]=useState(false)
  const [comment,setComment]=useState('')
  const [urgent,setUrgent]=useState(false)
  const [dueDate,setDueDate]=useState('')
@@ -192,6 +195,8 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
  const visibleModels=matchingModels.slice(0,modelLimit)
  const activeModel=models.find(model=>model.id===openId)||null
  const selected=variants.find(row=>row.variantId===pickedId)||null
+ const promotion=selected&&!wholesaleMode?resolvePromotion(promotions,selected):null
+ useEffect(()=>{if(promotion&&!editing&&!priceEdited)setPrice(String(promotion.price))},[promotion?.id,promotion?.price,editing?.index,priceEdited,pickedId])
  const chosenGroup=activeModel?.rows||[]
  const materials=[...new Set(chosenGroup.map(row=>norm(row.material)))]
   .sort((a,b)=>sortName(a,b))
@@ -258,7 +263,9 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
   if(pickedId===row.variantId){discardSelection();return}
   setPickedId(row.variantId);setItemSource(editing?.item?.sourceType==='workshop'?'workshop':source)
   setQuantity(editing?String(editing.item.quantity||1):'1')
-  setPrice(editing&&editing.item.unitPrice!=null?String(editing.item.unitPrice):row.salePrice==null?'':String(row.salePrice))
+  setPriceEdited(Boolean(editing))
+  const suggested=(!wholesaleMode?resolvePromotion(promotions,row)?.price:undefined)??row.salePrice
+  setPrice(editing&&editing.item.unitPrice!=null?String(editing.item.unitPrice):suggested==null?'':String(suggested))
   setComment(String(editing?.item?.workshopComment||''))
   setUrgent(Boolean(editing?.item?.workshopUrgent))
   setDueDate(String(editing?.item?.workshopDueDate||''));setDueTime(String(editing?.item?.workshopDueTime||''))
@@ -328,7 +335,7 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
   const target=(event.nativeEvent as SubmitEvent).submitter
   const addNext=allowNextSize&&!editing&&target instanceof HTMLButtonElement&&target.value==='next-size'
   const group=addNext?target.closest('.clothing-source-size-row'):null
-  onCommit(selected,itemSource,{quantity:qty,unitPrice:amount,comment,
+  onCommit(selected,itemSource,{quantity:qty,unitPrice:amount,promotionPrice:promotion?.price??null,comment,
    urgent:itemSource==='workshop'&&urgent,dueDate:itemSource==='workshop'?dueDate:'',
    dueTime:itemSource==='workshop'?dueTime:''},itemSource!=='workshop'&&qty>available,addNext)
   discardSelection()
@@ -508,10 +515,11 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
                {missing&&itemSource!=='workshop'&&<p className="clothing-source-alert">Товар не числится в {source==='warehouse'?'Складе':'Бутике'}. Можно оформить только с уточнением.</p>}
                <div className="clothing-source-fields">
                 <label>Количество<input type="number" min="1" step="1" value={quantity} onChange={event=>setQuantity(event.target.value)}/></label>
-                <label>Цена за шт., ₸<input type="number" min="0" step="1" placeholder="Цена" value={price} onChange={event=>setPrice(event.target.value)}/></label>
+                <label>Цена за шт., ₸<input type="number" min="0" step="1" placeholder="Цена" value={price} onChange={event=>{setPriceEdited(true);setPrice(event.target.value)}}/></label>
                </div>
+               {promotion&&<div className="clothing-source-hint"><strong>Акция: {money(promotion.price)}</strong>{price!==String(promotion.price)&&<button type="button" className="clothing-source-link" onClick={()=>{setPriceEdited(true);setPrice(String(promotion.price))}}>Подставить цену акции</button>}</div>}
                {selected.salePrice===null?<small className="clothing-source-hint">{wholesaleMode?'Оптовая цена не задана. Укажите цену вручную.':'В каталоге цена не задана. Укажите цену продажи.'}</small>:
-                price!==String(selected.salePrice)&&<button type="button" className="clothing-source-link" onClick={()=>setPrice(String(selected.salePrice))}>Цена каталога: {money(selected.salePrice)} · Подставить</button>}
+                price!==String(selected.salePrice)&&<button type="button" className="clothing-source-link" onClick={()=>{setPriceEdited(true);setPrice(String(selected.salePrice))}}>Цена каталога: {money(selected.salePrice)} · Подставить</button>}
                <div className="clothing-source-fulfillment">
                 <label><input type="radio" checked={itemSource===source} onChange={()=>setItemSource(source)}/> {stockName(source)}</label>
                 <label><input type="radio" checked={itemSource==='workshop'} onChange={()=>setItemSource('workshop')}/> Изготовить в Цехе</label>

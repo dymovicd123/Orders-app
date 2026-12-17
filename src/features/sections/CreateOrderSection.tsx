@@ -5,6 +5,7 @@ import {MobileFold,usePhone} from '../../components/mobile/MobileWorkspace'
 import {readDraft,saveDraft} from '../../components/mobile/orderDraft'
 import {useEffect,useState,useRef} from 'react'
 import {CreativePicker} from '../target/CreativePicker'
+import type {Promotion} from '../../../shared/promotions'
 import { DeliveryExpenseFields } from '../orders/DeliveryExpenseFields'
 import {pickerKey,type OrderPickerChoice,type SourceKey} from '../orders/MainOrderSourcePicker'
 import {MainClothingSourcePicker} from '../orders/MainClothingSourcePicker'
@@ -87,6 +88,14 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
   const [manualSource,setManualSource]=useState<ManualSource>('workshop')
   const [manualPreset,setManualPreset]=useState<ManualOrderPreset|null>(null)
   const [catalogChoices,setCatalogChoices]=useState<OrderPickerChoice[]>([])
+  const [promotions,setPromotions]=useState<Promotion[]>([])
+  const [promotionError,setPromotionError]=useState('')
+  useEffect(()=>{
+    if(wholesaleMode)return
+    let alive=true
+    apiFetch('/api/promotions',{cache:'no-store'}).then(async (r:Response)=>{const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'Акции недоступны');if(alive)setPromotions(d.records||[])}).catch(()=>{if(alive)setPromotionError('Не удалось загрузить акции. Проверьте цену вручную.')})
+    return ()=>{alive=false}
+  },[wholesaleMode])
   const [workshopEditing,setWorkshopEditing]=useState<number|null>(null)
   const [notice,setNotice]=useState<{message:string;id:number}|null>(null)
   useEffect(()=>{
@@ -152,6 +161,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
       reservedAtPick:source==='workshop'?undefined:choice[source].reserved,
       unitPrice:fields.unitPrice,
       catalogPriceSnapshot:choice.salePrice,
+      promotionPrice:wholesaleMode?null:fields.promotionPrice??null,
       priceOrigin:choice.salePrice===null?'manual':fields.unitPrice===choice.salePrice?'catalog':'manual',
       priceNeedsConfirmation:false,
       shortageAcknowledged:source!=='workshop'&&(insufficient||fields.quantity>available),
@@ -295,7 +305,8 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                     {browse?'← В заказ · '+actualItems.length:'+ Добавить ещё товар'}
                   </button>}
                   <div className="main-sale-picker-pane">
-                    <MainClothingSourcePicker key={pickerRevision} allowNextSize={phone} wholesaleMode={wholesaleMode} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
+                    {!wholesaleMode&&promotionError&&<p className="mini-panel-note" role="status">{promotionError}</p>}
+                    <MainClothingSourcePicker promotions={wholesaleMode?[]:promotions} key={pickerRevision} allowNextSize={phone} wholesaleMode={wholesaleMode} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
                       onVariantsLoaded={setCatalogChoices}
                       onPendingChange={setPickerPending}
                       editing={editingIndex===null||!createDraft.items[editingIndex]?null:{index:editingIndex,item:createDraft.items[editingIndex]}}
@@ -332,6 +343,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                              ?'Такой вариант уже есть в каталоге. При сохранении проверим наличие в выбранном месте.'
                              :'Точный вариант не найден. После сохранения потребуется уточнить товар и наличие.'}</p>}
                       {item.workshopUrgent&&<span className="main-basket-urgent">Срочно · {item.workshopDueDate||'срок не указан'}</span>}
+                      {!wholesaleMode&&item.promotionPrice!=null&&<small className="main-basket-catalog-note">Акция: {formatMoney(item.promotionPrice)}{Number(item.unitPrice)!==item.promotionPrice?' · цена изменена':''}</small>}
                       <div className="main-basket-price">
                         <span>{Number(item.quantity)||1} шт. × {item.unitPrice==null?'Цена не указана':formatMoney(Number(item.unitPrice))}</span>
                         <strong>{item.unitPrice==null?'—':formatMoney(Number(item.unitPrice||0)*Number(item.quantity||0))}</strong>
@@ -516,6 +528,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 preset={workshopEditing===null?manualPreset:null}
                 suggestions={suggestionValues}
                 catalogVariants={catalogChoices}
+                promotions={wholesaleMode?[]:promotions}
                 onClose={()=>{setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null)}}
                 onSave={saveWorkshop} onSaveMany={workshopEditing===null?saveWorkshopMany:undefined}/>}
               {notice&&!phone&&<div className="main-sale-toast" role="status" aria-live="polite" key={notice.id}>

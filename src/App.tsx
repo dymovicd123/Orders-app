@@ -99,6 +99,8 @@ import './styles/197-compact-workspace.css'
 import './styles/198-mobile-app.css'
 import { Design, DesignSwitch, WorkspaceBar, UserIcon, useWorkspaceDesign } from './design/Workspace'
 import './design/index.css'
+import {PromotionsSection} from './features/sections/PromotionsSection'
+import {canReadPromotions,canManagePromotions} from '../shared/promotions'
 import './styles/199-legacy-consistency.css'
 import { mobileWorkspaceItems, MobileNavIcon } from './components/MobileWorkspaceNav'
 
@@ -4174,7 +4176,11 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders'} label="Заказы">
-        <OrdersHeaderSection ctx={{ designB:scope==='orders', draftUserId:authUser.id, orderPanel, orderPanelOptions: inWholesaleWorkspace ? [{...wholesaleCreatePanelOption,label:'Создать заказ'},{...wholesaleListPanelOption,label:'Все оптовые заказы'}] : orderPanelOptions, sectorStyle, setEditorOpen, setOrderPanel }} />
+        <OrdersHeaderSection ctx={{ designB:scope==='orders', draftUserId:authUser.id, orderPanel, orderPanelOptions: inWholesaleWorkspace ? [{...wholesaleCreatePanelOption,label:'Создать заказ'},{...wholesaleListPanelOption,label:'Все оптовые заказы'}] : orderPanelOptions.filter(p=>p.kind!=='promotions'||canReadPromotions(authUser)), sectorStyle, setEditorOpen, setOrderPanel }} />
+        </DeferredSection>
+
+        <DeferredSection active={activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'promotions' && canReadPromotions(authUser)} label="Акции">
+          <PromotionsSection apiFetch={apiFetch} canManage={canManagePromotions(authUser)}/>
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'list'} label="Заказы">
