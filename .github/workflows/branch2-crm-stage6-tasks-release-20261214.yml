@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: retail promotions under Orders'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'Branch2: fix promotion panel lifecycle and price labels'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

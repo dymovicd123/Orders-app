@@ -24,3 +24,14 @@ assert.match(fs.readFileSync('src/features/orders/MainClothingSourcePicker.tsx',
 assert.match(fs.readFileSync('src/App.tsx','utf8'),/orderPanel === 'promotions'/)
 assert.match(fs.readFileSync('worker/domains/retail-promotions.ts','utf8'),/AND a\.specificity=\?/)
 console.log('PASS: promotion specificity, scope, expiry, archive and role policy')
+
+// DeferredSection keeps children mounted after first activation; the promotions
+// view must be conditionally rendered instead (it has no legacy display guard).
+const appSource=fs.readFileSync('src/App.tsx','utf8')
+assert.doesNotMatch(appSource,/<DeferredSection[^>]*orderPanel === 'promotions'/)
+assert.match(appSource,/\{activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'promotions' && canReadPromotions\(authUser\) &&\s*<PromotionsSection/)
+const pickerSource=fs.readFileSync('src/features/orders/MainClothingSourcePicker.tsx','utf8')
+assert.match(pickerSource,/className="clothing-source-price-field"[\s\S]*className="clothing-source-promo-tag">Акция/)
+assert.match(pickerSource,/Применить обычную цену/)
+assert.match(pickerSource,/Вернуть цену акции/)
+console.log('PASS: exclusive promotions panel and contextual price labels')

@@ -515,11 +515,19 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
                {missing&&itemSource!=='workshop'&&<p className="clothing-source-alert">Товар не числится в {source==='warehouse'?'Складе':'Бутике'}. Можно оформить только с уточнением.</p>}
                <div className="clothing-source-fields">
                 <label>Количество<input type="number" min="1" step="1" value={quantity} onChange={event=>setQuantity(event.target.value)}/></label>
-                <label>Цена за шт., ₸<input type="number" min="0" step="1" placeholder="Цена" value={price} onChange={event=>{setPriceEdited(true);setPrice(event.target.value)}}/></label>
+                <div className="clothing-source-price-field">
+                 <label>Цена за шт., ₸<input type="number" min="0" step="1" placeholder="Цена" value={price} onChange={event=>{setPriceEdited(true);setPrice(event.target.value)}}/></label>
+                 {promotion&&<div className="clothing-source-promo-note" aria-live="polite">
+                  <div className="clothing-source-price-line"><strong className="clothing-source-promo-tag">Акция</strong><strong>{money(promotion.price)}</strong></div>
+                  {price!==String(promotion.price)&&<div className="clothing-source-price-line"><small>Указана другая цена</small><button type="button" className="clothing-source-link" onClick={()=>{setPriceEdited(true);setPrice(String(promotion.price))}}>Вернуть цену акции</button></div>}
+                 </div>}
+                 {selected.salePrice===null?<small className="clothing-source-hint">{wholesaleMode?'Оптовая цена не задана. Укажите цену вручную.':promotion?'Обычная цена в каталоге не указана.':'В каталоге цена не задана. Укажите цену продажи.'}</small>:
+                  (promotion||price!==String(selected.salePrice))&&<div className="clothing-source-price-line clothing-source-regular-price">
+                   <small>{wholesaleMode?'Оптовая цена':'Обычная цена'}: <strong>{money(selected.salePrice)}</strong></small>
+                   {price!==String(selected.salePrice)&&<button type="button" className="clothing-source-link" onClick={()=>{setPriceEdited(true);setPrice(String(selected.salePrice))}}> {promotion?'Применить обычную цену':'Подставить'}</button>}
+                  </div>}
+                </div>
                </div>
-               {promotion&&<div className="clothing-source-hint"><strong>Акция: {money(promotion.price)}</strong>{price!==String(promotion.price)&&<button type="button" className="clothing-source-link" onClick={()=>{setPriceEdited(true);setPrice(String(promotion.price))}}>Подставить цену акции</button>}</div>}
-               {selected.salePrice===null?<small className="clothing-source-hint">{wholesaleMode?'Оптовая цена не задана. Укажите цену вручную.':'В каталоге цена не задана. Укажите цену продажи.'}</small>:
-                price!==String(selected.salePrice)&&<button type="button" className="clothing-source-link" onClick={()=>{setPriceEdited(true);setPrice(String(selected.salePrice))}}>Цена каталога: {money(selected.salePrice)} · Подставить</button>}
                <div className="clothing-source-fulfillment">
                 <label><input type="radio" checked={itemSource===source} onChange={()=>setItemSource(source)}/> {stockName(source)}</label>
                 <label><input type="radio" checked={itemSource==='workshop'} onChange={()=>setItemSource('workshop')}/> Изготовить в Цехе</label>

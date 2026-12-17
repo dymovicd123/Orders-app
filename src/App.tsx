@@ -4179,9 +4179,8 @@ function removeDebtPayment(index: number) {
         <OrdersHeaderSection ctx={{ designB:scope==='orders', draftUserId:authUser.id, orderPanel, orderPanelOptions: inWholesaleWorkspace ? [{...wholesaleCreatePanelOption,label:'Создать заказ'},{...wholesaleListPanelOption,label:'Все оптовые заказы'}] : orderPanelOptions.filter(p=>p.kind!=='promotions'||canReadPromotions(authUser)), sectorStyle, setEditorOpen, setOrderPanel }} />
         </DeferredSection>
 
-        <DeferredSection active={activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'promotions' && canReadPromotions(authUser)} label="Акции">
-          <PromotionsSection apiFetch={apiFetch} canManage={canManagePromotions(authUser)}/>
-        </DeferredSection>
+        {activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'promotions' && canReadPromotions(authUser) &&
+          <PromotionsSection key={authUser.id} apiFetch={apiFetch} canManage={canManagePromotions(authUser)}/>}
 
         <DeferredSection active={activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'list'} label="Заказы">
         <OrderFiltersSection ctx={{ designB:scope==='orders', applyOrderPeriodPreset, busy, ChoicePills, filters, ManagerPicker, orderPanelStyle, orderPeriodPreset, references, resetOrderFilters, sectorStyle, setFilters }} />
