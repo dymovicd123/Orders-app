@@ -1,0 +1,112 @@
+@media screen {
+  /* An overview is one grid. The source, search and filters precede the actions. */
+  .erp-shell[data-b] #inventory.b-stock {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;background:none;padding:0;border:0;box-shadow:none;align-content:start}
+  #inventory.b-stock :is(.b-stock-nav,.b-browser,.b-list,.b-controls,.b-location,.b-source,.b-location-tools,.b-overview) {display:contents}
+  #inventory.b-stock[data-panel=overview] {grid-template-columns:auto minmax(180px,1fr) auto auto;gap:10px 12px;align-items:center}
+  #inventory.b-stock[data-panel=overview]>*:not(.b-overview,.b-stock-nav),#inventory.b-stock .b-stock-nav>*,#inventory.b-stock .b-overview>*:not(.b-location,.b-browser),#inventory.b-stock .b-list>*:not(.b-controls),#inventory.b-stock .b-controls>small {grid-column:1/-1}
+  .b-stock .b-point {grid-row:1;grid-column:1}
+  .b-stock .b-find {position:relative;grid-row:1;grid-column:2;display:flex;align-items:center;min-width:0}
+  .b-stock .b-find svg {position:absolute;left:12px;color:var(--b-muted);pointer-events:none}
+  .erp-shell[data-b] .b-stock .b-find input {width:100%;padding-left:39px;padding-right:38px}
+  .b-stock .b-find button {position:absolute;right:3px;width:40px;background:none;border:0;font-size:1.25rem;color:var(--b-muted)}
+  .b-stock .b-filter,.b-stock .b-shortcuts {display:flex;gap:5px;align-items:center;min-width:0}
+  .b-stock .b-filter {grid-row:1;grid-column:3}
+  .b-stock .b-refresh-point {grid-row:1;grid-column:4}
+  .b-stock .b-shortcuts {order:1;flex-wrap:wrap}
+  .b-stock .b-shortcuts .b-primary::before {content:"+";font-size:1.1rem}
+  .b-stock .b-stock-tabs {order:2}
+  #inventory.b-stock .b-stock-tabs small,#inventory.b-stock .warehouse-mobile-more {display:none}
+  #inventory.b-stock .warehouse-queues {order:3;margin:0}
+  #inventory.b-stock:not([data-panel=overview]) .b-stock-nav>* {order:-1}
+  .b-stock .b-point-label,.b-stock .b-result {display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;order:4;font-size:var(--b-small);color:var(--b-muted)}
+  .b-stock .b-result {order:6}
+  .b-stock .b-result strong,.b-stock .b-point-label strong {color:var(--b-ink);font-size:.94rem}
+  .b-stock .b-result small {font-size:inherit}
+  .b-stock .b-point-totals,.b-stock .b-product-balances,.b-stock .b-counts {
+    order:5;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-width:0;gap:6px;overflow-wrap:anywhere
+  }
+  .b-stock .b-point-totals {background:var(--b-bg);border-radius:var(--b-radius);padding:10px 14px}
+  .b-stock .b-point-totals>div,.b-stock .b-product-balances>div,.b-stock .b-counts>span {
+    display:flex;gap:2px 8px;flex-wrap:wrap;align-items:baseline;color:var(--b-muted);font-size:var(--b-small)
+  }
+  .b-stock .b-point-totals strong,.b-stock .b-product-balances strong,.b-stock .b-counts b {color:var(--b-ink);font-size:1.1rem;font-weight:660}
+  .b-stock :is(.b-point-totals .is-primary strong,.b-counts>span:last-child b,.is-free strong) {color:var(--b-ac)}
+  .b-stock .b-point-totals small {font-size:.77rem}
+  .b-stock .b-point-totals details {grid-column:1/-1;font-size:var(--b-small);color:var(--b-ac)}
+  .b-stock summary {cursor:pointer;padding-block:3px}
+  .b-stock .b-models {order:7;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,326px),1fr));gap:12px}
+  .b-stock .b-models .b-model {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;text-align:left;gap:12px;
+    width:100%;height:100%;padding:15px;color:var(--b-ink);cursor:pointer;font:inherit;letter-spacing:normal;overflow-wrap:anywhere}
+  .b-stock .b-garment {display:grid;place-items:center;width:40px;height:42px;border-radius:9px;color:var(--b-ac);background:var(--b-active)}
+  .b-stock .b-model-name {display:grid;gap:3px}
+  .b-stock .b-model-name strong {font-size:1rem;font-weight:660}
+  .b-stock .b-model-name small,.b-stock .b-color-head small,.b-stock .b-title :is(span,p) {color:var(--b-muted);font-size:var(--b-small)}
+  .b-stock .b-counts,.b-stock .b-model>small {grid-column:1/-1}
+  .b-stock .b-counts>span {display:grid;gap:2px}
+  .b-stock .b-model[data-short]>small,.b-stock .b-model[data-short] .b-counts>span:last-child b,.b-stock .is-shortage strong {color:var(--b-bad)}
+  .b-stock .b-model[data-short],.b-stock .b-size-card.is-shortage {border-left:3px solid var(--b-bad)}
+  #inventory.b-stock:not([data-focused]) .b-model-page {display:none}
+  #inventory.b-stock[data-focused] :is(.b-stock-nav,.b-list,.b-location,.b-point-label,.b-point-totals),
+  [data-b=inventory] .erp-main:has(.b-stock[data-focused])>.b-page {display:none}
+  #inventory.b-stock[data-focused] {grid-template-columns:minmax(0,1fr)}
+  .b-stock .b-model-page {display:grid;gap:10px;grid-column:1/-1}
+  .b-stock :is(.b-back,.b-history-return) {justify-self:start;scroll-margin-top:9px}
+  .b-stock :is(.b-detail,.b-execution-list,.b-execution,.b-color,.b-zero-disclosure) {display:grid;min-width:0;gap:12px}
+  .b-stock .b-detail-header {display:flex;align-items:center;gap:12px 30px;flex-wrap:wrap;justify-content:space-between}
+  .b-stock .b-detail-header .b-title {min-width:0;display:grid;gap:2px}
+  .b-stock .b-title p {margin:0}
+  .erp-shell[data-b] .b-stock .b-title h3 {font-size:var(--b-heading);font-weight:710}
+  .b-stock .b-product-balances {flex:1 1 270px;max-width:590px}
+  .b-stock .b-product-balances>div {display:grid}
+  .b-stock .b-execution,.b-stock .b-zero-disclosure {padding:14px}
+  .b-stock .b-execution-title,.b-stock .b-color-head {display:flex;gap:8px;align-items:baseline;justify-content:space-between;overflow-wrap:anywhere}
+  .b-stock .b-execution-title span {flex:none;color:var(--b-muted);font-size:var(--b-small)}
+  .b-stock .b-colors-jump {display:flex;gap:5px;overflow:auto}
+  .b-stock .b-colors-jump button {flex:none}
+  .b-stock .b-colors {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));gap:16px;align-items:start}
+  .b-stock .b-color {gap:7px;scroll-margin-top:16px}
+  .b-stock .b-color-head {padding:7px 9px;color:var(--b-ac);background:var(--b-bg);border-radius:7px}
+  .b-stock .b-size-grid {display:grid;gap:6px}
+  .b-stock .b-size-card {display:flex;align-items:center}
+  .b-stock .b-size-card button {cursor:pointer;display:grid;background:none;border:0;font:inherit;text-align:left;color:var(--b-ink);min-width:0;min-height:44px}
+  .b-stock .b-size-card .b-size-main {flex:1;grid-template-columns:minmax(50px,1fr) 3fr;align-items:center;gap:4px;padding:9px;overflow-wrap:anywhere}
+  .b-stock .b-size-values {display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+  .b-stock .b-size-values>span,.b-stock .b-size-label {display:grid;gap:2px;font-size:.76rem;color:var(--b-muted)}
+  .b-stock .b-size-values small {font:inherit}
+  .b-stock :is(.b-size-label strong,.b-size-values b) {font-size:1.05rem;color:var(--b-ink)}
+  .b-stock .b-size-free b {color:var(--b-ac)}
+  .b-stock .is-shortage .b-size-free b {color:var(--b-bad)}
+  .b-stock .b-size-card .b-history {display:flex;align-items:center;justify-content:center;color:var(--b-ac);font-size:var(--b-small);border-left:var(--b-stroke);padding:6px 9px}
+  .b-stock .b-history span {display:none}
+  .b-stock .b-zero-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));gap:5px}
+  .b-stock .b-zero-grid button {display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;background:var(--b-bg);border:var(--b-stroke);color:var(--b-ink);padding:8px}
+  .b-stock .b-history-return {order:-2}
+  .b-stock :is(.inventory-history-panel,.inventory-movement-panel,.inventory-arrival-finished,.operation-barcode-area,.inventory-stocktake-panel,.stocktake-e-start) {min-width:0;box-shadow:none;background:var(--b-paper);border-color:var(--b-line);color:var(--b-ink)}
+}
+@media screen and (max-width:960px) {
+  #inventory.b-stock[data-panel=overview] {grid-template-columns:minmax(0,1fr) auto;gap:7px}
+  #inventory.b-stock .b-find {grid-row:2;grid-column:1/-1}
+  #inventory.b-stock .b-refresh-point {grid-row:1;grid-column:2}
+  #inventory.b-stock .b-filter {grid-row:3;grid-column:1/-1}
+  #inventory.b-stock .b-filter button {flex:1}
+  #inventory.b-stock .b-tabs button {padding-inline:8px}
+  #inventory.b-stock .b-shortcuts {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+  #inventory.b-stock .b-shortcuts button {padding:5px 6px}
+  #inventory.b-stock .b-models {gap:8px}
+  #inventory.b-stock .b-point-totals {padding:8px 9px;gap:4px}
+  #inventory.b-stock .b-point-totals>div {display:grid;align-content:start}
+  #inventory.b-stock .b-point-totals summary {padding-block:7px}
+  #inventory.b-stock .b-model {padding:11px;gap:8px}
+  #inventory.b-stock .b-execution {padding:0;border:0}
+  #inventory.b-stock .b-detail {gap:16px}
+  #inventory.b-stock .b-size-main {padding:7px}
+}
+@media screen and (max-width:590px) {
+  #inventory.b-stock .b-shortcuts {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #inventory.b-stock .b-size-values {grid-template-columns:auto auto}
+  #inventory.b-stock .b-size-values>span {display:flex;align-items:baseline;gap:3px}
+  #inventory.b-stock .b-size-values .b-size-free {grid-row:1;grid-column:1/-1;justify-content:space-between}
+  #inventory.b-stock .b-size-values :not(.b-size-free)>b {font-size:.82rem}
+  #inventory.b-stock .b-size-values small {font-size:.72rem}
+  #inventory.b-stock .b-size-card .b-history {padding:4px}
+}

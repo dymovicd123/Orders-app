@@ -18,27 +18,27 @@ export function FinanceSection({ ctx }: { ctx: SectionContext }) {
   const periodApplies = !['cash', 'methods', 'dds'].includes(financeMode)
 
   return (
-    <article className="card wide sector-finance" id="finance" style={sectorStyle('finance')}>
-      <div className="card-label">Финансы</div>
+    <article className={ctx.designB?'b-finance':'card wide sector-finance'} id="finance" style={sectorStyle('finance')}>
+      {!ctx.designB && <div className="card-label">Финансы</div>}
 
       {ctx.salesChannelsEnabled && periodApplies && <SalesChannelSelector value={ctx.salesChannel} onChange={ctx.setSalesChannel}/>}
       {ctx.salesChannelsEnabled && !periodApplies && <div className="muted-note">Общий учёт компании</div>}
       {periodApplies ? (
         <MobileFold title={'Период · '+financeReportFilters.dateFrom.split('-').reverse().join('.')+' — '+financeReportFilters.dateTo.split('-').reverse().join('.')}>
-        <div className="orders-filter-panel finance-workspace-panel">
-          <div className="reports-filter-header">
+        <div className={ctx.designB?'b-range':'orders-filter-panel finance-workspace-panel'}>
+          <div className={ctx.designB?'b-presets':'reports-filter-header'}>
             <div>
               <h3>{singleDay ? 'День' : 'Период'}</h3>
               <div className="muted-note">{financeMode==='profitability'?'Период анализа прибыльности и расчёта чистой прибыли.':'Все операции ниже относятся именно к выбранным датам. Поздний ввод помечается отдельно.'}</div>
             </div>
-            <div className="reports-period-buttons" role="group" aria-label="Период финансов">
+            <div className={ctx.designB?'b-tabs b-periods':'reports-period-buttons'} role="group" aria-label="Период финансов">
               <button className="secondary compact" type="button" aria-pressed={singleDay} onClick={() => setFinanceReportFilters(getPeriodRange('today'))}>Выбрать день</button>
               <button className="secondary compact" type="button" onClick={() => setFinanceReportFilters(getPeriodRange('yesterday'))}>Вчера</button>
               <button className="secondary compact" type="button" onClick={() => setFinanceReportFilters(getPeriodRange('month'))}>Месяц</button>
               <button className="secondary compact" type="button" onClick={() => setFinanceReportFilters(getPeriodRange('year'))}>Год</button>
             </div>
           </div>
-          <div className="orders-filter-grid reports-main-filter-grid">
+          <div className={ctx.designB?'b-dates':'orders-filter-grid reports-main-filter-grid'}>
             {singleDay ? (
               <label>Дата<input type="date" value={financeReportFilters.dateFrom} onChange={(event) => setFinanceReportFilters({ dateFrom: event.target.value, dateTo: event.target.value })} /></label>
             ) : <>
@@ -67,7 +67,7 @@ export function FinanceSection({ ctx }: { ctx: SectionContext }) {
         </div>
       )}
 
-      {FinanceDashboardRenderer({...financeDashboardCtx,financeActive:ctx.active,performancePeriod:financeReportFilters,performanceChannel:ctx.salesChannelsEnabled?ctx.salesChannel:'all',financeReport: ctx.salesChannelsEnabled && (financeDashboardCtx.financeReport?.salesChannel || 'all')!==ctx.salesChannel ? null : financeDashboardCtx.financeReport})}
+      {FinanceDashboardRenderer({...financeDashboardCtx,designB:ctx.designB,canViewReports:ctx.canViewReports,financeActive:ctx.active,performancePeriod:financeReportFilters,performanceChannel:ctx.salesChannelsEnabled?ctx.salesChannel:'all',financeReport: ctx.salesChannelsEnabled && (financeDashboardCtx.financeReport?.salesChannel || 'all')!==ctx.salesChannel ? null : financeDashboardCtx.financeReport})}
     </article>
   )
 }

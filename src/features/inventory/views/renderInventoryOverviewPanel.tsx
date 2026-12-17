@@ -1,3 +1,4 @@
+import { Garment, ModelBalances, type useStockReturn } from '../../../design/Stock'
 import type { InventoryRenderContext } from './types'
 import '../../../styles/w8-1-stock-overview.css'
 import '../../../styles/w8-2-stock-workspace.css'
@@ -54,6 +55,9 @@ type PanelContext = Pick<InventoryRenderContext,
   | 'sourceLabel'
   | 'submitRoutineCycleCount'
 > & {
+  stockB?: boolean
+  focusModel?: boolean
+  stockReturn?: ReturnType<typeof useStockReturn>
   simpleStockSearch: string
   setSimpleStockSearch: (value: string) => void
   ensureSimpleStockCatalog: () => void
@@ -119,22 +123,23 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
     boutiqueQuantity: detail.source === 'boutique' ? detail.physical : 0, boutiqueReserved: detail.source === 'boutique' ? detail.reserved : 0, boutiqueAvailable: detail.source === 'boutique' ? detail.free : 0,
   })
 
-  const selectedGroup = simpleStockGroups.find((group: any) => group.key === simpleStockOpenProductKey) || simpleStockGroups[0] || null
+  const {stockB,focusModel,stockReturn} = ctx
+  const selectedGroup = simpleStockGroups.find((group: any) => group.key === simpleStockOpenProductKey) || (!stockB && simpleStockGroups[0]) || null
   const stockSourceName = sourceLabel(simpleStockSource)
   const resultScopeLabel = simpleStockSearch.trim() ? 'Результаты поиска по названиям' :
     simpleStockAvailabilityFilter === 'withStock' ? 'С учтённым наличием или резервом' : 'Активные модели каталога'
 
   return (
-    <div className="inventory-overview-panel inventory-calm-stock stock-v13-page stock-v14-page" style={inventoryPanelStyle('overview')}>
-                    <div className="inventory-calm-head warehouse-clean-stock-head stock-v14-heading">
-                      <div>
+    <div className={stockB?'b-overview':'inventory-overview-panel inventory-calm-stock stock-v13-page stock-v14-page'} style={inventoryPanelStyle('overview')}>
+                    <div className={stockB?'b-location':'inventory-calm-head warehouse-clean-stock-head stock-v14-heading'}>
+                      {!stockB && <div>
                         <h3>Остатки</h3>
                         <p>Выберите модель, цвет и размер. Количество показано по одной точке.</p>
-                      </div>
-                      <div className="stock-v14-location-tools">
-                        <div className="stock-v16-source-control">
-                          <strong className="stock-v16-source-label">Остатки какой точки?</strong>
-                          <div className="inventory-calm-source stock-v16-source-switch" role="group" aria-label="Точка остатков">
+                      </div>}
+                      <div className={stockB?'b-location-tools':'stock-v14-location-tools'}>
+                        <div className={stockB?'b-source':'stock-v16-source-control'}>
+                          {!stockB && <strong className="stock-v16-source-label">Остатки какой точки?</strong>}
+                          <div className={stockB?'b-tabs b-point':'inventory-calm-source stock-v16-source-switch'} role="group" aria-label="Точка остатков">
                             {[
                               { value: 'warehouse' as const, label: 'Склад' },
                               { value: 'boutique' as const, label: 'Бутик' },
@@ -142,20 +147,20 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                               <button key={entry.value} type="button" aria-pressed={simpleStockSource === entry.value}
                                 className={simpleStockSource === entry.value ? 'is-active' : ''}
                                 onClick={() => setSimpleStockSource(entry.value)}>
-                                {simpleStockSource === entry.value ? '✓ ' : ''}{entry.label}
+                                {!stockB && simpleStockSource === entry.value ? '✓ ' : ''}{entry.label}
                               </button>
                             ))}
                           </div>
                         </div>
-                        <button className="secondary compact stock-v14-refresh" type="button"
+                        <button className={stockB?'b-refresh-point':'secondary compact stock-v14-refresh'} type="button"
                           onClick={() => setSimpleStockSource(simpleStockSource)}
                           title={`Обновить остатки точки ${sourceLabel(simpleStockSource)}`}
                           aria-label={`Обновить остатки точки ${sourceLabel(simpleStockSource)}`}>↻ Обновить</button>
                       </div>
                     </div>
 
-                    <div className="stock-v14-summary-label"><strong>{sourceLabel(simpleStockSource)}</strong><span>Вся точка · поиск и список моделей не меняют эти числа</span></div>
-                    <div className="inventory-calm-summary" aria-label="Краткая сводка остатков">
+                    <div className={stockB?'b-point-label':'stock-v14-summary-label'}><strong>{sourceLabel(simpleStockSource)}</strong><span>Вся точка · поиск и список моделей не меняют эти числа</span></div>
+                    <div className={stockB?'b-point-totals':'inventory-calm-summary'} aria-label="Краткая сводка остатков">
                       <div className="is-primary"><span>Свободно</span><strong>{formatMoney(simpleStockSource === 'warehouse' ? simpleStockStats.warehouse : simpleStockStats.boutique)}</strong><small>можно использовать сейчас</small></div>
                       <div><span>На месте</span><strong>{formatMoney(simpleStockSource === 'warehouse' ? simpleStockStats.warehousePhysical : simpleStockStats.boutiquePhysical)}</strong><small>должно находиться в точке</small></div>
                       <div><span>В заказах</span><strong>{formatMoney(simpleStockSource === 'warehouse' ? simpleStockStats.warehouseReserved : simpleStockStats.boutiqueReserved)}</strong><small>уже отложено клиентам</small></div>
@@ -165,20 +170,21 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                       </details>
                     </div>
 
-                    <div className="stock-v13-browse catalog-master-detail" data-stock-browser="catalog-master-detail" data-focus-model={!!simpleStockOpenProductKey && selectedGroup?.key === simpleStockOpenProductKey}>
-                      <aside className="stock-v13-master" aria-label="Каталог моделей с остатками">
-                        <div className="stock-v13-master-head">
+                    <div className={stockB?'b-browser':'stock-v13-browse catalog-master-detail'} data-stock-browser="catalog-master-detail" data-focus-model={!!simpleStockOpenProductKey && selectedGroup?.key === simpleStockOpenProductKey}>
+                      <aside className={stockB?'b-list':'stock-v13-master'} aria-label="Каталог моделей с остатками">
+                        <div className={stockB?'b-result':'stock-v13-master-head'}>
                           <strong>{simpleStockGroups.length} {w8Plural(simpleStockGroups.length, 'модель', 'модели', 'моделей')}</strong>
                           <small>{resultScopeLabel}</small>
                         </div>
-                        <div className="stock-v14-master-controls">
-                          <div className="stock-v14-model-search">
+                        <div className={stockB?'b-controls':'stock-v14-master-controls'}>
+                          <div className={stockB?'b-find':'stock-v14-model-search'}>
+                            {stockB && <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.7" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg>}
                             <input type="text" value={simpleStockSearch} placeholder="Найти модель…"
                               aria-label="Поиск модели по названию"
                               onChange={(event) => setSimpleStockSearch(event.target.value)} />
                             {simpleStockSearch ? <button type="button" onClick={() => setSimpleStockSearch('')} aria-label="Очистить поиск">×</button> : null}
                           </div>
-                          <div className="stock-v14-simple-filters" role="group" aria-label="Какие модели показывать">
+                          <div className={stockB?'b-filter':'stock-v14-simple-filters'} role="group" aria-label="Какие модели показывать">
                             <button type="button" className={simpleStockAvailabilityFilter === 'withStock' ? 'is-active' : ''}
                               aria-pressed={simpleStockAvailabilityFilter === 'withStock'}
                               onClick={() => setSimpleStockAvailabilityFilter('withStock')}>С остатком</button>
@@ -189,7 +195,7 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                           {simpleStockCatalogLoading ? <small role="status">Загружаем полный каталог…</small> : null}
                           {simpleStockAvailabilityFilter === 'all' && simpleStockCatalogError ? <small role="alert">{simpleStockCatalogError}</small> : null}
                         </div>
-                        <div className="stock-v13-master-list" role="list">
+                        <div className={stockB?'b-models':'stock-v13-master-list'} role="list">
                           {simpleStockGroups.length ? simpleStockGroups.map((group: any) => {
                             const allRows = group.allRows || group.rows || []
                             const physical = allRows.reduce((sum: number, row: any) => sum + simpleStockPhysical(row), 0)
@@ -197,6 +203,18 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                             const free = allRows.reduce((sum: number, row: any) => sum + simpleStockQuantity(row), 0)
                             const active = allRows.filter((row: any) => stockRowHasBalance(simpleStockPhysical(row), simpleStockReserved(row), simpleStockQuantity(row))).length
                             const selected = selectedGroup?.key === group.key
+                            if (stockB) return <div role="listitem" key={group.key}>
+                              <button className="b-model" type="button" data-key={group.key} data-short={free<0 || physical<0 || undefined}
+                                onClick={event=>stockReturn?.open(event.currentTarget,group.key)}>
+                                <span className="b-garment"><Garment/></span>
+                                <span className="b-model-name"><strong>{group.productName}</strong>
+                                  <small>{active} из {allRows.length} поз. с остатком или резервом</small>
+                                </span>
+                                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m7 4 6 6-6 6"/></svg>
+                                <ModelBalances physical={formatMoney(physical)} reserved={formatMoney(reserved)} free={formatMoney(free)}/>
+                                {free<0 && <small>Не хватает для заказов · {formatMoney(Math.abs(free))}</small>}
+                              </button>
+                            </div>
                             return <button type="button" role="listitem" key={group.key}
                               className={`stock-v13-master-item ${selected ? 'is-selected' : ''} ${free < 0 ? 'has-shortage' : ''}`}
                               aria-current={selected ? 'true' : undefined}
@@ -218,16 +236,18 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                           }) : <div className="stock-v13-empty">Ничего не найдено. Попробуйте изменить поиск или фильтр.</div>}
                         </div>
                       </aside>
-                      <div className="stock-v13-detail-pane">
-                      <button type="button" className="secondary mobile-return" onClick={()=>{
+                      <div className={stockB?'b-model-page':'stock-v13-detail-pane'}>
+                      <button type="button" className={stockB?'b-back':'secondary mobile-return'} onClick={()=>{
+                        if (stockB) { stockReturn?.back(); return }
                         setSimpleStockOpenProductKey('')
                         requestAnimationFrame(()=>document.querySelector<HTMLElement>('.stock-v14-model-search input')?.scrollIntoView({block:'center',behavior:'instant'}))
                       }}>← Все модели</button>
-                        {selectedGroup ? <>
+                        {selectedGroup && (!stockB || focusModel) ? <>
                           {simpleStockCatalogLoading ? <p className="stock-v13-load-note" role="status">Загружаем варианты модели…</p> : null}
                           {simpleStockCatalogError ? <p className="stock-v13-load-note is-error" role="alert">{simpleStockCatalogError}</p> : null}
                           <StockBrowseDetail
                             key={`${simpleStockSource}-${selectedGroup.key}`}
+                            stockB={stockB}
                             group={selectedGroup}
                             sourceLabel={stockSourceName}
                             physical={simpleStockPhysical}
@@ -246,7 +266,7 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                               size: row.size,
                             })}
                           />
-                        </> : <div className="stock-v13-empty">Выберите модель из списка слева.</div>}
+                        </> : stockB ? null : <div className="stock-v13-empty">Выберите модель из списка слева.</div>}
                       </div>
                     </div>
 

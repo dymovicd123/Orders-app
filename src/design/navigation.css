@@ -1,0 +1,88 @@
+@media screen {
+  [data-b-shell] .b-bar,[data-b-shell] .b-bar nav,[data-b-shell] .b-account,
+  [data-b-shell] .b-brand,[data-b-shell] .b-tools,[data-b-shell] .b-status,[data-b-shell] .b-page {
+    display:flex;align-items:center;gap:var(--b-s)
+  }
+  [data-b-shell] .b-bar {
+    background:var(--b-paper);border-bottom:var(--b-stroke);padding:8px clamp(14px,3vw,50px);
+    gap:clamp(10px,2vw,32px);position:relative;z-index:61
+  }
+  [data-b-shell] .b-brand {font-size:1.18rem;font-weight:720;letter-spacing:-.04em}
+  [data-b-shell] .b-brand svg {color:var(--b-ac)}
+  [data-b-shell] .b-bar nav {gap:3px;flex:1}
+  [data-b-shell] .b-bar :is(a,button),[data-b-shell] .b-drawer :is(.b-link,.b-close,.b-person) {
+    display:flex;align-items:center;gap:7px;padding:8px clamp(9px,.9vw,17px);
+    background:transparent;color:var(--b-muted);border:0;border-radius:var(--b-radius);cursor:pointer;
+    text-decoration:none;min-height:var(--b-hit);box-shadow:none;font:600 .9rem/1.3 var(--b-type)
+  }
+  [data-b-shell] .b-bar [aria-current=page],[data-b-shell] .b-bar [aria-expanded=true],
+  [data-b-shell] .b-drawer .b-link.is-current {background:var(--b-active);color:var(--b-ac)}
+  [data-b-shell] .b-account {margin-left:auto;min-width:0}
+  [data-b-shell] .b-account button {color:var(--b-ac)}
+  [data-b-shell] .b-account button span {max-width:19ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  [data-b-shell] .b-bar nav svg {width:19px;height:19px}
+  [data-b-shell] .b-account .orders-theme-toggle {border-right:var(--b-stroke);border-radius:0}
+  [data-b-shell] .b-page {justify-content:space-between;min-height:44px}
+  [data-b-shell] .b-title {font:720 var(--b-heading)/1.15 var(--b-type);color:var(--b-ink);margin:0;letter-spacing:-.025em;overflow-wrap:anywhere}
+  [data-b-shell] .b-status {font-size:var(--b-small);color:var(--b-muted);order:-1}
+  [data-b-shell] .b-tools {flex-shrink:0}
+  [data-b-shell] .b-tools .b-profile-mobile {display:none}
+  [data-b-shell] .b-subtitle {max-width:84ch;margin-top:2px;color:var(--b-muted)}
+  [data-b-shell] .b-drawer,[data-b-shell] .b-curtain {display:none}
+  [data-b-shell] .b-curtain.is-visible {position:fixed;z-index:3000;inset:0;background:rgb(5 26 22 / .32);display:block;padding:0;border:0;border-radius:0;width:100%;height:100%}
+  [data-b-shell] .b-drawer.is-mobile-open {
+    position:fixed;display:block;inset:0 0 0 auto;width:min(445px,100%);background:var(--b-paper);
+    box-shadow:var(--b-shadow);z-index:3001;overflow:auto;overscroll-behavior:contain
+  }
+  [data-b-shell] .b-drawer-body {
+    display:grid;align-items:center;gap:14px;grid-template-columns:minmax(0,1fr) auto;
+    padding:calc(var(--b-l) + env(safe-area-inset-top)) var(--b-l) calc(var(--b-l) + env(safe-area-inset-bottom))
+  }
+  [data-b-shell] .b-mark {display:grid;place-items:center;color:var(--b-fg);background:var(--b-ac);width:38px;height:38px;border-radius:12px}
+  [data-b-shell] .b-brand-title {font-size:1rem}
+  [data-b-shell] .b-brand-subtitle,[data-b-shell] .b-footer,[data-b-shell] .b-name small {font:400 var(--b-small)/1.3 var(--b-type);letter-spacing:normal;color:var(--b-muted)}
+  [data-b-shell] .b-profile,[data-b-shell] .b-directory,[data-b-shell] .b-footer {grid-column:1/-1}
+  [data-b-shell] .b-profile {border:var(--b-stroke);padding:8px;border-radius:var(--b-radius)}
+  [data-b-shell] .b-profile>.card-label,[data-b-shell] .b-close>.mobile-nav-toggle-icon {display:none}
+  [data-b-shell] .b-person {width:100%;justify-content:space-between;text-align:left}
+  [data-b-shell] .b-name {display:grid;gap:2px;color:var(--b-ink);overflow-wrap:anywhere}
+  [data-b-shell] .b-settings:not([hidden]),[data-b-shell] .b-directory,.b-options-grid {
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px
+  }
+  [data-b-shell] .b-settings .orders-theme-toggle,[data-b-shell] .b-directory .b-crm,.b-options {grid-column:1/-1}
+  [data-b-shell] .b-directory .phone-menu-title {display:block;grid-column:1/-1;font-size:var(--b-small);color:var(--b-muted);margin:8px 0 2px;padding-bottom:6px;border-bottom:var(--b-stroke)}
+  [data-b-shell] .b-directory .b-link {color:var(--b-ink);min-width:0;overflow-wrap:anywhere;padding:9px 6px}
+  [data-b-shell] .b-directory .b-link svg {width:19px;flex:none;color:var(--b-ac)}
+  .b-options {min-width:0;border:var(--b-stroke);border-radius:10px;padding:0 7px;background:var(--b-paper);color:var(--b-ink)}
+  .b-options summary {min-height:42px;cursor:pointer;padding:10px 2px;font-weight:600;font-size:.88rem}
+  .b-options-grid {padding:0 0 7px}
+  .b-options-grid button {font-size:var(--b-small);padding:5px}
+  .b-options-grid button[aria-pressed=true] {color:var(--b-ac);background:var(--b-active)}
+  .erp-sidebar .b-options-grid {grid-template-columns:1fr}
+}
+@media screen and (min-width:821px) and (max-width:1140px) {
+  [data-b-shell] .b-account .orders-theme-toggle,[data-b-shell] .b-account button span {font-size:0;gap:0}
+  [data-b-shell] .b-bar {padding:7px 10px;gap:8px;flex-wrap:wrap}
+  [data-b-shell] .b-bar :is(a,button) {padding-inline:7px;gap:5px}
+  [data-b-shell] .b-status .hint {display:none}
+}
+@media screen and (max-width:820px) {
+  [data-b-shell] .b-bar {
+    display:block;position:fixed;inset:auto 0 0;z-index:73;
+    border-top:var(--b-stroke);border-bottom:0;padding:3px 4px calc(3px + env(safe-area-inset-bottom))
+  }
+  .phone-typing [data-b-shell] .b-bar,[data-b-shell] .b-bar :is(.b-extra,.b-brand,.b-account),
+  [data-b-shell] .b-status :is(.hint,.status-online),[data-b-shell] .b-refresh span,[data-b-shell] .b-subtitle {display:none}
+  [data-b-shell] .b-bar nav {gap:2px}
+  [data-b-shell] .b-bar nav :is(a:not(.b-extra),button) {
+    display:flex;flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:3px;
+    padding:4px 0;min-height:51px;text-align:center;overflow-wrap:anywhere
+  }
+  [data-b-shell] .b-bar nav span {font:600 clamp(.6875rem,2.9vw,.8125rem)/1.1 var(--b-type)}
+  [data-b-shell] .b-bar nav svg {width:21px;height:21px}
+  [data-b-shell] .b-tools,[data-b-shell] .b-status {gap:4px}
+  [data-b-shell] .b-tools {max-width:63%;flex-wrap:wrap;justify-content:flex-end}
+  [data-b-shell] .b-tools :is(.b-refresh,.b-profile-mobile) {display:grid;place-items:center;width:43px;padding:0;border:0;background:none}
+  [data-b-shell] .b-page {gap:3px}
+}
+@media print { .b-bar,.b-page,.b-curtain,.b-drawer,.b-fields,.b-stock-nav,.b-section-tabs,.b-back {display:none} }

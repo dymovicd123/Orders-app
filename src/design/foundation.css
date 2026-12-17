@@ -1,0 +1,104 @@
+/* Shared semantic palette. Only explicitly enrolled surfaces receive the tokens. */
+@media screen {
+  :is([data-b-shell],[data-b],[data-b-portal],.b-options) {
+    --b-bg:#f1f5f3; --b-paper:#fff; --b-ink:#122f2b; --b-muted:#536863; --b-ac:#006857;
+    --b-fg:#fff; --b-line:#d7e2dd; --b-active:#def4ec; --b-warn:#8a4c09; --b-bad:#ab3045;
+    --b-soft-bad:#fff0ee; --b-soft-warn:#fff5db; --b-shadow:0 10px 44px rgb(5 43 34 / .12);
+    --b-type:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+    --b-small:.8125rem; --b-body:.9375rem; --b-heading:clamp(1.25rem,1rem + .65vw,1.65rem);
+    --b-xs:4px; --b-s:8px; --b-m:12px; --b-l:16px; --b-xl:24px;
+    --b-radius:10px; --b-hit:42px; --b-stroke:1px solid var(--b-line);
+  }
+  [data-orders-theme="dark"] :is([data-b-shell],[data-b],[data-b-portal],.b-options) {
+    --b-bg:#0f1b18; --b-paper:#162622; --b-ink:#eff8f3; --b-muted:#adc3bb; --b-ac:#70dfbc;
+    --b-fg:#06291f; --b-line:#304c44; --b-active:#20453b; --b-warn:#ffd38c; --b-bad:#ffadad;
+    --b-soft-bad:#47262b; --b-soft-warn:#3c321d; --b-shadow:0 10px 44px rgb(0 0 0 / .34)
+  }
+  :is(main.erp-shell[data-b],[data-b-portal],.b-options) {
+    --app-mobile-accent:var(--b-ac); --app-mobile-bg:var(--b-paper); --app-mobile-panel:var(--b-paper);
+    --app-mobile-muted:var(--b-muted); --app-mobile-text:var(--b-ink); --app-mobile-line:var(--b-line);
+    --phone-gap:9px; --phone-radius:var(--b-radius);
+    font-family:var(--b-type); color:var(--b-ink); font-variant-numeric:tabular-nums;
+  }
+  :is([data-b-shell],[data-b],[data-b-portal]) :is(.b-surface,.b-settings,.b-orders,.b-stock,.b-report,.b-finance,.b-page,.b-bar,.b-drawer) {
+    min-width:0; max-width:100%; color:var(--b-ink); font:400 var(--b-body)/1.38 var(--b-type);
+    font-variant-numeric:tabular-nums; letter-spacing:normal;
+  }
+  :is(main[data-b], [data-b-portal], .b-options, .b-settings) :is(.secondary,.ghost,.primary,.b-primary,.danger,.danger-outline),
+  .b-options button,.b-tools button,.b-stock :is(.b-back,.b-history-return,.b-refresh-point,.b-filter button,.b-colors-jump button) {
+    font:600 .875rem/1.25 var(--b-type); min-height:var(--b-hit); min-width:0; padding:8px 13px;
+    display:inline-flex; align-items:center; justify-content:center; gap:6px; text-align:center; letter-spacing:normal;
+    box-shadow:none; background:var(--b-paper); color:var(--b-ac); border:var(--b-stroke); border-radius:var(--b-radius);
+    cursor:pointer; text-transform:none; white-space:normal; overflow-wrap:anywhere;
+  }
+  :is(.erp-shell[data-b],[data-b-portal]) :is(button.primary,button.b-primary) {
+    background:var(--b-ac); color:var(--b-fg); border-color:var(--b-ac)
+  }
+  :is(.erp-shell[data-b],[data-b-portal]) :is(button.danger,.danger-outline,button.danger-button) {
+    background:var(--b-soft-bad); color:var(--b-bad); border-color:currentColor
+  }
+  :is(.erp-shell[data-b],[data-b-portal]) :is(input:not([type=radio],[type=checkbox],[type=color],[type=range],[type=file],[type=hidden]),textarea,select) {
+    font:400 var(--b-body)/1.35 var(--b-type); min-height:var(--b-hit); min-width:0; max-width:100%;
+    border:var(--b-stroke); border-radius:var(--b-radius); padding:8px 11px; background:var(--b-paper); color:var(--b-ink); box-shadow:none;
+  }
+  :is(main[data-b],[data-b-portal]) :is(input[type=checkbox],input[type=radio]) {accent-color:var(--b-ac);width:18px;height:18px}
+  :is(main[data-b],[data-b-portal]) ::placeholder {color:var(--b-muted);opacity:1}
+  :is(main[data-b],.b-bar,.b-drawer,.b-options,[data-b-portal]) :is(a,button,input,select,summary,textarea):focus-visible {
+    outline:3px solid var(--b-ac); outline-offset:2px; scroll-margin-block:75px
+  }
+  :is(main[data-b],.b-options,.b-drawer,[data-b-portal]) :is(button:disabled,input:disabled,select:disabled) {opacity:.59;cursor:not-allowed}
+  :is(main[data-b],.b-options) :is(button.secondary.is-active,button.secondary[aria-pressed=true],button.is-active.b-refresh-point,.b-filter [aria-pressed=true],.b-options-grid button[aria-pressed=true]) {
+    background:var(--b-active); color:var(--b-ac); border-color:transparent
+  }
+  .erp-shell[data-b] .b-tabs {
+    display:flex; min-width:0; max-width:100%; align-items:stretch; gap:3px; border-bottom:var(--b-stroke);
+    overflow-x:auto; scrollbar-width:thin; scrollbar-color:var(--b-line) transparent; overscroll-behavior-inline:contain;
+  }
+  .erp-shell[data-b] .b-tabs :is(button:not(.b-primary),a) {
+    position:relative; display:flex; align-items:center; justify-content:center; gap:5px; cursor:pointer;
+    padding:7px 12px; min-height:var(--b-hit); flex:0 0 auto; color:var(--b-muted); background:none;
+    border:none; border-radius:0; box-shadow:none; font:600 .9rem/1.24 var(--b-type);
+    text-decoration:none; text-align:center; white-space:nowrap; outline-offset:-3px
+  }
+  .erp-shell[data-b] .b-tabs button:not(.b-primary):is(.is-active,[aria-pressed=true]) {color:var(--b-ac);background:none}
+  .erp-shell[data-b] .b-tabs button:not(.b-primary):is(.is-active,[aria-pressed=true])::after {
+    content:"";position:absolute;inset:auto 1px 0;height:3px;background:var(--b-ac);border-radius:2px
+  }
+  .erp-shell[data-b] :is(.b-surface,.b-days,.b-fields>div,.b-metric,.b-execution,.b-size-card,.b-model) {
+    min-width:0; background:var(--b-paper); border:var(--b-stroke); border-radius:var(--b-radius); box-shadow:none
+  }
+  .erp-shell[data-b] :is(.muted-note,.mini-panel-note,.b-name small,.b-subtitle) {color:var(--b-muted);font-size:var(--b-small);line-height:1.36}
+  .erp-shell[data-b] :is(.b-orders,.b-stock,.b-report,.b-finance) :is(h2,h3,h4) {
+    margin:0; color:var(--b-ink); font:680 1.0625rem/1.26 var(--b-type); overflow-wrap:anywhere
+  }
+  .erp-shell[data-b] :is(.table-shell,.linked-table-scroll) {border:0;box-shadow:none;border-radius:0;max-width:100%}
+  .erp-shell[data-b] table.data-table {border-spacing:0;border-collapse:separate; font-variant-numeric:tabular-nums; color:var(--b-ink)}
+  .erp-shell[data-b] .data-table :is(th,td) {border:0;border-bottom:var(--b-stroke);font:400 .875rem/1.35 var(--b-type);color:var(--b-ink);background:var(--b-paper);padding:11px 9px;vertical-align:top}
+  .erp-shell[data-b] .data-table th {font-weight:620;color:var(--b-muted);background:var(--b-bg);font-size:var(--b-small);vertical-align:middle}
+  .erp-shell[data-b] .data-table :is(.num,[data-col=total],[data-col=received],[data-col=debt]) {font-variant-numeric:tabular-nums;text-align:right}
+  .erp-shell[data-b] .data-table tr:is(.row-active,.total-row)>td {background:var(--b-active);font-weight:650}
+  .erp-shell[data-b] :is(.status-pill,.soft-badge,.b-quantity,.order-item-source-badge) {font-size:var(--b-small);color:var(--b-muted);border:0;border-radius:7px;padding:3px 7px;background:var(--b-bg);line-height:1.4;overflow-wrap:anywhere}
+  .erp-shell[data-b] :is(.status-online,.success-soft,.success.app-alert,.workshop-readiness-pill.is-ready) {color:var(--b-ac);background:var(--b-active)}
+  .erp-shell[data-b] :is(.status-warning,.warning-soft,.warning-card,.workshop-readiness-pill.is-pending) {color:var(--b-warn);background:var(--b-soft-warn)}
+  .erp-shell[data-b] :is(.status-offline,.error,.danger-card,.history-load-state.is-error,.stock-v13-load-note.is-error) {color:var(--b-bad);background:var(--b-soft-bad)}
+  .erp-shell[data-b] :is(.empty-state,.b-results .history-load-state,.stock-v13-empty,.stock-v13-load-note,.mobile-read) {
+    padding:var(--b-xl);border:var(--b-stroke);border-radius:var(--b-radius);background:var(--b-bg);color:var(--b-muted);text-align:center;white-space:normal
+  }
+  .erp-shell[data-b] :is(.app-alert,.modal-card,[role=dialog]:not(.b-drawer),.phone-menu,.mobile-columns),[data-b-portal] [role=dialog] {
+    border:var(--b-stroke);border-radius:14px;box-shadow:var(--b-shadow);padding:var(--b-l)
+  }
+  .erp-shell[data-b] :is(.modal-card,[role=dialog]:not(.b-drawer),.phone-menu,.mobile-columns),[data-b-portal] [role=dialog] {
+    color:var(--b-ink);background:var(--b-paper);min-width:0;overflow-wrap:anywhere;
+  }
+  .erp-shell[data-b] :is(.modal-head,.modal-actions,.modal-footer) {background:var(--b-paper);border-color:var(--b-line);gap:var(--b-s);flex-wrap:wrap}
+  .erp-shell[data-b] :is(.modal-card,.inventory-calm-detail) {max-height:calc(var(--phone-height,100dvh) - 24px);overscroll-behavior:contain}
+}
+@media screen and (max-width:820px) {
+  :is([data-b-shell],[data-b],[data-b-portal]) {--b-hit:44px}
+  .erp-shell[data-b] .b-tabs :is(button:not(.b-primary),a) {padding-inline:9px}
+}
+@media (hover:hover) {
+  :is(.erp-shell[data-b],.b-drawer,.b-bar) :is(button:enabled,a):hover {filter:brightness(.95)}
+  .erp-shell[data-b] :is(.b-model,.b-size-card,.b-options button):hover {border-color:var(--b-ac)}
+  .erp-shell[data-b] .data-table tbody tr:hover td {background:var(--b-bg)}
+}

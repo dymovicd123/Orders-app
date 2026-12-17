@@ -1,4 +1,6 @@
 import {currentDetail,setHistoryDetail} from '../../components/mobile/orderHistory'
+import {useDesign} from '../../design/Workspace'
+import {useDesktopColumns} from '../../design/Columns'
 import {useOrderColumns} from '../../components/mobile/OrderColumns'
 import {usePhone} from '../../components/mobile/MobileWorkspace'
 import {OrderCreativeCorrectionModal} from '../target/CreativePicker'
@@ -19,6 +21,8 @@ type SectionContext = OrderTableSectionContext
 
 export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
   const phone=usePhone()
+  const {orders: designB}=useDesign()
+  const desktop=useDesktopColumns(ctx.draftUserId,ctx.wholesaleMode,ctx.hideWholesaleMargin)
   const [detailTab,setDetailTab]=useState<'items'|'payments'|'info'|'history'>('items')
   const {mode:mobileMode, columns, picker}=useOrderColumns(ctx.wholesaleMode?'wholesale':ctx.kaspiMode?'kaspi':'retail',ctx.draftUserId,ctx.hideWholesaleMargin)
   const [mobileOrderId,setMobileOrderId]=useState<number|null>(()=>currentDetail(ctx.draftUserId))
@@ -264,16 +268,16 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                               <small>{order.retained_summary_text || 'Детальные строки заказа очищены после сохранения сводки.'}</small>
                             </div>
                           ) : (
-                            <div className="order-items-inline">
+                            <div className={designB&&!kaspiMode?'b-products':'order-items-inline'}>
                               {itemSummary.lines.map((line, index) => (
-                                <div className="order-item-chip order-item-card" key={`${order.id}-summary-item-${index}`}>
-                                  <div className="order-item-card-head">
+                                <div className={designB&&!kaspiMode?'b-product':'order-item-chip order-item-card'} key={`${order.id}-summary-item-${index}`}>
+                                  <div className={designB&&!kaspiMode?'b-product-title':'order-item-card-head'}>
                                     <strong>{line.productName}</strong>
-                                    <span className="order-item-quantity-badge">× {line.quantity}</span>
+                                    <span className={designB&&!kaspiMode?'b-quantity':'order-item-quantity-badge'}>× {line.quantity}</span>
                                   </div>
-                                  {line.details ? <span className="order-item-card-details">{line.details}</span> : null}
+                                  {line.details ? <span className={designB&&!kaspiMode?'b-attributes':'order-item-card-details'}>{line.details}</span> : null}
                                   <small className={`order-item-shipment-status is-${shipmentLinesByItemIndex.get(index)?.state || 'unknown'}`}>{shipmentLinesByItemIndex.get(index)?.label || 'Не участвует в отправке'}</small>
-                                  <div className="order-item-chip-meta">
+                                  <div className={designB&&!kaspiMode?'b-product-meta':'order-item-chip-meta'}>
                                     <span className={`order-item-source-badge source-${normalizeSuggestion(line.source) === 'ЦЕХ' ? 'workshop' : normalizeSuggestion(line.source) === 'БУТИК' ? 'boutique' : 'warehouse'}`}>{line.source}</span>
                                     {line.isWorkshop ? (
                                       <span className={`workshop-readiness-pill ${line.workshopReady ? 'is-ready' : 'is-pending'}`}>
@@ -297,11 +301,11 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                                     : 'Отменён до отправки · без физического прихода'
                                 return <div className="order-item-chip order-item-card is-return-history"
                                   key={`${order.id}-returned-${item.orderItemId}-${index}`}>
-                                  <div className="order-item-card-head">
+                                  <div className={designB&&!kaspiMode?'b-product-title':'order-item-card-head'}>
                                     <strong>{item.productName}</strong>
-                                    <span className="order-item-quantity-badge">× {item.quantity}</span>
+                                    <span className={designB&&!kaspiMode?'b-quantity':'order-item-quantity-badge'}>× {item.quantity}</span>
                                   </div>
-                                  {details?<span className="order-item-card-details">{details}</span>:null}
+                                  {details?<span className={designB&&!kaspiMode?'b-attributes':'order-item-card-details'}>{details}</span>:null}
                                   <small className={`order-item-history-status ${item.physicallyReturned?'is-returned':'is-cancelled'}`}>
                                     {status}
                                   </small>
@@ -570,7 +574,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     if(detail)return <section className="mobile-order-screen" aria-label="Подробности заказа">
       <div className="mobile-order-summary"><div className="mobile-order-person"><div><h2>{order.customer_name||'Заказ без имени клиента'}</h2><small>{formatDateShort(order.order_date)}{!wholesaleMode&&order.manager_name?' · '+order.manager_name:''}</small></div><span className="mobile-order-stage">{retainedOnly?'История':archived||projection.deleted?projection.lifecycleLabel:fullyShipped?'Отправлен':shipmentDisplay.label}</span></div>
       {order.customer_phone&&<a className="mobile-order-phone" href={'tel:'+order.customer_phone}>{order.customer_phone}</a>}
-      <div className="mobile-order-money"><div><small>Сумма</small><strong>{formatMoney(order.total_amount)}</strong></div><div><small>Получено</small><strong>{formatMoney(projection.receivedAmount)}</strong></div><div><small>Долг</small><strong>{formatMoney(projection.debtAmount)}</strong></div></div>
+      <div className={designB&&!kaspiMode?'b-money':'mobile-order-money'}><div><small>Сумма</small><strong>{formatMoney(order.total_amount)}</strong></div><div><small>Получено</small><strong>{formatMoney(projection.receivedAmount)}</strong></div><div><small>Долг</small><strong>{formatMoney(projection.debtAmount)}</strong></div></div>
       <div className="mobile-order-state-note">{projection.paymentLabel}{projection.workshopLabel?' · '+projection.workshopLabel:''}{projection.refundAmount>0?' · Возврат '+formatMoney(projection.refundAmount):''}</div></div>
       <section className="mobile-order-command" aria-label="Действия с заказом">
         {order.delivery_type&&<p>{[order.delivery_type,order.city].filter(Boolean).join(' · ')}</p>}
@@ -581,7 +585,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
         </div>}
         <details className="phone-secondary"><summary>Изменить, вернуть и другие действия</summary>{actionsContent}</details>
       </section>
-      <div className="mobile-detail-tabs" role="group" aria-label="Подробности заказа">{([['items','Товары'],['payments','Оплаты'],['info','Детали'],['history','История']] as const).map(([id,label])=><button type="button" key={id} aria-pressed={detailTab===id} onClick={()=>setDetailTab(id)}>{label}{id==='items'?' · '+fullItemCount:''}</button>)}</div>
+      <div className={designB&&!kaspiMode?'b-tabs b-details-nav':'mobile-detail-tabs'} role="group" aria-label="Подробности заказа">{([['items','Товары'],['payments','Оплаты'],['info','Детали'],['history','История']] as const).map(([id,label])=><button type="button" key={id} aria-pressed={detailTab===id} onClick={()=>setDetailTab(id)}>{label}{id==='items'?' · '+fullItemCount:''}</button>)}</div>
       <div className="mobile-detail-content">{detailTab==='history'?<div className="mobile-order-info">
         <div><small>Создан</small><strong>{order.order_date}</strong></div>
         {order.shipping_date&&<div><small>Отправка</small><strong>{order.shipping_date}</strong></div>}
@@ -632,7 +636,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                             ) : null}
                           </div>
                         </td>
-                        <td data-col="debt" data-label="Долг">{formatMoney(projection.debtAmount)}</td>
+                        <td data-col="debt" data-label="Долг" data-due={projection.debtAmount>0||undefined}>{formatMoney(projection.debtAmount)}</td>
                         {wholesaleMode && !hideWholesaleMargin && <td data-col="margin" data-label="Себестоимость / прибыль">{marginContent}</td>}
                         <td data-col="status" data-label="Статус">
                           <div className="order-mobile-status"><span className={retainedOnly||archived||projection.deleted?'mobile-status-neutral':fullyShipped?'mobile-status-sent':'mobile-status-neutral'}>{retainedOnly?'История':archived||projection.deleted?projection.lifecycleLabel:fullyShipped?'Отправлен':shipmentDisplay.state==='partial'?(mobileMode==='delivery'||(mobileMode==='custom'&&columns.length===3)?'Выдана часть':shipmentDisplay.label):projection.workshopPending?'В цехе':shipmentDisplay.label==='Не отправлен' && (mobileMode==='delivery'||(mobileMode==='custom'&&columns.length===3))?'Ждёт отправки':shipmentDisplay.label}</span>{!retainedOnly&&!archived&&!projection.deleted&&<small className={projection.debtAmount>0?'mobile-status-debt':''}>{projection.paymentLabel}</small>}{!retainedOnly&&projection.hasCommittedDownstreamOperation&&<small>{projection.hasCommittedExchange?'Обмен':'Возврат'}</small>}</div><div className="order-desktop-copy">{retainedOnly ? (
@@ -656,9 +660,9 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
   const kaspiAverageCheck = summary.count > 0 ? Math.round(summary.total / summary.count) : 0
 
   return (
-    <article className={`card wide sector-${workspaceSector}`} id={wholesaleMode?'wholesale-orders-table':kaspiMode ? 'kaspi-orders' : 'orders'} style={{ ...sectorStyle(workspaceSector), ...(wholesaleMode ? orderPanelStyle('wholesale-list') : kaspiMode ? (orderPanel === 'list' ? {} : { display: 'none' }) : orderPanelStyle('list')) }}>
-              <div className="card-label">{wholesaleMode?'Оптовые заказы':kaspiMode ? 'Kaspi-заказы' : 'Таблица заказов'}</div>
-              {wholesaleMode?null:<div className="card-meta">{kaspiMode ? 'Заказы Kaspi по выбранным фильтрам.' : 'Заказы по выбранному периоду и фильтрам.'}</div>}
+    <article className={designB&&!kaspiMode?'b-orders':`card wide sector-${workspaceSector}`} id={wholesaleMode?'wholesale-orders-table':kaspiMode ? 'kaspi-orders' : 'orders'} style={{ ...sectorStyle(workspaceSector), ...(wholesaleMode ? orderPanelStyle('wholesale-list') : kaspiMode ? (orderPanel === 'list' ? {} : { display: 'none' }) : orderPanelStyle('list')) }}>
+              {(!designB||kaspiMode)&&<div className="card-label">{wholesaleMode?'Оптовые заказы':kaspiMode ? 'Kaspi-заказы' : 'Таблица заказов'}</div>}
+              {wholesaleMode||designB&&!kaspiMode?null:<div className="card-meta">{kaspiMode ? 'Заказы Kaspi по выбранным фильтрам.' : 'Заказы по выбранному периоду и фильтрам.'}</div>}
               {wholesaleMode ? null : kaspiMode ? (
                 <div className="orders-finance-summary-shell">
                   <div className="orders-finance-summary-head">
@@ -739,7 +743,8 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                   <span>Таблица заказов остаётся доступной; сводка появится автоматически.</span>
                 </div>
               )}
-              <div ref={mobileListRef} className={'mobile-order-workspace'+(mobileOrder?' mobile-order-detail-open':'')} data-mobile-mode={mobileMode} data-columns={columns.join(" ")} data-count={columns.length}>
+              {designB&&!phone&&!kaspiMode&&desktop.picker}
+              <div data-desktop-off={designB&&!kaspiMode&&!phone?desktop.hidden:undefined} ref={mobileListRef} className={'mobile-order-workspace'+(mobileOrder?' mobile-order-detail-open':'')} data-mobile-mode={mobileMode} data-columns={columns.join(" ")} data-count={columns.length}>
               <div className="mobile-order-tools">{mobileOrder?<><button type="button" className="secondary compact" onClick={()=>openMobileOrder(null)}>← К заказам</button><strong className="mobile-detail-id">{mobileOrder.external_id}</strong></>:picker}</div>
               {!mobileOrder&&mobileMode==='all'&&<p className="mobile-order-scroll-note">Листайте таблицу в стороны · номер заказа закреплён</p>}
               {mobileOrder?renderOrder(mobileOrder,true):<LinkedTableScroll className="orders-table-shell" ariaLabel="Горизонтальная прокрутка таблицы заказов">

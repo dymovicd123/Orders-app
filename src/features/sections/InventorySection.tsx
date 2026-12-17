@@ -1,3 +1,5 @@
+import { useDesign } from '../../design/Workspace'
+import { useStockReturn } from '../../design/Stock'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { selectStockOverviewModels } from '../inventory/stockOverviewSelectors'
 import { loadOperationStockSources } from '../inventory/loadOperationStockSources'
@@ -2159,6 +2161,10 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     </div>
   )
 
+  const {inventory: stockDesign} = useDesign()
+  const stockB = stockDesign && ['overview','movement','history'].includes(inventoryPanel)
+  const stockReturn = useStockReturn(stockB && activeSector==='inventory', inventoryPanel, simpleStockOpenProductKey, simpleStockSource,
+    openSimpleStockProduct, () => openInventoryPanel('overview'), () => setSimpleStockDetail(null), !!simpleStockDetail)
   const inventoryModuleVisible = activeSector === 'inventory'
 
   // Step 190.6E: these legacy controller hook values are intentionally retained to preserve accepted hook order;
@@ -2324,14 +2330,17 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     (row: any) => row.source === simpleStockSource && row.data?.ok === true
   ) && (simpleStockSourceRefresh?.source !== simpleStockSource || simpleStockSourceRefresh.status === 'ready')
 
+  const focusModel = stockB && inventoryPanel==='overview' && !!simpleStockOpenProductKey &&
+    simpleStockGroups.some(group=>'key' in group && group.key===simpleStockOpenProductKey) && simpleStockSnapshotReady
   return (
-    <section className="card wide sector-inventory unified-inventory" id="inventory" style={inventoryModuleVisible ? undefined : { display: 'none' }}>
-              <div className="inventory-compact-title">
+    <section className={stockB?'b-stock':'card wide sector-inventory unified-inventory'} data-panel={inventoryPanel} data-focused={focusModel||undefined} id="inventory" style={inventoryModuleVisible ? undefined : { display: 'none' }}>
+              {!stockB && <div className="inventory-compact-title">
                 <div className="card-label">Склад</div>
-              </div>
-
-              <div className="warehouse-w2-navigation" data-w2-human-warehouse="task-navigation" data-cleanup-navigation="true">
-                <div className={'warehouse-w2-primary'+(mobileWarehouseMore?' warehouse-mobile-expanded':'')} aria-label="Разделы склада">
+              </div>}
+              {stockB && inventoryPanel==='history' && historyVariantFilter && simpleStockOpenProductKey &&
+                <button type="button" className="b-history-return" onClick={stockReturn.backFromHistory}>← {historyVariantFilter.productName} · К модели</button>}
+              <div className={stockB?'b-stock-nav':'warehouse-w2-navigation'} data-w2-human-warehouse="task-navigation" data-cleanup-navigation="true">
+                <div className={(stockB?'b-tabs b-stock-tabs':'warehouse-w2-primary')+(mobileWarehouseMore?' warehouse-mobile-expanded':'')} aria-label="Разделы склада">
                   {[
                     { value: 'overview' as const, label: 'Остатки', hint: 'Что сейчас есть на складе и в бутике' },
                     ...(isAdmin ? [{ value: 'catalog' as const, label: 'Товары', hint: 'Каталог, цвета, размеры и характеристики' },
@@ -2351,10 +2360,10 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                   ))}
                   <button type="button" className="warehouse-mobile-more" aria-expanded={mobileWarehouseMore} onClick={()=>setMobileWarehouseMore(v=>!v)}><strong>{mobileWarehouseMore?'Свернуть':'Ещё на складе'}</strong></button>
                 </div>
-                {(mobileWarehouseMore||inventoryPanel==='overview')&&<div className="phone-operations">
+                {(mobileWarehouseMore||inventoryPanel==='overview')&&<div className={stockB?'b-shortcuts':'phone-operations'}>
                   {([['arrival','Приход'],['transfer','Перемещение'],['writeoff','Списание'],['manual_set','Корректировка']] as const)
                     .filter(([id])=>isAdmin||id!=='arrival').map(([id,label])=>
-                    <button type="button" className="secondary" key={id} disabled={inventoryMovementBusy} onClick={async()=>{
+                    <button type="button" className={stockB&&id==='arrival'?'b-primary':'secondary'} key={id} disabled={inventoryMovementBusy} onClick={async()=>{
                       if(inventoryDraft.movementType!==id){
                         if(arrivalCompletion){openInventoryPanel('movement');setMobileWarehouseMore(false);return}
                         if((inventoryArrivalSummary.rows||inventoryDraft.comment||inventoryDraft.items.some((i:any)=>i.variantId||i.touched))
@@ -2506,6 +2515,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
       })}
     
               {simpleStockSnapshotReady ? renderInventoryOverviewPanel({
+        stockB, stockReturn, focusModel,
         SmartPickerInput,
         applyQuickStocktake,
         cycleCountBusy,
@@ -2520,7 +2530,10 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
         isAdmin,
         openInventoryPanel,
         openOrderFromFinance,
-        openSimpleStockHistory,
+        openSimpleStockHistory: (detail: Parameters<typeof openSimpleStockHistory>[0]) => {
+          if (focusModel) stockReturn.fromModel()
+          openSimpleStockHistory(detail)
+        },
         openSimpleStockRowsDetail,
         productCategoryLabel,
         quickStocktakeBusy,

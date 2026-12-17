@@ -97,7 +97,9 @@ import './styles/192c-arrival-recovery.css'
 import './styles/195-kaspi-orders.css'
 import './styles/197-compact-workspace.css'
 import './styles/198-mobile-app.css'
-import { MobileWorkspaceNav, mobileWorkspaceItems } from './components/MobileWorkspaceNav'
+import { Design, DesignSwitch, WorkspaceBar, UserIcon, useWorkspaceDesign } from './design/Workspace'
+import './design/index.css'
+import { mobileWorkspaceItems, MobileNavIcon } from './components/MobileWorkspaceNav'
 
 
 
@@ -226,6 +228,7 @@ function App() {
   }, [])
 
   const [returnedItemResolutionEventId, setReturnedItemResolutionEventId] = useState<number | null>(null)
+  const design = useWorkspaceDesign(authUser?.id)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false)
   const [authHasUsers, setAuthHasUsers] = useState(true)
@@ -3671,8 +3674,18 @@ function removeDebtPayment(index: number) {
   if(activeSector==='crm'&&canUseCrm(authUser))return <Suspense fallback={<main className="auth-shell">Загрузка CRM…</main>}><CrmSection actorId={authUser.id} key={authUser.id} apiFetch={apiFetch} isAdmin={isAdmin} userName={authUser.displayName||authUser.login} initialLeadId={crmReturnLeadId} onInitialLeadOpened={()=>setCrmReturnLeadId(null)} onCreateOrder={openCrmOrder} onOpenOrder={(order:CrmOrderTarget)=>void openClientOrder(order)} accountControls={<><ThemeToggle/><button className="secondary compact" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary compact" onClick={()=>void logout()}>Выйти</button></>}/></Suspense>
 
   if(wholesaleOnly&&activeSector==='orders'&&['list','create','zammler','activity'].includes(orderPanel))return <main className="auth-shell" role="status">Открываем оптовые заказы…</main>
+  const {shell, orders: ordersB, inventory, finance} = design.flags
+  const scope = (activeSector === 'orders' && ordersB && !['create','wholesale-create','edit'].includes(orderPanel)) ? 'orders'
+    : activeSector === 'inventory' && inventory && ['overview','history','movement'].includes(inventoryPanel) ? 'inventory'
+    : activeSector === 'finance' && finance && ['summary','payments','returns','debts'].includes(financeMode) ? 'finance'
+    : activeSector === 'reports' && finance && !['leads','callCentre'].includes(financeReportType) ? 'report'
+    : undefined
+  const profile = authUser.displayName || authUser.managerName || authUser.login
+  const openProfile = () => { setAccountSettingsOpen(true); setMobileNavOpen(true) }
+  const menuClass = (legacy: string, next: string) => shell ? next : legacy
   return (
-    <main className="erp-shell" data-sector={activeSector}>
+    <Design.Provider value={design.flags}>
+    <main className="erp-shell" data-sector={activeSector} data-b-shell={shell || undefined} data-b={scope}>
       <TableDragScrollManager />
       <div className="global-alert-stack" aria-live="assertive" aria-atomic="true">
         {error ? (
@@ -3689,17 +3702,18 @@ function removeDebtPayment(index: number) {
         ) : null}
       </div>
       <DatabaseStorageWarning maintenance={storageMaintenance} />
-      <aside className={`erp-sidebar ${mobileNavOpen ? 'is-mobile-open' : ''}`.trim()}>
-        <div className="erp-sidebar-scroll" tabIndex={0} aria-label="Навигация и режим доступа">
-        <div className="erp-brand">
-          <div className="erp-brand-mark">S</div>
+      <aside role={shell?'dialog':undefined} aria-modal={shell||undefined} aria-label={shell?'Разделы и профиль':undefined}
+        className={`${menuClass('erp-sidebar','b-drawer')} ${mobileNavOpen ? 'is-mobile-open' : ''}`.trim()}>
+        <div className={menuClass('erp-sidebar-scroll','b-drawer-body')} tabIndex={0} aria-label="Навигация и режим доступа">
+        <div className={menuClass('erp-brand','b-brand')}>
+          <div className={menuClass('erp-brand-mark','b-mark')}>S</div>
           <div>
-            <div className="erp-brand-title">Система заказов</div>
-            <div className="erp-brand-subtitle">Продажи · склад · цех</div>
+            <div className={menuClass('erp-brand-title','b-brand-title')}>Система заказов</div>
+            <div className={menuClass('erp-brand-subtitle','b-brand-subtitle')}>Продажи · склад · цех</div>
           </div>
         </div>
         <button
-          className="mobile-nav-toggle"
+          className={menuClass('mobile-nav-toggle','b-close')}
           type="button"
           aria-expanded={mobileNavOpen}
           aria-controls="primary-workspace-navigation"
@@ -3711,16 +3725,17 @@ function removeDebtPayment(index: number) {
         </button>
 
 
-        <div className="erp-sidebar-card access-role-card">
+        <div className={menuClass('erp-sidebar-card access-role-card','b-profile')}>
           <div className="card-label">Аккаунт</div>
-          <div className="access-role-control">
-            <button type="button" className="account-settings-toggle" aria-expanded={accountSettingsOpen}
+          <div className={menuClass('access-role-control','b-identity')}>
+            <button type="button" className={menuClass('account-settings-toggle','b-person')} aria-expanded={accountSettingsOpen}
               aria-controls="workspace-account-settings" onClick={() => setAccountSettingsOpen(open => !open)}>
-              <span className="account-settings-identity"><strong>{authUser.displayName || authUser.managerName || authUser.login}</strong><small>Мой профиль · тема и пароль</small></span>
+              <span className={menuClass('account-settings-identity','b-name')}><strong>{authUser.displayName || authUser.managerName || authUser.login}</strong><small>Мой профиль · тема и пароль</small></span>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
             </button>
-            <div className="access-role-actions" id="workspace-account-settings" hidden={!accountSettingsOpen}>
+            <div className={menuClass('access-role-actions','b-settings')} id="workspace-account-settings" hidden={!accountSettingsOpen}>
               <ThemeToggle/>
+              <DesignSwitch settings={design} available={id=>id==='shell'||(wholesaleMenu(id)&&canSeeWorkspaceMenuItem(accessRole,id))}/>
               {isAdmin ? (
                 <>
                   <button className="secondary compact" type="button" onClick={() => { setAccountSettingsOpen(false); setMobileNavOpen(false); storageMaintenance.openPanel() }}>
@@ -3742,34 +3757,34 @@ function removeDebtPayment(index: number) {
           </div>
         </div>
 
-        <nav className="erp-primary-nav" id="primary-workspace-navigation" aria-label="Основные разделы">
-          {canUseCrm(authUser)&&<a href="#crm" className="erp-primary-nav-button crm-workspace-link" onClick={()=>setMobileNavOpen(false)}><span className="erp-nav-icon">▧</span><span>Перейти в CRM</span><span className="crm-switch-arrow">↗</span></a>}
+        <nav className={menuClass('erp-primary-nav','b-directory')} id="primary-workspace-navigation" aria-label="Основные разделы">
+          {canUseCrm(authUser)&&<a href="#crm" className={menuClass('erp-primary-nav-button crm-workspace-link','b-link b-crm')} onClick={()=>setMobileNavOpen(false)}>{shell ? <MobileNavIcon name="crm"/> : <span className="erp-nav-icon">▧</span>}<span>Перейти в CRM</span><span className="crm-switch-arrow">↗</span></a>}
           {workspaceModules.filter((module) => wholesaleMenu(module.id)&&canSeeWorkspaceMenuItem(accessRole, module.id)).map((module,index,list) => (
             <Fragment key={module.id}>
             {(index===0||menuGroup(list[index-1].id)!==menuGroup(module.id))&&<strong className="phone-menu-title">{menuGroup(module.id)}</strong>}
             {!(wholesaleOnly&&module.id==='orders')&&<a
               key={module.id}
-              className={`erp-primary-nav-button ${module.status === 'planned' ? 'is-planned' : ''} ${(module.id === 'dashboard' ? activeSector === 'overview' : module.id === activeSector && !(module.id==='orders'&&inWholesaleWorkspace)) ? 'is-current' : ''}`}
+              className={`${menuClass('erp-primary-nav-button','b-link')} ${module.status === 'planned' ? 'is-planned' : ''} ${(module.id === 'dashboard' ? activeSector === 'overview' : module.id === activeSector && !(module.id==='orders'&&inWholesaleWorkspace)) ? 'is-current' : ''}`}
               href={module.href}
               title={module.note}
               onClick={() => {setMobileNavOpen(false);if(module.id==='orders'&&inWholesaleWorkspace){setWholesaleWorkspace(false);setWholesaleOrder(null);setSelectedOrderId(null);setOrderPanel('list')}}}
             >
-              <span className="erp-nav-icon">{module.icon}</span>
+              {shell ? <MobileNavIcon name={module.id}/> : <span className="erp-nav-icon">{module.icon}</span>}
               <span>{module.label}</span>
             </a>}
-            {module.id==='orders'&&(wholesalePreview||wholesaleOnly)&&<a href="#wholesale" className={`erp-primary-nav-button ${activeSector==='orders'&&inWholesaleWorkspace?'is-current':''}`} onClick={()=>{setMobileNavOpen(false);if(window.location.hash==='#wholesale'){setWholesaleOrder(null);setOrderPanel('wholesale-list')}}}><span className="erp-nav-icon">▦</span><span>Оптовые заказы</span></a>}
+            {module.id==='orders'&&(wholesalePreview||wholesaleOnly)&&<a href="#wholesale" className={`${menuClass('erp-primary-nav-button','b-link')} ${activeSector==='orders'&&inWholesaleWorkspace?'is-current':''}`} onClick={()=>{setMobileNavOpen(false);if(window.location.hash==='#wholesale'){setWholesaleOrder(null);setOrderPanel('wholesale-list')}}}>{shell ? <MobileNavIcon name="wholesale"/> : <span className="erp-nav-icon">▦</span>}<span>Оптовые заказы</span></a>}
             </Fragment>
           ))}
         </nav>
 
-        <div className="erp-sidebar-footer">
+        <div className={menuClass('erp-sidebar-footer','b-footer')}>
           {isAdmin ? 'Рабочая панель: разделы управления и аналитики.' : 'Рабочая панель: заказы, цех и склад.'}
         </div>
         </div>
       </aside>
-      <MobileWorkspaceNav items={mobileWorkspaceItems(authUser,canUseCrm(authUser)?{id:'crm',href:'#crm',label:'CRM'}:undefined)} active={activeSector==='overview'?'dashboard':activeSector==='orders'&&inWholesaleWorkspace?'wholesale':activeSector} open={mobileNavOpen} onMenu={()=>setMobileNavOpen(v=>!v)} onNavigate={id=>{setMobileNavOpen(false);if(id==='receiving'){openWarehouseReceiving('return');return}if(id==='inventory')openInventoryPanel('overview');if(!wholesaleOnly&&id==='orders'&&inWholesaleWorkspace){setWholesaleWorkspace(false);setWholesaleOrder(null);setSelectedOrderId(null);setOrderPanel('list')}}}/>
+      <WorkspaceBar profile={profile} onProfile={openProfile} crm={canUseCrm(authUser)} items={mobileWorkspaceItems(authUser,canUseCrm(authUser)?{id:'crm',href:'#crm',label:'CRM'}:undefined)} active={activeSector==='overview'?'dashboard':activeSector==='orders'&&inWholesaleWorkspace?'wholesale':activeSector} open={mobileNavOpen} onMenu={()=>setMobileNavOpen(v=>!v)} onNavigate={id=>{setMobileNavOpen(false);if(id==='receiving'){openWarehouseReceiving('return');return}if(id==='inventory')openInventoryPanel('overview');if(!wholesaleOnly&&id==='orders'&&inWholesaleWorkspace){setWholesaleWorkspace(false);setWholesaleOrder(null);setSelectedOrderId(null);setOrderPanel('list')}}}/>
       <button
-        className={`mobile-nav-backdrop ${mobileNavOpen ? 'is-visible' : ''}`.trim()}
+        className={`${menuClass('mobile-nav-backdrop','b-curtain')} ${mobileNavOpen ? 'is-visible' : ''}`.trim()}
         type="button"
         aria-label="Закрыть меню разделов"
         tabIndex={mobileNavOpen ? 0 : -1}
@@ -4068,18 +4083,20 @@ function removeDebtPayment(index: number) {
       ) : null}
 
       <div className="erp-main" ref={mainScrollRef}>
-        <header className="erp-topbar">
-          <div className="erp-page-context">
-            <div className="erp-page-kicker">Рабочий раздел</div>
-            <h2 className="erp-page-title">{activeSector==='orders'&&inWholesaleWorkspace?'Оптовые заказы':pageTitle.title}</h2>
-            <div className="erp-page-subtitle">{activeSector==='orders'&&inWholesaleWorkspace?'':pageTitle.subtitle}</div>
+        <header className={menuClass('erp-topbar','b-page')}>
+          <div className={menuClass('erp-page-context','b-context')}>
+            {!shell && <div className="erp-page-kicker">Рабочий раздел</div>}
+            <h2 className={menuClass('erp-page-title','b-title')}>{activeSector==='orders'&&inWholesaleWorkspace?'Оптовые заказы':scope==='inventory'&&inventoryPanel==='overview'?'Остатки':pageTitle.title}</h2>
+            <div className={menuClass('erp-page-subtitle','b-subtitle')}>{activeSector==='orders'&&inWholesaleWorkspace?'':pageTitle.subtitle}</div>
           </div>
 
-          <div className="erp-topbar-actions">
-            <button className="primary" onClick={() => void loadDashboard()} disabled={busy}>
-              {busy ? 'Обновляю...' : 'Обновить'}
+          <div className={menuClass('erp-topbar-actions','b-tools')}>
+            <button type="button" className={shell?'b-refresh':'primary'} aria-label={shell?(busy?'Обновляю...':'Обновить'):undefined} onClick={() => void loadDashboard()} disabled={busy}>
+              {shell && <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20 11a8 8 0 1 0-1.8 6M20 4v7h-7"/></svg>}
+              <span>{busy ? 'Обновляю...' : 'Обновить'}</span>
             </button>
-            <div className="erp-topbar-status">
+            {shell && <button className="b-profile-mobile" type="button" aria-label="Мой профиль" onClick={openProfile}><UserIcon/></button>}
+            <div className={menuClass('erp-topbar-status','b-status')}>
               <span className="hint">Роль: <strong>{isAdmin ? 'Админ' : wholesaleOnly ? 'Менеджер оптовых заказов' : authUser?.employeeRole === 'Завсклад' ? 'Завсклад' : authUser?.employeeRole === 'Упаковщик' ? 'Упаковщик' : 'Менеджер'}</strong></span>
               <span className={`status-pill ${health === null ? 'status-warning' : health.ok ? 'status-online' : 'status-offline'}`}>
                 {health === null ? 'Проверка...' : health.ok ? 'Готово' : 'Нет связи'}
@@ -4156,11 +4173,11 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders'} label="Заказы">
-        <OrdersHeaderSection ctx={{ draftUserId:authUser.id, orderPanel, orderPanelOptions: inWholesaleWorkspace ? [{...wholesaleCreatePanelOption,label:'Создать заказ'},{...wholesaleListPanelOption,label:'Все оптовые заказы'}] : orderPanelOptions, sectorStyle, setEditorOpen, setOrderPanel }} />
+        <OrdersHeaderSection ctx={{ designB:scope==='orders', draftUserId:authUser.id, orderPanel, orderPanelOptions: inWholesaleWorkspace ? [{...wholesaleCreatePanelOption,label:'Создать заказ'},{...wholesaleListPanelOption,label:'Все оптовые заказы'}] : orderPanelOptions, sectorStyle, setEditorOpen, setOrderPanel }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && !inWholesaleWorkspace && orderPanel === 'list'} label="Заказы">
-        <OrderFiltersSection ctx={{ applyOrderPeriodPreset, busy, ChoicePills, filters, ManagerPicker, orderPanelStyle, orderPeriodPreset, references, resetOrderFilters, sectorStyle, setFilters }} />
+        <OrderFiltersSection ctx={{ designB:scope==='orders', applyOrderPeriodPreset, busy, ChoicePills, filters, ManagerPicker, orderPanelStyle, orderPeriodPreset, references, resetOrderFilters, sectorStyle, setFilters }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && wholesalePreview && orderPanel === 'wholesale-list'} label="Оптовые заказы">
@@ -4212,11 +4229,11 @@ function removeDebtPayment(index: number) {
         <PlanSection ctx={{ apiFetch, askActionConfirmation, currentManagerId: authUser?.managerId || 0, deleteDepartmentPlan, deleteManagerPlan, departmentPlanDraft, editDepartmentPlan, editManagerPlan, exportPlanReportWord, formatDateShort, formatMoney, formatPercent, FriendlyNumberInput, isAdmin, loadPlans, ManagerBadge, ManagerPicker, managerPlanDraft, planBusy, planFilters, planReport, printPlanReportPdf, references, saveDepartmentPlan, saveManagerPlan, sectorStyle, setDepartmentPlanDraft, setManagerPlanDraft, setPlanFilters }} />
         </DeferredSection>
         <DeferredSection active={activeSector === 'finance'} label="Финансы">
-        <FinanceSection ctx={{ salesChannelsEnabled: wholesalePreview&&isAdmin, salesChannel: financeSalesChannel, setSalesChannel: setFinanceSalesChannel, apiFetch, active: activeSector === 'finance' && authReady, accessRole, financeMode, financeReportBusy, financeReportFilters, getPeriodRange, sectorStyle, setFinanceReportFilters, financeDashboardCtx: { apiFetch, canManageFinance, cashMovementDraft, cashRegister, cashRegisterBusy, cashRegisterCycles, cashRegisterCyclesBusy, cashRegisterCyclesHasMore, cashRegisterCyclesOpen, cashSetupAmount, cashReconcileAmount, cashReconcileComment, financeMethodDraft, financeMethodsBusy, financeMode, financePaymentMethods, financeReport, financeReportBusy, moneyHistory, moneyHistoryBusy, moneyHistoryError, moneyHistoryHasMore, moneyHistoryQuery, moneyHistorySummary, moneyHistoryType, loadMoneyHistory, setMoneyHistoryQuery, setMoneyHistoryType, reloadFinanceReports, formatDateShort, formatMoney, formatPercent, FriendlyNumberInput, isAdmin, loadCashRegister, loadCashRegisterCycles, loadFinancePaymentMethods, ManagerBadge, managerColorFor, normalizeSuggestion, openOrderFromFinance, removeFinancePaymentMethod, saveCashRegisterMovement, saveFinancePaymentMethod, setCashMovementDraft, setCashRegisterCyclesOpen, setCashSetupAmount, setCashReconcileAmount, setCashReconcileComment, setupCashRegister, activateCashRegister, setCashAutoTracking, reconcileCashRegister, reverseCashRegisterMovement, resetCashRegisterCycle, setFinanceMethodDraft, setFinanceMode } }} />
+        <FinanceSection ctx={{ designB: scope==='finance', canViewReports: wholesaleMenu('reports')&&canSeeWorkspaceMenuItem(accessRole,'reports'), salesChannelsEnabled: wholesalePreview&&isAdmin, salesChannel: financeSalesChannel, setSalesChannel: setFinanceSalesChannel, apiFetch, active: activeSector === 'finance' && authReady, accessRole, financeMode, financeReportBusy, financeReportFilters, getPeriodRange, sectorStyle, setFinanceReportFilters, financeDashboardCtx: { apiFetch, canManageFinance, cashMovementDraft, cashRegister, cashRegisterBusy, cashRegisterCycles, cashRegisterCyclesBusy, cashRegisterCyclesHasMore, cashRegisterCyclesOpen, cashSetupAmount, cashReconcileAmount, cashReconcileComment, financeMethodDraft, financeMethodsBusy, financeMode, financePaymentMethods, financeReport, financeReportBusy, moneyHistory, moneyHistoryBusy, moneyHistoryError, moneyHistoryHasMore, moneyHistoryQuery, moneyHistorySummary, moneyHistoryType, loadMoneyHistory, setMoneyHistoryQuery, setMoneyHistoryType, reloadFinanceReports, formatDateShort, formatMoney, formatPercent, FriendlyNumberInput, isAdmin, loadCashRegister, loadCashRegisterCycles, loadFinancePaymentMethods, ManagerBadge, managerColorFor, normalizeSuggestion, openOrderFromFinance, removeFinancePaymentMethod, saveCashRegisterMovement, saveFinancePaymentMethod, setCashMovementDraft, setCashRegisterCyclesOpen, setCashSetupAmount, setCashReconcileAmount, setCashReconcileComment, setupCashRegister, activateCashRegister, setCashAutoTracking, reconcileCashRegister, reverseCashRegisterMovement, resetCashRegisterCycle, setFinanceMethodDraft, setFinanceMode } }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'reports'} label="Отчёты">
-        <ReportsSection ctx={{ salesChannel: reportSalesChannel, setSalesChannel: setReportSalesChannel, effectiveReportChannel, wholesaleReportsEnabled: wholesalePreview&&isAdmin, reportsActive: activeSector==='reports', financeReportBusy, financeReportFilters, financeReportOptions, financeReportType, getPeriodRange, reloadFinanceReports, sectorStyle, setFinanceReportFilters, setFinanceReportType, financeReportContentCtx: { apiFetch, openOrderFromFinance, exportSelectedFinanceReportWord, financeReport, financeReportOptions, financeReportType, formatDateShort, formatMoney, formatPercent, ManagerBadge, managerColorFor, printSelectedFinanceReportPdf } }} />
+        <ReportsSection ctx={{ designB:scope==='report', canViewFinance:wholesaleMenu('finance')&&canSeeWorkspaceMenuItem(accessRole,'finance'), salesChannel: reportSalesChannel, setSalesChannel: setReportSalesChannel, effectiveReportChannel, wholesaleReportsEnabled: wholesalePreview&&isAdmin, reportsActive: activeSector==='reports', financeReportBusy, financeReportFilters, financeReportOptions, financeReportType, getPeriodRange, reloadFinanceReports, sectorStyle, setFinanceReportFilters, setFinanceReportType, financeReportContentCtx: { apiFetch, openOrderFromFinance, exportSelectedFinanceReportWord, financeReport, financeReportOptions, financeReportType, formatDateShort, formatMoney, formatPercent, ManagerBadge, managerColorFor, printSelectedFinanceReportPdf } }} />
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'orders' && orderPanel === 'activity'} label="Журнал действий">
@@ -4263,6 +4280,7 @@ function removeDebtPayment(index: number) {
         {suggestionValues.childAges.map((value) => <option value={value} key={value} />)}
       </datalist>
     </main>
+    </Design.Provider>
   )
 }
 

@@ -77,7 +77,11 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
     { id: 'methods', label: 'Способы оплаты', hint: 'Справочник оплат' },
   ]
 
-  const financeTabsNode = (<>
+  const financeTabsNode = ctx.designB ? <nav className="b-tabs b-section-tabs" aria-label="Разделы финансов">
+    {financeTabs.map(tab=><button type="button" key={tab.id} aria-pressed={financeMode===tab.id}
+      onClick={()=>setFinanceMode(tab.id)} title={tab.hint}>{tab.label}</button>)}
+    {ctx.canViewReports && <a href="#reports">Отчёты ↗</a>}
+  </nav> : (<>
     <label className="mobile-field">Раздел финансов<select value={financeMode} onChange={e=>setFinanceMode(e.target.value)}>{financeTabs.map(tab=><option key={tab.id} value={tab.id}>{tab.label}</option>)}</select></label>
     <div className="order-panel-tabs finance-tabs" role="tablist" aria-label="Разделы финансов">
       {financeTabs.map((tab) => (
@@ -90,9 +94,9 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
   </>)
 
 
-  if (financeMode === 'profitability') return <div className="finance-tabs-shell finance-truth-shell">{financeTabsNode}{isAdmin&&ctx.financeActive!==false?<BusinessPerformanceWorkspace startDate={ctx.performancePeriod.dateFrom} endDate={ctx.performancePeriod.dateTo} channel={ctx.performanceChannel||'all'}/>:null}</div>
+  if (financeMode === 'profitability') return <div className={ctx.designB?'b-finance-body':'finance-tabs-shell finance-truth-shell'}>{financeTabsNode}{isAdmin&&ctx.financeActive!==false?<BusinessPerformanceWorkspace startDate={ctx.performancePeriod.dateFrom} endDate={ctx.performancePeriod.dateTo} channel={ctx.performanceChannel||'all'}/>:null}</div>
 
-  if (financeMode === 'dds') return <div className="finance-tabs-shell finance-truth-shell">{financeTabsNode}<DdsWorkspace apiFetch={ctx.apiFetch} isAdmin={Boolean(canManageFinance)} /></div>
+  if (financeMode === 'dds') return <div className={ctx.designB?'b-finance-body':'finance-tabs-shell finance-truth-shell'}>{financeTabsNode}<DdsWorkspace apiFetch={ctx.apiFetch} isAdmin={Boolean(canManageFinance)} /></div>
 
   if (financeMode === 'cash') {
     const entryTypeLabel = (entryType: string) => ({
@@ -139,7 +143,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
       .sort((a, b) => String(b.date).localeCompare(String(a.date)))
 
     return (
-      <div className="finance-tabs-shell finance-truth-shell">
+      <div className={ctx.designB?'b-finance-body':'finance-tabs-shell finance-truth-shell'}>
         {financeTabsNode}
         <div className="finance-tab-content cash-register-content cash-register-v2">
           {cashRegisterBusy && !cashRegister ? (
@@ -334,7 +338,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
 
   if (!financeReport) {
     return (
-      <div className="finance-tabs-shell finance-truth-shell">
+      <div className={ctx.designB?'b-finance-body':'finance-tabs-shell finance-truth-shell'}>
         {financeTabsNode}
         <div className="finance-tab-content finance-report-loading-state">
           <div className="empty-state">
@@ -490,12 +494,12 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
   ].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.key).localeCompare(String(a.key)))
 
   return (
-    <div className="finance-tabs-shell finance-truth-shell">
+    <div className={ctx.designB?'b-finance-body':'finance-tabs-shell finance-truth-shell'}>
       {financeTabsNode}
 
       {financeMode === 'summary' ? (
-        <div className="finance-truth-content">
-          <section className="mini-panel finance-overview-panel finance-truth-overview">
+        <div className={ctx.designB?'b-results':'finance-truth-content'}>
+          <section className={ctx.designB?'b-overview-money':'mini-panel finance-overview-panel finance-truth-overview'}>
             <div className="mini-panel-head">
               <div>
                 <h3>Итоги за выбранный период</h3>
@@ -504,39 +508,39 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
               <span className="status-pill status-online">{formatDateShort(financeReport.startDate)} — {formatDateShort(financeReport.endDate)}</span>
             </div>
 
-            <div className="finance-truth-grid">
-              <article className="finance-truth-card is-sales">
-                <div className="finance-truth-card-head"><span>Продажи</span><small>по дате заказа</small></div>
-                <div className="finance-truth-main">{formatMoney(financeReport.overview.totalSales)}</div>
-                <div className="finance-truth-lines">
+            <div className={ctx.designB?'b-metrics':'finance-truth-grid'}>
+              <article className={ctx.designB?'b-metric is-sales':'finance-truth-card is-sales'}>
+                <div className={ctx.designB?'b-metric-head':'finance-truth-card-head'}><span>Продажи</span><small>по дате заказа</small></div>
+                <div className={ctx.designB?'b-amount':'finance-truth-main'}>{formatMoney(financeReport.overview.totalSales)}</div>
+                <div className={ctx.designB?'b-metric-lines':'finance-truth-lines'}>
                   <div><span>Заказов</span><strong>{financeReport.overview.orderCount}</strong></div>
                   <div><span>Средний чек</span><strong>{formatMoney(financeReport.overview.avgCheck)}</strong></div>
                 </div>
               </article>
 
-              <article className="finance-truth-card is-income">
-                <div className="finance-truth-card-head"><span>Поступило</span><small>по дате оплаты</small></div>
-                <div className="finance-truth-main">{formatMoney(paymentTotal)}</div>
-                <div className="finance-truth-lines">
+              <article className={ctx.designB?'b-metric is-income':'finance-truth-card is-income'}>
+                <div className={ctx.designB?'b-metric-head':'finance-truth-card-head'}><span>Поступило</span><small>по дате оплаты</small></div>
+                <div className={ctx.designB?'b-amount':'finance-truth-main'}>{formatMoney(paymentTotal)}</div>
+                <div className={ctx.designB?'b-metric-lines':'finance-truth-lines'}>
                   <div><span>Оплаты заказов</span><strong>{formatMoney(orderPaymentsTotal)}</strong></div>
                   <div><span>Закрытие долгов</span><strong>{formatMoney(debtPaymentsTotal)}</strong></div>
                   <div><span>Доплаты по обменам</span><strong>{formatMoney(exchangeExtraPaymentsTotal)}</strong></div>
                 </div>
               </article>
 
-              <article className="finance-truth-card is-outflow">
-                <div className="finance-truth-card-head"><span>Вернули клиентам</span><small>по дате возврата</small></div>
-                <div className="finance-truth-main">{formatMoney(totalReturned)}</div>
-                <div className="finance-truth-lines">
+              <article className={ctx.designB?'b-metric is-outflow':'finance-truth-card is-outflow'}>
+                <div className={ctx.designB?'b-metric-head':'finance-truth-card-head'}><span>Вернули клиентам</span><small>по дате возврата</small></div>
+                <div className={ctx.designB?'b-amount':'finance-truth-main'}>{formatMoney(totalReturned)}</div>
+                <div className={ctx.designB?'b-metric-lines':'finance-truth-lines'}>
                   <div><span>Обычные возвраты</span><strong>{formatMoney(regularReturnsTotal)}</strong></div>
                   <div><span>Возвраты при обменах</span><strong>{formatMoney(exchangeRefundsTotal)}</strong></div>
                 </div>
               </article>
 
-              <article className="finance-truth-card is-net">
-                <div className="finance-truth-card-head"><span>Чистое движение</span><small>поступления минус возвраты и доставка</small></div>
-                <div className="finance-truth-main">{formatMoney(netCash)}</div>
-                <div className="finance-truth-lines">
+              <article className={ctx.designB?'b-metric is-net':'finance-truth-card is-net'}>
+                <div className={ctx.designB?'b-metric-head':'finance-truth-card-head'}><span>Чистое движение</span><small>поступления минус возвраты и доставка</small></div>
+                <div className={ctx.designB?'b-amount':'finance-truth-main'}>{formatMoney(netCash)}</div>
+                <div className={ctx.designB?'b-metric-lines':'finance-truth-lines'}>
                   <div><span>Поступило</span><strong>{formatMoney(paymentTotal)}</strong></div>
                   <div><span>Возвращено</span><strong>{formatMoney(totalReturned)}</strong></div>
                   <div><span>Расход на доставку</span><strong>{formatMoney(deliveryExpensesTotal)}</strong></div>
@@ -545,7 +549,7 @@ export function FinanceDashboardRenderer(ctx: RendererContext) {
             </div>
           </section>
 
-          <section className="mini-panel finance-days-truth-panel">
+          <section className={ctx.designB?'b-days':'mini-panel finance-days-truth-panel'}>
             <div className="mini-panel-head">
               <div>
                 <h3>По дням</h3>

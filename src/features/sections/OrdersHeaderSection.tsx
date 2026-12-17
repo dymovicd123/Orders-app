@@ -25,8 +25,8 @@ export function OrdersHeaderSection({ ctx }: { ctx: SectionContext }) {
     const options=orderPanelOptions.filter(p=>p.kind!==list&&p.kind!==create)
     function open(kind){setMobileMore(false);setOrderPanel(kind);if(kind!=='edit')setEditorOpen(false)}
     return <section id="orders-tabs" className="phone-section phone-orders-header" style={sectorStyle(workspaceSector)}>
-      <div className="phone-buttons">
-        {active?<button type="button" className="primary" onClick={()=>open(create)}>{saved?'Продолжить заказ · '+saved.step+'/4':wholesale?'+ Оптовый заказ':'+ Создать заказ'}</button>:
+      <div className={ctx.designB?'b-order-actions':'phone-buttons'}>
+        {active?<button type="button" className={ctx.designB?'b-primary':'primary'} onClick={()=>open(create)}>{saved?'Продолжить заказ · '+saved.step+'/4':wholesale?'+ Оптовый заказ':'+ Создать заказ'}</button>:
           <button type="button" className="secondary" onClick={()=>open(list)}>← К заказам</button>}
         {options.length>0&&<button type="button" className="secondary" aria-expanded={mobileMore} onClick={()=>setMobileMore(v=>!v)}>{mobileMore?'Закрыть':'Операции ▾'}</button>}
       </div>
@@ -34,18 +34,19 @@ export function OrdersHeaderSection({ ctx }: { ctx: SectionContext }) {
     </section>
   }
   return (
-    <article className={`card wide sector-${workspaceSector} orders-workspace-header`} id={kaspiMode ? 'kaspi-orders-tabs' : 'orders-tabs'} style={sectorStyle(workspaceSector)}>
+    <article className={ctx.designB?'b-order-head':`card wide sector-${workspaceSector} orders-workspace-header`} id={kaspiMode ? 'kaspi-orders-tabs' : 'orders-tabs'} style={sectorStyle(workspaceSector)}>
       {kaspiMode ? (
         <div className="order-panel-tabs" role="tablist" aria-label="Раздел Kaspi">
           <span className="soft-badge">Заказы Kaspi магазина · создаются через общий раздел «Заказы»</span>
         </div>
       ) : (
-        <div className={'order-panel-tabs'+(mobileMore?' mobile-order-nav-expanded':'')} role="tablist" aria-label="Разделы заказов">
+        <div className={ctx.designB?'b-tabs b-order-tabs':'order-panel-tabs'+(mobileMore?' mobile-order-nav-expanded':'')} role="tablist" aria-label="Разделы заказов">
           {orderPanelOptions.map((panel) => (
             <button
               key={panel.kind}
               data-order-panel={panel.kind}
-              className={`secondary compact ${orderPanel === panel.kind ? 'is-active' : ''}`}
+              aria-pressed={orderPanel===panel.kind}
+              className={ctx.designB&&['create','wholesale-create'].includes(panel.kind)?'b-primary':`secondary compact ${orderPanel === panel.kind ? 'is-active' : ''}`}
               type="button"
               onClick={() => {
                 setMobileMore(false)

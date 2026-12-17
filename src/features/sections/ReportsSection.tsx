@@ -32,12 +32,12 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
                       {financeReportOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   </label>)
-  const period=(<div className="reports-filter-header">
+  const period=(<div className={ctx.designB?'b-presets':'reports-filter-header'}>
                   <div>
                     <h3>Сводные отчёты</h3>
                     {!channelMode&&<div className="muted-note">{financeReportOptions.find(o=>o.value===financeReportType)?.note}</div>}
                   </div>
-                  <div className="reports-period-buttons" role="tablist" aria-label="Период отчёта">
+                  <div className={ctx.designB?'b-tabs b-periods':'reports-period-buttons'} role="tablist" aria-label="Период отчёта">
                     <button className="secondary compact" type="button" onClick={() => setFinanceReportFilters(getPeriodRange('today'))}>Сегодня</button>
                     <button className="secondary compact" type="button" onClick={() => setFinanceReportFilters(getPeriodRange('yesterday'))}>Вчера</button>
                     <button className="secondary compact" type="button" onClick={() => setFinanceReportFilters(getPeriodRange('month'))}>Месяц</button>
@@ -66,23 +66,23 @@ export function ReportsSection({ ctx }: { ctx: SectionContext }) {
                     </button>
                   </div>)
   return (
-    <article className="card wide sector-reports" id="reports" style={sectorStyle('reports')}>
-              <div className="card-label">Отчёты</div>
+    <article className={ctx.designB?'b-report':'card wide sector-reports'} id="reports" style={sectorStyle('reports')}>
+              {ctx.designB ? ctx.canViewFinance&&<a className="b-to-finance" href="#finance">← Финансы</a> : <div className="card-label">Отчёты</div>}
               <div className="card-meta">
                 Выберите показатель и период.
               </div>
     
               {ctx.wholesaleReportsEnabled && (channelMode || !retailOnlyReport(financeReportType) ? <SalesChannelSelector value={ctx.salesChannel} onChange={ctx.setSalesChannel}/> : <div className="muted-note">Только розничные продажи</div>)}
-              <div className="orders-filter-panel reports-workspace-panel">
+              <div className={ctx.designB?'b-report-filters':'orders-filter-panel reports-workspace-panel'}>
                 {phone?<>{control}
                   <MobileFold title={'Период · '+[financeReportFilters.dateFrom,financeReportFilters.dateTo].map(s=>s?.split('-').reverse().join('.')).join(' — ')}>
                     {period}
-                    <div className="orders-filter-grid reports-main-filter-grid">{dates}</div>
+                    <div className={ctx.designB?'b-dates':'orders-filter-grid reports-main-filter-grid'}>{dates}</div>
                   </MobileFold>
                   {!channelMode&&<small>{financeReportOptions.find(o=>o.value===financeReportType)?.note}</small>}
                   {actions}
                 </>:<>{period}
-                  <div className="orders-filter-grid reports-main-filter-grid">{control}{dates}{actions}</div>
+                  <div className={ctx.designB?'b-dates':'orders-filter-grid reports-main-filter-grid'}>{control}{dates}{actions}</div>
                 </>}
               </div>
     
