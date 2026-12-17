@@ -4,6 +4,10 @@
   @media screen {
     main.erp-shell[data-b-shell] {display:block!important;width:100%!important;max-width:none!important;min-height:100dvh!important;padding:0!important;background:var(--b-paper)!important}
     main.erp-shell[data-b-shell]>.erp-main {width:100%!important;margin:0 auto!important;min-width:0!important;background:transparent!important}
+    /* r16's dark theme assigns a pale foreground to every filled action. Keep each pair together. */
+    :is(main.erp-shell[data-b],[data-b-portal]) button:is(.b-primary,.primary):not(.danger,.danger-outline) {
+      color:var(--b-fg)!important;background-color:var(--b-ac)!important;border-color:var(--b-ac)!important
+    }
     main.erp-shell[data-b] .b-orders {padding:0!important;border:0!important;box-shadow:none!important}
     main.erp-shell[data-b] .b-orders td[data-due] {color:var(--b-warn)!important}
     main.erp-shell[data-b] :is(.b-finance,.b-report)>.actions[aria-label="Канал продаж"] {margin:0!important}
@@ -25,6 +29,8 @@
     main.erp-shell[data-b-shell]>.erp-main {padding-inline:clamp(10px,3.8vw,20px)!important}
     main.erp-shell[data-b] #inventory.b-stock .b-find input[type=text] {border:none!important;box-shadow:none!important;padding-inline:8px!important}
     main.erp-shell[data-b] .b-tabs button:not(.b-primary) {white-space:nowrap!important;min-height:44px!important;border-radius:0!important}
+    main.erp-shell[data-b=orders] .erp-main .phone-filter .phone-search .short-date {display:none!important}
+    main.erp-shell[data-b=orders] .erp-main #orders.b-orders .order-list-totals:not([open]) {display:block!important}
     main.erp-shell[data-b] .b-orders .mobile-order-mode button[aria-pressed=true] {background:var(--b-active)!important;color:var(--b-ac)!important}
     main.erp-shell[data-b] .b-orders .order-list-table tr>th {font-size:12px!important;color:var(--b-muted)!important;background:var(--b-bg)!important}
     main.erp-shell[data-b] .b-orders .order-list-table tr>td {padding-block:7px!important;border-bottom:var(--b-stroke)!important}

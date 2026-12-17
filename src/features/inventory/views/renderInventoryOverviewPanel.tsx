@@ -159,7 +159,7 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                       </div>
                     </div>
 
-                    <div className={stockB?'b-point-label':'stock-v14-summary-label'}><strong>{sourceLabel(simpleStockSource)}</strong><span>Вся точка · поиск и список моделей не меняют эти числа</span></div>
+                    <div className={stockB?'b-point-label':'stock-v14-summary-label'}><strong>{sourceLabel(simpleStockSource)}</strong><span>{stockB ? 'Итоги по всей точке без фильтров' : 'Вся точка · поиск и список моделей не меняют эти числа'}</span></div>
                     <div className={stockB?'b-point-totals':'inventory-calm-summary'} aria-label="Краткая сводка остатков">
                       <div className="is-primary"><span>Свободно</span><strong>{formatMoney(simpleStockSource === 'warehouse' ? simpleStockStats.warehouse : simpleStockStats.boutique)}</strong><small>можно использовать сейчас</small></div>
                       <div><span>На месте</span><strong>{formatMoney(simpleStockSource === 'warehouse' ? simpleStockStats.warehousePhysical : simpleStockStats.boutiquePhysical)}</strong><small>должно находиться в точке</small></div>
