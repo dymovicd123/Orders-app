@@ -14,7 +14,7 @@ root.walkRules(rule=>{
   assert.match(rule.parent.params,/^screen/)
 })
 root.walkDecls(decl=>{
-  assert.equal(decl.important,false)
+  assert.ok(!decl.important)
   assert.ok(!['display','visibility','position','overflow','overflow-x','overflow-y','order','grid-template-columns','grid-template-rows','z-index'].includes(decl.prop),decl.prop)
 })
 assert.ok(count>=20)

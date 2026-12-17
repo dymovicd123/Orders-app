@@ -65,7 +65,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ''
         run: |
           node scripts/compare-branch2-business.mjs
-      - name: CRM regression and build
+      - name: CRM regression and build (legacy consistency)
         run: |
           set -e
           test -f scripts/test-crm-tasks-20261214.mjs
