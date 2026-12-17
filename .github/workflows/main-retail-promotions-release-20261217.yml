@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/main' && github.event.head_commit.message == 'main: retail promotions selective release 20261217'
+      github.ref == 'refs/heads/main' && github.event.head_commit.message == 'main: fix custom execution promotion prices 20261217'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - name: Guard exact environment
         run: |
-          test "$(git rev-parse HEAD^)" = '3185e02a538f9b380f5158daac3926ef12e3b5c9'
+          test "$(git rev-parse HEAD^)" = '9fac339ded3479f6266c69d2665a439013cbb485'
           node --input-type=module - <<'NODE'
           import fs from 'node:fs'
           const cfg=fs.readFileSync('wrangler.jsonc','utf8')
@@ -40,7 +40,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import subprocess
-          allowed=["migrations/0163_retail_promotions.sql","scripts/test-retail-promotions.mjs","shared/promotions.ts","src/app/constants.ts","src/features/sections/PromotionsSection.tsx","worker/domains/retail-promotions.ts","src/App.tsx","src/app/types.ts","worker/index.ts","src/features/orders/MainClothingSourcePicker.tsx","src/features/orders/MainWorkshopOrderModal.tsx","src/features/sections/CreateOrderSection.tsx","src/styles/main-clothing-source-picker.css",".github/workflows/main-retail-promotions-release-20261217.yml"]
+          allowed=["src/features/orders/MainWorkshopOrderModal.tsx","src/features/orders/MainClothingSourcePicker.tsx","shared/promotions.ts","scripts/test-retail-promotions.mjs",".github/workflows/main-retail-promotions-release-20261217.yml"]
           changed=subprocess.check_output(['git','diff','--name-only','HEAD^','HEAD'],text=True).splitlines()
           assert set(changed)==set(allowed),(changed,allowed)
           PY
@@ -71,9 +71,8 @@ jobs:
           PY
       - name: Dry run without DB writes
         run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app --keep-vars --strict --dry-run
-      - name: Apply additive promotions schema only
+      - name: Verify existing promotions table read only
         run: |
-          npx --no-install wrangler d1 execute orders_db_prod --remote --config wrangler.jsonc --file migrations/0163_retail_promotions.sql
           npx --no-install wrangler d1 execute orders_db_prod --remote --config wrangler.jsonc --command "SELECT COUNT(*) AS promotion_count FROM retail_promotions"
       - name: Publish only Main
         run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app --keep-vars --strict

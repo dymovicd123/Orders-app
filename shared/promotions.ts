@@ -36,3 +36,9 @@ export function canReadPromotions(user:{role?:string;employeeRole?:string|null}|
  return user?.role==='admin'||user?.role==='manager'&&!['Таргетолог','Менеджер оптовых заказов'].includes(user.employeeRole||'')
 }
 export const promotionDescription=(f:PromotionFilters)=>promotionKeys.filter(k=>f[k]).map(k=>promotionLabels[k]+': '+(k==='category'?(f[k]==='CHILD'?'Детский':'Взрослый'):f[k])).join(' · ')||'Все исполнения'
+
+// Keep actual manual input (including zero and an intentionally cleared field).
+// An inherited catalogue hint is only a fallback, never a price override.
+export function manualPromotionPriceText(entered:string,edited:boolean,suggested:number|null,hint=''):string{
+ return edited?entered:suggested!==null?String(suggested):entered||hint
+}

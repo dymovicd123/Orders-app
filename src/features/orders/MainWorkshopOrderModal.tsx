@@ -1,6 +1,6 @@
 import {useEffect,useId,useMemo,useRef,useState,type FormEvent} from 'react'
 import type {OrderPickerChoice} from './MainOrderSourcePicker'
-import {resolvePromotion,type Promotion} from '../../../shared/promotions'
+import {resolvePromotion,manualPromotionPriceText,type Promotion} from '../../../shared/promotions'
 import {findExactExistingManualVariant} from './manualOrderCatalogPreview'
 import {MainManualChoiceInput} from './MainManualChoiceInput'
 import '../../styles/main-sale-picker.css'
@@ -12,7 +12,7 @@ export type WorkshopOrderFields={
  workshopComment:string;workshopUrgent:boolean;workshopDueDate:string;workshopDueTime:string;
  priceOrigin:'manual';catalogVariantId:undefined;manualCatalogEntry:true;catalogPriceSnapshot:null;priceNeedsConfirmation:false
 }
-export type ManualOrderPreset=Partial<WorkshopOrderFields>&{quickChange?:'size'|'color';previousValue?:string}
+export type ManualOrderPreset=Partial<WorkshopOrderFields>&{quickChange?:'size'|'color';previousValue?:string;catalogPriceHint?:number}
 type Props={
  onSave:(item:WorkshopOrderFields)=>void;onSaveMany?:(items:WorkshopOrderFields[])=>void;onClose:()=>void;source?:ManualSource
  initial?:Partial<WorkshopOrderFields>|null
@@ -62,8 +62,14 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
   return prices.size===1?(matches[0]?.salePrice??null):null
  }
  const [singlePriceEdited,setSinglePriceEdited]=useState(Boolean(initial||defaults?.unitPrice!=null))
- const singlePrice=singlePriceEdited?item.unitPrice:(priceFor(item.size)==null?item.unitPrice:String(priceFor(item.size)))
- const rowPrice=(row:typeof sizeRows[number])=>row.manualPrice?row.unitPrice:(priceFor(row.size)==null?row.unitPrice:String(priceFor(row.size)))
+ // A catalogue hint is not a user-entered sale price. Resolve the new
+ // execution's promotion first, then its catalogue price, then the hint.
+ // Never reuse a hint for a different model or execution.
+ const hint=!initial&&preset?.catalogPriceHint!=null&&
+  ['productName','audienceType','gender','material','length'].every(key=>sizeKey(clean(item[key as keyof typeof item]))===sizeKey(clean(preset[key as keyof ManualOrderPreset])))
+  ?String(preset.catalogPriceHint):''
+ const singlePrice=manualPromotionPriceText(item.unitPrice,singlePriceEdited,priceFor(item.size),hint)
+ const rowPrice=(row:typeof sizeRows[number])=>manualPromotionPriceText(row.unitPrice,row.manualPrice,priceFor(row.size),hint)
  const toggleSize=(size:string)=>{
   const value=size.trim()
   if(!value)return
@@ -217,6 +223,7 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
      </fieldset>
      <fieldset className="main-workshop-section">
       <legend>2. Количество и цена</legend>
+      {quickChange&&preset?.catalogPriceHint!=null&&!singlePriceEdited&&!promotionFor(item.size)&&priceFor(item.size)==null&&hint&&<small className="main-workshop-hint">Предложена обычная цена исходного товара. Проверьте цену нового варианта.</small>}
       {quickChange&&preset?.unitPrice!=null&&<small className="main-workshop-hint">Цена подставлена по выбранному товару. Проверьте, подходит ли она для нового варианта.</small>}
       {multiSize?<div className="stack">
        {!sizeRows.length&&<p className="main-workshop-hint">Отметьте нужные размеры выше.</p>}
@@ -226,7 +233,7 @@ export function MainWorkshopOrderModal({onSave,onSaveMany,onClose,source='worksh
          <label className="main-workshop-field">Количество *<input type="number" min="1" step="1" value={row.quantity} onChange={event=>changeRow(row.size,'quantity',event.target.value)}/></label>
          <label className="main-workshop-field">Цена за штуку, ₸ *<input type="number" min="0" step="1" value={rowPrice(row)} onChange={event=>changeRow(row.size,'unitPrice',event.target.value)} placeholder="Цена продажи"/></label>
         </div>
-        {promotionFor(row.size)&&<small>Акция: {promotionFor(row.size)!.price.toLocaleString('ru-RU')} ₸{Number(rowPrice(row))!==promotionFor(row.size)!.price?' · цена изменена':''}</small>}
+        {promotionFor(row.size)&&<small>Акция: {promotionFor(row.size)!.price.toLocaleString('ru-RU')} ₸{Number(rowPrice(row))!==promotionFor(row.size)!.price?' · цена изменена':''} {Number(rowPrice(row))!==promotionFor(row.size)!.price&&<button type="button" className="secondary compact" onClick={()=>changeRow(row.size,'unitPrice',String(promotionFor(row.size)!.price))}>Вернуть цену акции</button>}</small>}
         <small>Сумма: {(Math.max(0,Number(row.quantity)||0)*Math.max(0,Number(rowPrice(row))||0)).toLocaleString('ru-RU')} ₸</small>
        </div>)}
        <strong>Итого: {sizeRows.reduce((sum,row)=>sum+Math.max(0,Number(row.quantity)||0)*Math.max(0,Number(rowPrice(row))||0),0).toLocaleString('ru-RU')} ₸ · {sizeRows.reduce((sum,row)=>sum+Math.max(0,Number(row.quantity)||0),0)} шт.</strong>
