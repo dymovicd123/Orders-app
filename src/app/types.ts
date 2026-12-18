@@ -287,6 +287,8 @@ export type ManagerPlanRecord = {
   id: number
   periodStart: string
   periodEnd: string
+  factStart?: string
+  factEnd?: string
   managerId?: number
   manager: string
   managerColor?: string
@@ -308,6 +310,8 @@ export type DepartmentPlanRecord = {
   id: number
   periodStart: string
   periodEnd: string
+  factStart?: string
+  factEnd?: string
   plannedAmount: number
   factAmount: number
   returnAmount: number
