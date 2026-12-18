@@ -33,11 +33,11 @@ const order={id:1,external_id:'ORD-20261216130057-1C07652E',payments:[
   {id:3,paymentKind:'extra',paymentDate:'2026-12-18',method:'KASPI GOLD',amount:5000}
 ]}
 window.saveCalls=[]
-window.closed=false
+window.paymentModalClosed=false
 createRoot(document.getElementById('root')).render(<div className="erp-shell" data-legacy-polish=""><main className="erp-main">
   <RecordedPaymentMethodModal order={order} methods={['KASPI PAY','НАЛИЧНЫЕ','KASPI GOLD','KASPI RED','КАРТА','ПЕРЕВОД']}
     busy={false} formatMoney={v=>new Intl.NumberFormat('ru-RU').format(v)}
-    onClose={()=>{window.closed=true}}
+    onClose={()=>{window.paymentModalClosed=true}}
     onSave={async (order,payment,method,reason)=>{window.saveCalls.push({orderId:order.id,paymentId:payment.id,method,reason});return window.saveCalls.length===1?{ok:false,message:'Проверьте оплату'}:{ok:true,message:'Сохранено'}}}/>
 </main></div>)
 `)
@@ -126,7 +126,7 @@ createRoot(document.getElementById('root')).render(<div className="erp-shell" da
     await until("document.querySelector('.rpm-error')?.textContent==='Проверьте оплату'")
     assert.deepEqual(await evaluate('window.saveCalls[0]'),{orderId:1,paymentId:2,method:'KASPI RED',reason:'Клиент изменил способ'})
     await evaluate("document.querySelector('.rpm-footer button[type=submit]').click()")
-    await until('window.closed===true && window.saveCalls.length===2')
+    await until('window.paymentModalClosed===true && window.saveCalls.length===2')
     console.log('PASS payment modal',width+'x'+height,theme,JSON.stringify(layout))
   }
 } finally {

@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'branch2: verify payment modal in browser 20261218'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'branch2: fix isolated payment modal test state 20261218'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - name: Guard exact environment
         run: |
-          test "$(git rev-parse HEAD^)" = 'c2dfce180a387592d1b55653841de500d88c4f8a'
+          test "$(git rev-parse HEAD^)" = 'dab30eeaaf3b5ce34467873ac93a9ef93cc25d4b'
           node --input-type=module - <<'NODE'
           import fs from 'node:fs'
           const cfg=fs.readFileSync('wrangler.jsonc','utf8')
