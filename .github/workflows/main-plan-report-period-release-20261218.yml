@@ -1,0 +1,94 @@
+name: Main plan report period controlled release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/main-plan-report-period-release-20261218.yml']
+permissions:
+  contents: read
+concurrency:
+  group: orders-app-main-promotions-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.head_commit.message == 'main: align plan execution with report dates 20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Guard exact environment
+        run: |
+          test "$(git rev-parse HEAD^)" = 'bb7906c1bb3e465e39c81d847aabf08d29248f68'
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          const cfg=fs.readFileSync('wrangler.jsonc','utf8')
+          if(!cfg.includes('"name": "orders-app"')||!cfg.includes('17e68a41-1d58-4a36-8a63-47c3e32443c4'))throw Error('Wrong Worker or D1')
+          NODE
+      - name: Guard selective file scope
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          allowed=["worker/domains/team.ts","src/app/types.ts","src/features/sections/PlanSection.tsx","scripts/test-plan-report-period-20261218.mjs","scripts/test-main-current-business-release-20261031.mjs","scripts/test-o1-read-budget.mjs",".github/workflows/main-plan-report-period-release-20261218.yml"]
+          changed=subprocess.check_output(['git','diff','--name-only','HEAD^','HEAD'],text=True).splitlines()
+          assert set(changed)==set(allowed),(changed,allowed)
+          PY
+      - run: npm ci --no-audit --no-fund
+      - name: Plan report regression, role isolation and build
+        run: |
+          set -e
+          node scripts/test-plan-report-period-20261218.mjs
+          node scripts/test-wholesale-manager-role-20261215.mjs
+          node scripts/test-wholesale-read-20261204.mjs
+          node scripts/test-wholesale-operation-ui-20261204.mjs
+          npm run build
+      - name: Verify active binding read only
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          h={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip()}
+          def call(path):
+              with urllib.request.urlopen(urllib.request.Request(root+path,headers=h),timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='17e68a41-1d58-4a36-8a63-47c3e32443c4' for x in b)
+          open('/tmp/plan-period-previous-version','w').write(v[0]['version_id'])
+          PY
+      - name: Dry run without DB writes
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app --keep-vars --strict --dry-run
+      - name: Read-only December cash reconciliation
+        run: |
+          npx --no-install wrangler d1 execute orders_db_prod --remote --config wrangler.jsonc --command "WITH ops AS (SELECT p.payment_date AS day,p.amount AS paid,0 AS refunded FROM payments p JOIN orders o ON o.id=p.order_id WHERE o.sales_channel='retail' AND o.order_status<>'deleted' AND p.payment_date BETWEEN '2026-12-01' AND '2026-12-31' UNION ALL SELECT r.return_date AS day,0 AS paid,r.amount AS refunded FROM returns r JOIN orders o ON o.id=r.order_id WHERE o.sales_channel='retail' AND o.order_status<>'deleted' AND COALESCE(r.status,'completed')<>'cancelled' AND r.return_date BETWEEN '2026-12-01' AND '2026-12-31') SELECT COALESCE(SUM(CASE WHEN day<='2026-12-16' THEN paid ELSE 0 END),0) AS selected_received,COALESCE(SUM(CASE WHEN day<='2026-12-16' THEN refunded ELSE 0 END),0) AS selected_returns,COALESCE(SUM(paid),0) AS month_received,COALESCE(SUM(refunded),0) AS month_returns FROM ops"
+      - name: Publish only Main
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app --keep-vars --strict
+      - name: Verify active release
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          h={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip()}
+          def call(path):
+              with urllib.request.urlopen(urllib.request.Request(root+path,headers=h),timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100 and v[0]['version_id']!=open('/tmp/plan-period-previous-version').read()
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='17e68a41-1d58-4a36-8a63-47c3e32443c4' for x in b)
+          print('PLAN_PERIOD_RELEASE_ACTIVE')
+          PY

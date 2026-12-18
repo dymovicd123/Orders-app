@@ -549,27 +549,31 @@ export async function saveCallCentreRecord(db: D1Database, input: CallCentreInpu
 export async function listPlans(db: D1Database, url: URL) {
   const { startDate, endDate } = parseReportDateRange(url);
   const managerPlans = await db.prepare(
-    `WITH scoped_plans AS MATERIALIZED (
-       SELECT * FROM plans WHERE period_end >= ? AND period_start <= ?
+    `WITH report_range AS MATERIALIZED (
+       SELECT ? AS start_date, ? AS end_date
+     ), scoped_plans AS MATERIALIZED (
+       SELECT p.*, MAX(p.period_start, rr.start_date) AS fact_start, MIN(p.period_end, rr.end_date) AS fact_end
+       FROM plans p CROSS JOIN report_range rr
+       WHERE p.period_end >= rr.start_date AND p.period_start <= rr.end_date
      ), payment_days AS MATERIALIZED (
        SELECT o.manager_id, pay.payment_date AS day, SUM(pay.amount) AS amount
        FROM payments pay JOIN orders o ON o.id = pay.order_id
-       WHERE pay.payment_date BETWEEN (SELECT MIN(period_start) FROM scoped_plans) AND (SELECT MAX(period_end) FROM scoped_plans)
+       WHERE pay.payment_date BETWEEN (SELECT MIN(fact_start) FROM scoped_plans) AND (SELECT MAX(fact_end) FROM scoped_plans)
          AND o.order_status <> 'deleted' AND o.sales_channel='retail'
        GROUP BY o.manager_id, pay.payment_date
      ), return_days AS MATERIALIZED (
        SELECT COALESCE(r.manager_id, o.manager_id) AS manager_id, r.return_date AS day, SUM(r.amount) AS amount
        FROM returns r JOIN orders o ON o.id = r.order_id
-       WHERE r.return_date BETWEEN (SELECT MIN(period_start) FROM scoped_plans) AND (SELECT MAX(period_end) FROM scoped_plans)
+       WHERE r.return_date BETWEEN (SELECT MIN(fact_start) FROM scoped_plans) AND (SELECT MAX(fact_end) FROM scoped_plans)
          AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted' AND o.sales_channel='retail'
        GROUP BY COALESCE(r.manager_id, o.manager_id), r.return_date
      ), totals AS MATERIALIZED (
        SELECT sp.*,
-         COALESCE((SELECT SUM(amount) FROM payment_days WHERE manager_id = sp.manager_id AND day BETWEEN sp.period_start AND sp.period_end), 0) AS paid,
-         COALESCE((SELECT SUM(amount) FROM return_days WHERE manager_id = sp.manager_id AND day BETWEEN sp.period_start AND sp.period_end), 0) AS returned
+         COALESCE((SELECT SUM(amount) FROM payment_days WHERE manager_id = sp.manager_id AND day BETWEEN sp.fact_start AND sp.fact_end), 0) AS paid,
+         COALESCE((SELECT SUM(amount) FROM return_days WHERE manager_id = sp.manager_id AND day BETWEEN sp.fact_start AND sp.fact_end), 0) AS returned
        FROM scoped_plans sp
      )
-     SELECT p.id, p.period_start, p.period_end, p.manager_id, m.name AS manager, COALESCE(m.color_key, '#475569') AS manager_color,
+     SELECT p.id, p.period_start, p.period_end, p.fact_start, p.fact_end, p.manager_id, m.name AS manager, COALESCE(m.color_key, '#475569') AS manager_color,
             p.planned_amount, p.salary_base, COALESCE(p.bonus_hit_percent, 0) AS bonus_hit_percent,
             COALESCE(p.bonus_miss_percent, 0) AS bonus_miss_percent,
             COALESCE(p.bonus_amount, 0) AS stored_bonus_amount,
@@ -583,27 +587,31 @@ export async function listPlans(db: D1Database, url: URL) {
   ).bind(startDate, endDate).all<any>();
 
   const departmentPlans = await db.prepare(
-    `WITH scoped_plans AS MATERIALIZED (
-       SELECT * FROM department_plans WHERE period_end >= ? AND period_start <= ?
+    `WITH report_range AS MATERIALIZED (
+       SELECT ? AS start_date, ? AS end_date
+     ), scoped_plans AS MATERIALIZED (
+       SELECT p.*, MAX(p.period_start, rr.start_date) AS fact_start, MIN(p.period_end, rr.end_date) AS fact_end
+       FROM department_plans p CROSS JOIN report_range rr
+       WHERE p.period_end >= rr.start_date AND p.period_start <= rr.end_date
      ), payment_days AS MATERIALIZED (
        SELECT pay.payment_date AS day, SUM(pay.amount) AS amount
        FROM payments pay JOIN orders o ON o.id = pay.order_id
-       WHERE pay.payment_date BETWEEN (SELECT MIN(period_start) FROM scoped_plans) AND (SELECT MAX(period_end) FROM scoped_plans)
+       WHERE pay.payment_date BETWEEN (SELECT MIN(fact_start) FROM scoped_plans) AND (SELECT MAX(fact_end) FROM scoped_plans)
          AND o.order_status <> 'deleted' AND o.sales_channel='retail'
        GROUP BY pay.payment_date
      ), return_days AS MATERIALIZED (
        SELECT r.return_date AS day, SUM(r.amount) AS amount
        FROM returns r JOIN orders o ON o.id = r.order_id
-       WHERE r.return_date BETWEEN (SELECT MIN(period_start) FROM scoped_plans) AND (SELECT MAX(period_end) FROM scoped_plans)
+       WHERE r.return_date BETWEEN (SELECT MIN(fact_start) FROM scoped_plans) AND (SELECT MAX(fact_end) FROM scoped_plans)
          AND COALESCE(r.status, 'completed') <> 'cancelled' AND o.order_status <> 'deleted' AND o.sales_channel='retail'
        GROUP BY r.return_date
      ), totals AS MATERIALIZED (
        SELECT sp.*,
-         COALESCE((SELECT SUM(amount) FROM payment_days WHERE day BETWEEN sp.period_start AND sp.period_end), 0) AS paid,
-         COALESCE((SELECT SUM(amount) FROM return_days WHERE day BETWEEN sp.period_start AND sp.period_end), 0) AS returned
+         COALESCE((SELECT SUM(amount) FROM payment_days WHERE day BETWEEN sp.fact_start AND sp.fact_end), 0) AS paid,
+         COALESCE((SELECT SUM(amount) FROM return_days WHERE day BETWEEN sp.fact_start AND sp.fact_end), 0) AS returned
        FROM scoped_plans sp
      )
-     SELECT dp.id, dp.period_start, dp.period_end, dp.planned_amount, COALESCE(dp.comment, '') AS comment,
+     SELECT dp.id, dp.period_start, dp.period_end, dp.fact_start, dp.fact_end, dp.planned_amount, COALESCE(dp.comment, '') AS comment,
             dp.paid - dp.returned AS fact_amount,
             dp.returned AS return_amount
      FROM totals dp
@@ -617,6 +625,8 @@ export async function listPlans(db: D1Database, url: URL) {
       id: Number(row.id || 0),
       periodStart: cleanText(row.period_start),
       periodEnd: cleanText(row.period_end),
+      factStart: cleanText(row.fact_start),
+      factEnd: cleanText(row.fact_end),
       managerId: toInt(row.manager_id, 0),
       manager: cleanText(row.manager),
       managerColor: normalizeManagerColor(row.manager_color, toInt(row.manager_id, 0) - 1),
@@ -624,9 +634,9 @@ export async function listPlans(db: D1Database, url: URL) {
       salaryBase: toInt(row.salary_base, 0),
       bonusHitPercent: 5,
       bonusMissPercent: 3,
-      factAmount: Math.max(0, fact),
+      factAmount: fact,
       returnAmount: toInt(row.return_amount, 0),
-      completionRate: planned > 0 ? Math.max(0, fact) / planned : 0,
+      completionRate: planned > 0 ? fact / planned : 0,
       bonusAmount: Math.max(0, Math.round(Math.max(0, fact) * ((planned > 0 && Math.max(0, fact) >= planned ? 5 : 3) / 100))),
       totalSalary: toInt(row.salary_base, 100000) + Math.max(0, Math.round(Math.max(0, fact) * ((planned > 0 && Math.max(0, fact) >= planned ? 5 : 3) / 100))),
       comment: cleanText(row.comment),
@@ -640,6 +650,8 @@ export async function listPlans(db: D1Database, url: URL) {
       id: Number(row.id || 0),
       periodStart: cleanText(row.period_start),
       periodEnd: cleanText(row.period_end),
+      factStart: cleanText(row.fact_start),
+      factEnd: cleanText(row.fact_end),
       plannedAmount: planned,
       factAmount: fact,
       returnAmount: toInt(row.return_amount, 0),
