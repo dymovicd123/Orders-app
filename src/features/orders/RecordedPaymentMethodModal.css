@@ -262,3 +262,32 @@
   .recorded-payment-modal label.rpm-payment { grid-template-columns: 18px minmax(0,1fr); }
   .recorded-payment-modal .rpm-payment-value { grid-column: 2; text-align: left; }
 }
+
+/* The shared phone stylesheet uses important declarations inside @layer phone.
+   Important layered rules precede unlayered rules, so keep these local overrides
+   in the same layer, with dialog-specific selectors. */
+@layer phone {
+  @media screen and (max-width: 820px) {
+    .erp-shell .modal-backdrop.recorded-payment-backdrop .modal-card.recorded-payment-modal {
+      padding: 0 !important;
+      overflow: hidden !important;
+      max-width: min(680px, calc(100vw - 12px)) !important;
+      max-height: calc(var(--phone-height, 100dvh) - 14px) !important;
+    }
+    .erp-shell .recorded-payment-modal .rpm-section textarea {
+      min-height: 100px !important;
+      padding: 11px 13px !important;
+      line-height: 1.5 !important;
+    }
+    .erp-shell .recorded-payment-modal .rpm-footer button {
+      min-height: 46px !important;
+    }
+    .erp-shell .recorded-payment-modal button.rpm-close {
+      flex-basis: 40px;
+      width: 40px;
+      min-height: 40px !important;
+      font-size: 24px !important;
+      line-height: 1 !important;
+    }
+  }
+}
