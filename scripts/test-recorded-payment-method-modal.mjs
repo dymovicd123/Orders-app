@@ -20,6 +20,7 @@ try {
     .map(line=>line.replace("'./","'../src/")).join('\n')
   fs.writeFileSync(path.join(dir,'index.html'),'<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./harness.tsx"></script></body></html>')
   fs.writeFileSync(path.join(dir,'harness.tsx'),`
+import React from 'react'
 import {createRoot} from 'react-dom/client'
 import '../src/index.css'
 import '../src/features/theme/theme.css'
@@ -43,7 +44,7 @@ createRoot(document.getElementById('root')).render(<div className="erp-shell" da
   await build({root:dir,configFile:false,plugins:[react()],base:'./',logLevel:'error',build:{outDir:'dist'}})
   const dist=path.join(dir,'dist')
   server=createServer((req,res)=>{
-    const pathname=new URL(req.url,'http://localhost').pathname
+    const pathname=new URL(req.url,'http://localhost').pathname; console.log('SMOKE_HTTP',pathname)
     const f=path.join(dist,pathname==='/'?'index.html':pathname)
     if(!f.startsWith(dist+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile()){res.writeHead(404);res.end();return}
     const types={'.html':'text/html','.js':'application/javascript','.css':'text/css'}
@@ -55,7 +56,7 @@ createRoot(document.getElementById('root')).render(<div className="erp-shell" da
     try{return execFileSync('which',[name],{encoding:'utf8'}).trim()}catch{return ''}
   }).find(Boolean)
   assert.ok(chromePath,'Chrome/Chromium browser required for payment modal smoke')
-  chrome=spawn(chromePath,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'})
+  chrome=spawn(chromePath,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-proxy-server','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'})
   const portFile=path.join(profile,'DevToolsActivePort')
   for(let i=0;i<100&&!fs.existsSync(portFile);i++)await sleep(100)
   assert.ok(fs.existsSync(portFile),'Chrome DevTools did not start')
@@ -70,7 +71,7 @@ createRoot(document.getElementById('root')).render(<div className="erp-shell" da
   socket.addEventListener('message',event=>{
     const data=JSON.parse(event.data)
     const entry=pending.get(data.id)
-    if(!entry)return
+    if(!entry){if(data.method==='Runtime.exceptionThrown')console.error('BROWSER_JS_ERROR',JSON.stringify(data.params));if(data.method==='Log.entryAdded')console.log('BROWSER_LOG',JSON.stringify(data.params));return}
     pending.delete(data.id)
     clearTimeout(entry.timer)
     if(data.error)entry.reject(Error(JSON.stringify(data.error)));else entry.resolve(data.result)
@@ -90,12 +91,17 @@ createRoot(document.getElementById('root')).render(<div className="erp-shell" da
   }
   async function until(expression){
     for(let i=0;i<100;i++){try{if(await evaluate(expression))return}catch{}await sleep(100)}
+    console.error('SMOKE_PAGE',await evaluate('JSON.stringify({url:location.href,html:document.documentElement.outerHTML.slice(0,2500),ready:document.readyState})').catch(e=>String(e)))
     throw Error('Timed out: '+expression)
   }
+  await cdp('Page.enable')
+  await cdp('Runtime.enable')
+  await cdp('Log.enable')
   const origin='http://127.0.0.1:'+server.address().port
+  const response=await fetch(origin+'/');assert.equal(response.status,200);console.log('SMOKE_INDEX',await response.text())
   for(const [width,height,theme] of [[1200,850,'light'],[390,844,'light'],[390,844,'dark']]){
     await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<500})
-    await cdp('Page.navigate',{url:origin+'/?theme='+theme+'&width='+width})
+    const navigation=await cdp('Page.navigate',{url:origin+'/?theme='+theme+'&width='+width});console.log('SMOKE_NAVIGATION',JSON.stringify(navigation));assert.ok(!navigation.errorText,navigation.errorText)
     await until("location.search.includes('width="+width+"') && document.documentElement.dataset.ordersTheme==='"+theme+"' && !!document.querySelector('.recorded-payment-modal')")
     const layout=await evaluate(`(()=>{
       const q=s=>document.querySelector(s), r=s=>q(s).getBoundingClientRect()

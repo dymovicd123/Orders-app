@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'branch2: improve recorded payment method modal 20261218'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'branch2: verify payment modal in browser 20261218'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - name: Guard exact environment
         run: |
-          test "$(git rev-parse HEAD^)" = '57df941c9e01e0ae0f44683bf62560b97ad75a3f'
+          test "$(git rev-parse HEAD^)" = 'c2dfce180a387592d1b55653841de500d88c4f8a'
           node --input-type=module - <<'NODE'
           import fs from 'node:fs'
           const cfg=fs.readFileSync('wrangler.jsonc','utf8')
@@ -40,7 +40,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import subprocess
-          allowed=["src/features/sections/OrdersTableSection.tsx","src/features/orders/RecordedPaymentMethodModal.tsx","src/features/orders/RecordedPaymentMethodModal.css","scripts/test-recorded-payment-method-modal.mjs",".github/workflows/branch2-recorded-payment-modal-ui-release-20261218.yml"]
+          allowed=["scripts/test-recorded-payment-method-modal.mjs",".github/workflows/branch2-recorded-payment-modal-ui-release-20261218.yml"]
           changed=subprocess.check_output(['git','diff','--name-only','HEAD^','HEAD'],text=True).splitlines()
           assert set(changed)==set(allowed),(changed,allowed)
           PY
