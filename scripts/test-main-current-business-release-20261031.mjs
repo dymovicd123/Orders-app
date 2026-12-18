@@ -3,6 +3,7 @@
 import {spawnSync} from 'node:child_process'
 const tests=[
  'scripts/test-plan-report-period-20261218.mjs',
+ 'scripts/test-manager-net-receipts-20261218.mjs',
  'scripts/test-target-rnp-20261128.mjs',
  'scripts/test-wholesale-foundation-20261204.mjs',
  'scripts/test-wholesale-create-preview-20261204.mjs',
