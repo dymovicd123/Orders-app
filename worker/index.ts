@@ -1,3 +1,4 @@
+import { correctRecordedPaymentMethod as correctRecordedPaymentMethodOnly } from './domains/recorded-payment-method-correction.ts'
 import {handleCrmRoute} from './domains/crm.ts'
 import {handleCreativeRoute} from './domains/target-creatives.ts'
 import {handlePromotionRoute} from './domains/retail-promotions.ts'
@@ -2424,6 +2425,10 @@ export default {
           const input = await readJson<OrderInput>(request);
           input.requestId = cleanText(input.requestId) || cleanText(request.headers.get('X-Idempotency-Key')) || undefined;
           try {
+            if ('recordedPaymentMethodCorrection' in input) {
+              const result=await correctRecordedPaymentMethodOnly(env.DB,id,input,authUser);
+              return json(result);
+            }
             const result = await updateOrderCritical(
               env.DB, id, input, authUser,
               cleanText(request.headers.get('X-Access-User')) || normalizeAccessRole(request.headers.get('X-Access-Role')),

@@ -259,24 +259,24 @@ function removeEditorItem(index: number) {
 
 
   async function correctRecordedPaymentMethod(
-    order:OrderRecord,payment:OrderRecord['payments'][number],nextMethod:string,
+    order:OrderRecord,payment:OrderRecord['payments'][number],nextMethod:string,reason:string,
   ):Promise<{ok:boolean;message:string}>{
-    if(!isAdmin)return {ok:false,message:'Способ проведённой оплаты исправляет администратор или завсклад.'}
+    if(!reason.trim())return {ok:false,message:'Укажите причину изменения.'}
     const method=String(nextMethod||'').trim()
     if(!method)return {ok:false,message:'Выберите способ оплаты.'}
     if(!Number.isSafeInteger(Number(payment.id))||Number(payment.id)<=0)
       return {ok:false,message:'Не удалось определить запись оплаты. Обновите заказ.'}
     if(method.toUpperCase()===String(payment.method||'').trim().toUpperCase())
       return {ok:true,message:'Способ оплаты не изменился.'}
-    const payload={paymentCorrections:[{
-      paymentId:Number(payment.id),method,
+    const payload={recordedPaymentMethodCorrection:{
+      paymentId:Number(payment.id),method,reason:reason.trim(),
       expectedPaymentDate:String(payment.paymentDate||''),
       expectedMethod:String(payment.method||''),
       expectedAmount:Number(payment.amount||0),
       expectedPaymentKind:String(payment.paymentKind||'primary'),
       expectedComment:String(payment.comment||''),
-    }]}
-    const key='order-admin-payment-method:'+order.id+':'+payment.id
+    }}
+    const key='order-payment-method:'+order.id+':'+payment.id
     setSavingOrder(true);setError(null);setMessage(null)
     try{
       const critical=prepareCriticalRequest(key,payload)

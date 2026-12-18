@@ -54,7 +54,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
   } | null>(null)
   const [linkedAdminEditOrder,setLinkedAdminEditOrder] = useState<OrderRecord|null>(null)
   const [linkedPaymentDraft,setLinkedPaymentDraft]=useState<{
-    order:OrderRecord;paymentId:number;method:string;error:string;
+    order:OrderRecord;paymentId:number;method:string;reason:string;error:string;
   }|null>(null)
   const [returnCancelDraft,setReturnCancelDraft]=useState<{
     order:OrderRecord;choices:ReturnCancelChoice[];selectedId:number;loading:boolean;submitting:boolean;error:string;
@@ -91,6 +91,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     handleOpenReturn,
     isAdmin,
     canManageOrderEdit,
+    canCorrectPaymentMethod,
     kaspiMode = false,
     wholesaleMode = false,
     hideWholesaleMargin=false,
@@ -179,7 +180,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
   const openLinkedPaymentCorrection=(order:OrderRecord)=>{
     const payment=Array.isArray(order.payments)?order.payments.find((p)=>Number(p.id)>0):null
     if(!payment)return
-    setLinkedPaymentDraft({order,paymentId:Number(payment.id),method:String(payment.method||''),error:''})
+    setLinkedPaymentDraft({order,paymentId:Number(payment.id),method:String(payment.method||''),reason:'',error:''})
   }
   const openMetadataCorrection=(order:OrderRecord)=>setMetadataDraft({order,error:'',next:{
     orderDate:String(order.order_date||'').trim(),
@@ -467,6 +468,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                                   onClick={(event) => { event.stopPropagation(); setExtraActionsOrderId((current) => current === order.id ? null : order.id) }}>
                                   Доп. действия
                                 </button>
+                                {extraActionsOrderId === order.id && canCorrectPaymentMethod(order) && order.payments?.some(p=>Number(p.id)>0) ? <button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();openLinkedPaymentCorrection(order)}}>Изменить способ оплаты</button> : null}
                                 {extraActionsOrderId === order.id ? <button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();setDeliveryExpenseOrder(order)}}>Расход на доставку</button> : null}
                                 {order.sales_channel!=='wholesale'&&extraActionsOrderId===order.id&&<button className="secondary compact" type="button" onClick={event=>{event.stopPropagation();setCreativeOrder(order)}}>Изменить крео</button>}
                                 {extraActionsOrderId === order.id && fullyShipped ? (
@@ -1107,7 +1109,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                           openPriceCorrection(linkedAdminEditOrder);setLinkedAdminEditOrder(null)
                         }}>Исправить цены</button>
                       ):null}
-                      {Array.isArray(linkedAdminEditOrder.payments)
+                      {canCorrectPaymentMethod(linkedAdminEditOrder)&&Array.isArray(linkedAdminEditOrder.payments)
                         &&linkedAdminEditOrder.payments.some((payment)=>Number(payment.id)>0)?(
                         <button className="secondary" type="button" onClick={()=>{
                           openLinkedPaymentCorrection(linkedAdminEditOrder);setLinkedAdminEditOrder(null)
@@ -1141,7 +1143,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                       if(!draft||savingOrder)return
                       const payment=draft.order.payments.find((p)=>Number(p.id)===draft.paymentId)
                       if(!payment){setLinkedPaymentDraft(d=>d?{...d,error:'Оплата не найдена. Обновите заказ.'}:d);return}
-                      const result=await correctRecordedPaymentMethod(draft.order,payment,draft.method)
+                      const result=await correctRecordedPaymentMethod(draft.order,payment,draft.method,draft.reason)
                       if(result.ok)setLinkedPaymentDraft(null)
                       else setLinkedPaymentDraft(d=>d?{...d,error:result.message}:d)
                     })()}}>
@@ -1161,11 +1163,11 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                           onChange={event=>{
                             const payment=linkedPaymentDraft.order.payments.find((p)=>Number(p.id)===Number(event.target.value))
                             if(payment)setLinkedPaymentDraft(d=>d?{...d,paymentId:Number(payment.id),
-                              method:String(payment.method||''),error:''}:d)
+                              method:String(payment.method||''),reason:'',error:''}:d)
                           }}>
                           {linkedPaymentDraft.order.payments.filter((p)=>Number(p.id)>0).map((p)=>(
                             <option key={p.id} value={p.id}>
-                              {'#'+p.id+' · '+(p.paymentDate||'Без даты')+' · '+formatMoney(p.amount)+' ₸ · '+(p.method||'Не указан')}
+                              {'#'+p.id+' · '+(p.paymentKind==='debt_close'?'Закрытие долга':p.paymentKind==='extra'?'Доплата':'Первичная оплата')+' · '+(p.paymentDate||'Без даты')+' · '+formatMoney(p.amount)+' ₸ · '+(p.method||'Не указан')}
                             </option>
                           ))}
                         </select>
@@ -1184,6 +1186,10 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                         </select>
                       </label>
                     </div>
+                    <label className="form-field"><span>Причина изменения</span>
+                      <textarea required maxLength={500} rows={2} disabled={savingOrder} value={linkedPaymentDraft.reason}
+                        onChange={event=>setLinkedPaymentDraft(d=>d?{...d,reason:event.target.value,error:''}:d)}/>
+                    </label>
                     {linkedPaymentDraft.error?<p role="alert" className="error">{linkedPaymentDraft.error}</p>:null}
                     <p className="muted">При изменении другой операцией сохранение будет остановлено.
                       Денежная история и касса при необходимости исправляются существующим серверным механизмом.</p>
@@ -1191,7 +1197,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                       <button type="button" className="secondary" disabled={savingOrder}
                         onClick={()=>setLinkedPaymentDraft(null)}>Отмена</button>
                       <button type="submit" className="primary"
-                        disabled={savingOrder||!linkedPaymentDraft.method.trim()
+                        disabled={savingOrder||!linkedPaymentDraft.reason.trim()||!linkedPaymentDraft.method.trim()
                           ||linkedPaymentDraft.method.trim().toUpperCase()===String(
                             linkedPaymentDraft.order.payments.find((p)=>Number(p.id)===linkedPaymentDraft.paymentId)?.method||''
                           ).trim().toUpperCase()}>
