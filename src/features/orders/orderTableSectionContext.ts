@@ -117,6 +117,7 @@ export type OrderTableSectionContext = Corrections & Cancellations & Shipping & 
   handleOpenReturn: (order:OrderRecord)=>Promise<unknown>
   isAdmin: boolean
   canManageOrderEdit: boolean
+  canCorrectPaymentMethod: (order:OrderRecord)=>boolean
   kaspiMode?: boolean
   wholesaleMode?: boolean
   hideWholesaleMargin?: boolean
