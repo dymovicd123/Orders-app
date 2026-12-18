@@ -11,7 +11,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'branch2: correct recorded payment methods safely 20261218'
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'branch2: fix payment correction build 20261218'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -30,7 +30,7 @@ jobs:
           cache: npm
       - name: Guard exact environment
         run: |
-          test "$(git rev-parse HEAD^)" = '293d2ee5a349c11d83d5a02ece790be68c69d3e2'
+          test "$(git rev-parse HEAD^)" = '7777997484015cf0becf2c3f5e8efdcea572b2e1'
           node --input-type=module - <<'NODE'
           import fs from 'node:fs'
           const cfg=fs.readFileSync('wrangler.jsonc','utf8')
@@ -40,7 +40,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import subprocess
-          allowed=["worker/domains/recorded-payment-method-correction.ts","worker/index.ts","src/features/orders/orderEditorActions.ts","src/App.tsx","src/features/orders/orderTableSectionContext.ts","src/features/sections/OrdersTableSection.tsx","scripts/test-recorded-payment-method-correction.mjs","migrations/0164_recorded_payment_cash_reversal.sql",".github/workflows/branch2-recorded-payment-method-release-20261218.yml"]
+          allowed=["src/features/orders/orderEditorActions.ts",".github/workflows/branch2-recorded-payment-method-release-20261218.yml"]
           changed=subprocess.check_output(['git','diff','--name-only','HEAD^','HEAD'],text=True).splitlines()
           assert set(changed)==set(allowed),(changed,allowed)
           PY

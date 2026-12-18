@@ -32,7 +32,6 @@ export function createOrderEditorActions({
   savingOrder,
   catalogData,
   getSizeOptions,
-  isAdmin,
   setEditorDraft,
   setSavingOrder,
   setError,
