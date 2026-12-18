@@ -39,6 +39,9 @@ export function makeExportHtml(title: string, bodyHtml: string) {
     th,td{border:1px solid #111827!important;padding:4px 5px!important;text-align:left!important;vertical-align:middle!important;word-break:normal!important;overflow-wrap:anywhere!important;white-space:normal!important;color:#111827!important;}
     th{background:#dbe5f1!important;font-weight:700!important;font-size:8.2px!important;text-transform:none!important;letter-spacing:0!important;}
     td.num,th.num,.num{text-align:right!important;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;}
+    /* Manager report exports show every column, including metrics hidden by mobile comparison mode. */
+    table.manager-cash-report-table th,table.manager-cash-report-table td{display:table-cell!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;}
+    .compare-choices{display:none!important;}
     tr.total-row td{background:#f2f2f2!important;font-weight:700!important;}
     .stocktake-paper-title{display:flex!important;justify-content:space-between!important;align-items:flex-start!important;gap:14px!important;margin:0 0 9px!important;}
     .stocktake-paper-title h2{margin:0 0 2px!important;font-size:16px!important;}

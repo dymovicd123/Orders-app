@@ -1,0 +1,94 @@
+name: Branch2 manager net receipts release
+on:
+  push:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-manager-net-receipts-release-20261218.yml']
+permissions:
+  contents: read
+concurrency:
+  group: orders-app-branch2-crm-r2-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: >-
+      github.ref == 'refs/heads/branch2' && github.event.head_commit.message == 'branch2: display manager net receipts 20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Guard exact environment
+        run: |
+          test "$(git rev-parse HEAD^)" = '30de93867f8dacfe1af015fac711a002a1a86175'
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs'
+          const cfg=fs.readFileSync('wrangler.jsonc','utf8')
+          if(!cfg.includes('"name": "orders-app-branch2"')||!cfg.includes('0904a573-21ff-44d8-93b0-c9200f771702')||!cfg.includes('orders-app-branch2-media'))throw Error('Wrong Worker or D1/R2')
+          NODE
+      - name: Guard selective file scope
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          allowed=["src/features/renderers/FinanceReportContentRenderer.tsx","src/features/export/documentExport.ts","scripts/test-main-current-business-release-20261031.mjs","scripts/test-manager-net-receipts-20261218.mjs",".github/workflows/branch2-manager-net-receipts-release-20261218.yml"]
+          changed=subprocess.check_output(['git','diff','--name-only','HEAD^','HEAD'],text=True).splitlines()
+          assert set(changed)==set(allowed),(changed,allowed)
+          PY
+      - run: npm ci --no-audit --no-fund
+      - name: Manager receipts report and plan regression
+        run: |
+          set -e
+          node scripts/test-plan-report-period-20261218.mjs
+          node scripts/test-manager-net-receipts-20261218.mjs
+          node scripts/test-wholesale-manager-role-20261215.mjs
+          node scripts/test-wholesale-read-20261204.mjs
+          node scripts/test-wholesale-operation-ui-20261204.mjs
+          npm run build
+      - name: Verify active binding read only
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          h={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip()}
+          def call(path):
+              with urllib.request.urlopen(urllib.request.Request(root+path,headers=h),timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app-branch2'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='0904a573-21ff-44d8-93b0-c9200f771702' for x in b)
+          assert any(x.get('name')=='CRM_MEDIA' and x.get('bucket_name')=='orders-app-branch2-media' for x in b)
+          open('/tmp/plan-period-previous-version','w').write(v[0]['version_id'])
+          PY
+      - name: Dry run without DB writes
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --keep-vars --strict --dry-run
+      - name: Publish only Branch2
+        run: npx --no-install wrangler deploy --config wrangler.jsonc --name orders-app-branch2 --keep-vars --strict
+      - name: Verify active release
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request
+          root='https://api.cloudflare.com/client/v4/accounts/'+os.environ['CLOUDFLARE_ACCOUNT_ID'].strip()
+          h={'Authorization':'Bearer '+os.environ['CLOUDFLARE_API_TOKEN'].strip()}
+          def call(path):
+              with urllib.request.urlopen(urllib.request.Request(root+path,headers=h),timeout=30) as r: d=json.load(r)
+              assert d['success'];return d['result']
+          w='/workers/scripts/orders-app-branch2'
+          v=call(w+'/deployments?per_page=1')['deployments'][0]['versions']
+          assert len(v)==1 and float(v[0]['percentage'])==100 and v[0]['version_id']!=open('/tmp/plan-period-previous-version').read()
+          b=call(w+'/versions/'+v[0]['version_id'])['resources']['bindings']
+          assert any(x.get('name')=='DB' and (x.get('database_id') or x.get('id'))=='0904a573-21ff-44d8-93b0-c9200f771702' for x in b)
+          assert any(x.get('name')=='CRM_MEDIA' and x.get('bucket_name')=='orders-app-branch2-media' for x in b)
+          print('MANAGER_NET_RECEIPTS_RELEASE_ACTIVE')
+          PY
