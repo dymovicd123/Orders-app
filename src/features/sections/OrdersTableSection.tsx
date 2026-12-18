@@ -16,6 +16,7 @@ import { isOrderShipmentCompleteForActions, projectOrderShipmentDisplay } from '
 import { createOrderTableDispatchActions, type OrderTableDispatchDraft } from '../orders/orderTableDispatchActions'
 import { OrderTableDispatchModal } from '../orders/OrderTableDispatchModal'
 import { DeliveryExpenseModal } from '../orders/DeliveryExpenseFields'
+import { RecordedPaymentMethodModal } from '../orders/RecordedPaymentMethodModal'
 import './OrderShipmentStatus.css'
 type SectionContext = OrderTableSectionContext
 
@@ -53,9 +54,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
     order:OrderRecord;mode:'last'|'all';plan:OrderExchangeCancelPlan|null;error:string;loading:boolean;submitting:boolean;progress:string;
   } | null>(null)
   const [linkedAdminEditOrder,setLinkedAdminEditOrder] = useState<OrderRecord|null>(null)
-  const [linkedPaymentDraft,setLinkedPaymentDraft]=useState<{
-    order:OrderRecord;paymentId:number;method:string;reason:string;error:string;
-  }|null>(null)
+  const [linkedPaymentOrder,setLinkedPaymentOrder]=useState<OrderRecord|null>(null)
   const [returnCancelDraft,setReturnCancelDraft]=useState<{
     order:OrderRecord;choices:ReturnCancelChoice[];selectedId:number;loading:boolean;submitting:boolean;error:string;
   }|null>(null)
@@ -180,7 +179,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
   const openLinkedPaymentCorrection=(order:OrderRecord)=>{
     const payment=Array.isArray(order.payments)?order.payments.find((p)=>Number(p.id)>0):null
     if(!payment)return
-    setLinkedPaymentDraft({order,paymentId:Number(payment.id),method:String(payment.method||''),reason:'',error:''})
+    setLinkedPaymentOrder(order)
   }
   const openMetadataCorrection=(order:OrderRecord)=>setMetadataDraft({order,error:'',next:{
     orderDate:String(order.order_date||'').trim(),
@@ -1132,80 +1131,10 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
               {deliveryExpenseOrder && <DeliveryExpenseModal key={deliveryExpenseOrder.id}
                 order={deliveryExpenseOrder} methods={suggestionValues.paymentMethods} apiFetch={apiFetch}
                 onClose={()=>setDeliveryExpenseOrder(null)} onSaved={()=>{setDeliveryExpenseOrder(null);setMessage('Расход на доставку сохранён.');onDeliveryExpenseChange?.()}}/>}
-              {linkedPaymentDraft ? (
-                <div className="modal-backdrop" role="presentation"
-                  onMouseDown={event=>{if(event.target===event.currentTarget&&!savingOrder)setLinkedPaymentDraft(null)}}>
-                  <form className="modal-card" role="dialog" aria-modal="true"
-                    aria-label="Исправить способ проведённой оплаты"
-                    style={{maxWidth:590,maxHeight:'min(88vh,740px)',overflowY:'auto',boxSizing:'border-box'}}
-                    onSubmit={event=>{event.preventDefault();void(async()=>{
-                      const draft=linkedPaymentDraft
-                      if(!draft||savingOrder)return
-                      const payment=draft.order.payments.find((p)=>Number(p.id)===draft.paymentId)
-                      if(!payment){setLinkedPaymentDraft(d=>d?{...d,error:'Оплата не найдена. Обновите заказ.'}:d);return}
-                      const result=await correctRecordedPaymentMethod(draft.order,payment,draft.method,draft.reason)
-                      if(result.ok)setLinkedPaymentDraft(null)
-                      else setLinkedPaymentDraft(d=>d?{...d,error:result.message}:d)
-                    })()}}>
-                    <div className="modal-head">
-                      <div><div className="card-label">Контролируемое исправление оплаты</div>
-                        <h3>Способ оплаты — {linkedPaymentDraft.order.external_id}</h3></div>
-                      <button className="ghost compact" type="button" disabled={savingOrder}
-                        onClick={()=>setLinkedPaymentDraft(null)}>Закрыть</button>
-                    </div>
-                    <p>Исправляется только способ уже проведённой оплаты. Сумма, дата,
-                      товары, обмены и резервы остаются прежними.</p>
-                    <div style={{display:'grid',gap:12}}>
-                      <label className="form-field" style={{minWidth:0}}>
-                        <span>Проведённая оплата</span>
-                        <select value={linkedPaymentDraft.paymentId} disabled={savingOrder}
-                          style={{width:'100%',boxSizing:'border-box'}}
-                          onChange={event=>{
-                            const payment=linkedPaymentDraft.order.payments.find((p)=>Number(p.id)===Number(event.target.value))
-                            if(payment)setLinkedPaymentDraft(d=>d?{...d,paymentId:Number(payment.id),
-                              method:String(payment.method||''),reason:'',error:''}:d)
-                          }}>
-                          {linkedPaymentDraft.order.payments.filter((p)=>Number(p.id)>0).map((p)=>(
-                            <option key={p.id} value={p.id}>
-                              {'#'+p.id+' · '+(p.paymentKind==='debt_close'?'Закрытие долга':p.paymentKind==='extra'?'Доплата':'Первичная оплата')+' · '+(p.paymentDate||'Без даты')+' · '+formatMoney(p.amount)+' ₸ · '+(p.method||'Не указан')}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="form-field" style={{minWidth:0}}>
-                        <span>Правильный способ оплаты</span>
-                        <select value={linkedPaymentDraft.method} disabled={savingOrder}
-                          style={{width:'100%',boxSizing:'border-box'}}
-                          onChange={event=>setLinkedPaymentDraft(d=>d?{...d,method:event.target.value,error:''}:d)}>
-                          <option value="">Выберите способ</option>
-                          {[...new Set([
-                            ...(Array.isArray(suggestionValues?.paymentMethods)?suggestionValues.paymentMethods:[])
-                              .map((value)=>String(value||'').trim()).filter(Boolean),
-                            ...linkedPaymentDraft.order.payments.map((p)=>String(p.method||'').trim()).filter(Boolean),
-                          ])].map((value:string)=><option key={value} value={value}>{value}</option>)}
-                        </select>
-                      </label>
-                    </div>
-                    <label className="form-field"><span>Причина изменения</span>
-                      <textarea required maxLength={500} rows={2} disabled={savingOrder} value={linkedPaymentDraft.reason}
-                        onChange={event=>setLinkedPaymentDraft(d=>d?{...d,reason:event.target.value,error:''}:d)}/>
-                    </label>
-                    {linkedPaymentDraft.error?<p role="alert" className="error">{linkedPaymentDraft.error}</p>:null}
-                    <p className="muted">При изменении другой операцией сохранение будет остановлено.
-                      Денежная история и касса при необходимости исправляются существующим серверным механизмом.</p>
-                    <div className="toolbar-actions">
-                      <button type="button" className="secondary" disabled={savingOrder}
-                        onClick={()=>setLinkedPaymentDraft(null)}>Отмена</button>
-                      <button type="submit" className="primary"
-                        disabled={savingOrder||!linkedPaymentDraft.reason.trim()||!linkedPaymentDraft.method.trim()
-                          ||linkedPaymentDraft.method.trim().toUpperCase()===String(
-                            linkedPaymentDraft.order.payments.find((p)=>Number(p.id)===linkedPaymentDraft.paymentId)?.method||''
-                          ).trim().toUpperCase()}>
-                        {savingOrder?'Сохраняю…':'Сохранить способ оплаты'}
-                      </button>
-                    </div>
-                  </form>
-                </div>
+              {linkedPaymentOrder ? (
+                <RecordedPaymentMethodModal key={linkedPaymentOrder.id} order={linkedPaymentOrder}
+                  methods={suggestionValues.paymentMethods} busy={savingOrder} formatMoney={formatMoney}
+                  onSave={correctRecordedPaymentMethod} onClose={()=>setLinkedPaymentOrder(null)}/>
               ) : null}
               {exchangeChainDraft ? (
                 <div className="modal-backdrop" role="presentation" onMouseDown={event=>{
