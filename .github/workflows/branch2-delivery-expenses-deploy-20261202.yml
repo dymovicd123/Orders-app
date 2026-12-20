@@ -1,0 +1,106 @@
+name: Branch2 delivery expenses deployment
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-delivery-expenses-deploy-20261202.yml']
+permissions:
+  contents: read
+concurrency:
+  group: branch2-delivery-expenses-release
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-delivery-expenses-deploy-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b6590abcdc646e05fe01af82a16b2eb9e265a004
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Pin isolated Branch2 revision and migration
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b6590abcdc646e05fe01af82a16b2eb9e265a004"
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "b6590abcdc646e05fe01af82a16b2eb9e265a004"
+          grep -Eq '"name"[[:space:]]*:[[:space:]]*"orders-app-branch2"' wrangler.jsonc
+          grep -Fq '0904a573-21ff-44d8-93b0-c9200f771702' wrangler.jsonc
+          ! grep -Fq '17e68a41-1d58-4a36-8a63-47c3e32443c4' wrangler.jsonc
+          test "$(git hash-object migrations/0144_order_delivery_expenses.sql)" = "0c33d567712a34ce0716a47f5ef15adc56b95605"
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=moderate
+      - run: node scripts/test-main-source-picker-full-order-http-20261107.mjs
+      - run: node scripts/test-finance-f3-summary-ux.mjs
+      - run: npm run build
+      - name: Apply only additive Branch2 migration 0144
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "b6590abcdc646e05fe01af82a16b2eb9e265a004"
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --file migrations/0144_order_delivery_expenses.sql
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --remote --config wrangler.jsonc --command 'SELECT order_id,order_ref,revision,request_id,entries_json,min_date,max_date,created_by_user_id,created_at FROM order_delivery_expense_versions LIMIT 0;'
+          echo BRANCH2_DELIVERY_MIGRATION_PASS
+      - name: Read-only actual Branch2 report expense query
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readDeliveryExpensesForPeriod} from './worker/domains/delivery-expenses.ts'
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/query'
+          const db={prepare(sql){assert.match(sql.trim(),/^SELECT\b/i);const make=params=>({bind:(...args)=>make(args),all:async()=>{
+            const response=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({sql,params})})
+            const body=await response.json()
+            assert(response.ok&&body.success&&body.result?.[0]?.success,JSON.stringify(body.errors||[]))
+            return {results:body.result[0].results}
+          }});return make([])}}
+          assert(Array.isArray(await readDeliveryExpensesForPeriod(db,'2026-12-01','2026-12-31')))
+          console.log('BRANCH2_DELIVERY_REPORT_READONLY_PASS')
+          NODE
+      - name: Deploy exact Branch2 Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "b6590abcdc646e05fe01af82a16b2eb9e265a004"
+          node --input-type=module - <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs'
+          writeFileSync('.delivery-verified.jsonc',readFileSync('wrangler.jsonc','utf8').replace(/"build":\s*\{\s*"command":\s*"npm run build"\s*\},/,''))
+          NODE
+          npx --no-install wrangler deploy --config .delivery-verified.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify active Worker and public protection
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL" > /tmp/live-worker
+          grep -q 'order_delivery_expense_versions' /tmp/live-worker
+          grep -q 'deliveryExpensesTotal' /tmp/live-worker
+          HOST=https://orders-app-branch2.orders-clothes.workers.dev
+          curl -fsS "$HOST/api/health" | jq -e '.ok == true'
+          for method in GET PUT; do
+            STATUS=$(curl -sS -o /tmp/anonymous.json -w '%{http_code}' -X "$method" "$HOST/api/orders/1/delivery-expenses")
+            test "$STATUS" = "401"
+          done
+          curl -fsS "$HOST/" > /tmp/index.html
+          ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/index.html | head -1)
+          test -n "$ASSET"
+          curl -fsS "$HOST$ASSET" > /tmp/app.js
+          test -s /tmp/app.js
+          echo "BRANCH2_DELIVERY_EXPENSE_LIVE_VERIFIED revision=b6590abcdc646e05fe01af82a16b2eb9e265a004 version=$EXPECTED_VERSION"
