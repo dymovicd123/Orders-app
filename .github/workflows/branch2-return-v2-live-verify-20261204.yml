@@ -1,0 +1,28 @@
+name: Branch2 Return V2 live verification
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-return-v2-live-verify-20261204.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify deployed revision, isolated binding and live Return V2 assets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" | jq -e '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == "bef482e4-30db-4f0c-b64c-98fb6c79dd50" and .[0].percentage == 100)'
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" | jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="0904a573-21ff-44d8-93b0-c9200f771702"))] | length==1) and ([.result.bindings[] | select(.name=="WHOLESALE_ENABLED" and .text=="true")] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)'
+          HOST=https://orders-app-branch2.orders-clothes.workers.dev
+          curl -fsS --retry 3 "$HOST/api/health" | jq -e '.ok==true'
+          STATUS=$(curl -sS -o /dev/null -w '%{http_code}' "$HOST/api/wholesale/capabilities")
+          echo "Anonymous wholesale status: $STATUS"
+          test "$STATUS" = "401" || test "$STATUS" = "403"
+          curl -fsS --retry 3 "$HOST/assets/OrderReturnsSection-DSKLDjdf.js" -o /tmp/return-ui.js
+          grep -Fq 'Добавить ещё способ оплаты' /tmp/return-ui.js
+          echo 'RETURN_V2_SPLIT_LIVE_VERIFIED'
