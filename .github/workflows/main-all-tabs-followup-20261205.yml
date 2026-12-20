@@ -1,0 +1,119 @@
+name: Main operational tabs and revenue lineage read-only
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-all-tabs-followup-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-all-tabs-followup-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 90aa1409d4cd28130082eec3a683bec4a733e61d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {listFinanceReports} from './worker/domains/finance-reports.ts'
+          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
+          import {realizedEntries,realizedOrdersSql,realizedItemsSql,realizedDispatchesSql,realizedCorrectionsSql,realizedReturnsSql,realizedReturnLinesSql,realizedExchangesSql,realizedExchangeLinesSql,realizedLifecycleSql,realizedLegacyFlagsSql} from './worker/domains/realized-profit.ts'
+          import {getDashboardInsights,listInventory} from './worker/domains/inventory-read.ts'
+          import {listPlans,listLeadRecords,listCallCentreRecords,listTeamEmployees,listTeamTimesheet,listTeamSalaryPreview} from './worker/domains/team.ts'
+          import {listProductKpis} from './worker/domains/product-kpi.ts'
+          import {listClients} from './worker/domains/clients.ts'
+          import {listOrders} from './worker/domains/orders-read.ts'
+          import {listWorkshopTasks,readWorkshopCounts} from './worker/domains/workshop.ts'
+          import {listInventoryStocktakeSessions,listInventoryHistory,listInventoryCheckHistory} from './worker/domains/inventory-stocktake.ts'
+          import {listInventoryReservations} from './worker/domains/inventory-reservations.ts'
+          import {listCatalog} from './worker/domains/catalog.ts'
+          import {getReferenceData} from './worker/domains/references.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const startDate='2026-12-01',endDate='2026-12-05',month='2026-12',admin={id:1,role:'admin'},p={startDate,endDate,salesChannel:'all'}
+          console.log('ACTIVE_MAIN_VERSION',active[0].version_id)
+          await check('profit-revenue-bridge',async()=>{
+            const orders=await all(realizedOrdersSql,startDate,endDate,'all')
+            const ids=JSON.stringify(orders.map(o=>o.id))
+            const [items,dispatches,corrections,returns,returnLines,exchanges,exchangeLines,lifecycle,legacyFlags]=await Promise.all([realizedItemsSql,realizedDispatchesSql,realizedCorrectionsSql,realizedReturnsSql,realizedReturnLinesSql,realizedExchangesSql,realizedExchangeLinesSql,realizedLifecycleSql,realizedLegacyFlagsSql].map(q=>all(q,ids)))
+            const r=realizedEntries({orders,items,dispatches,corrections,returns,returnLines,exchanges,exchangeLines,lifecycle,legacyFlags,invalidReturns:new Set()},startDate,endDate)
+            const inPeriod=r.entries.filter(e=>e.date>=startDate&&e.date<=endDate)
+            const kindTotals=Object.fromEntries([...new Set(inPeriod.map(e=>e.kind))].map(k=>[k,{n:inPeriod.filter(e=>e.kind===k).length,revenue:sum(inPeriod.filter(e=>e.kind===k),e=>e.revenue)}]))
+            const differences=orders.map(o=>{const baseline=o.shipping==='sent'&&o.shipDate>=startDate&&o.shipDate<=endDate?o.total:0;const recognized=sum(inPeriod.filter(e=>e.identity.orderId===o.id),e=>e.revenue);return {id:o.id,baseline,recognized,difference:recognized-baseline,shipping:o.shipping,shipDate:o.shipDate,dispatches:dispatches.filter(d=>d.orderId===o.id).length,returns:returns.filter(d=>d.orderId===o.id).length,exchanges:exchanges.filter(d=>d.orderId===o.id).length}}).filter(o=>o.difference!==0)
+            const b=await readBusinessPerformance(db,url(p),'shipment',true);assert(b.ok,b.message)
+            eq(sum(inPeriod,e=>e.revenue),b.orderRevenue,'Diagnostic event replay vs actual report')
+            console.log('REVENUE_BRIDGE',JSON.stringify({kindTotals,differences,baseline:sum(orders,o=>o.shipping==='sent'&&o.shipDate>=startDate&&o.shipDate<=endDate?o.total:0),recognized:b.orderRevenue,expenseLines:b.automaticProfit?.expenseLines,issues:b.automaticProfit?.issues,workshop:b.expenses.workshop}))
+          })
+          await check('burgundy-44-gap',async()=>{
+            const rows=await all("SELECT oi.id itemId,oi.order_id orderId,oi.quantity currentQuantity,oi.stock_writeoff_status status,o.shipping_status shipping,o.shipping_date shippingDate,COALESCE((SELECT SUM(di.quantity-di.cancelled_quantity) FROM order_dispatch_items di JOIN order_dispatches d ON d.id=di.dispatch_id WHERE di.order_item_id=oi.id AND di.variant_id=oi.variant_id AND di.source_type='warehouse' AND d.status<>'cancelled'),0) journalQty,(SELECT COUNT(*) FROM exchange_items ei WHERE ei.order_item_id=oi.id) exchangeLinks,(SELECT COUNT(*) FROM return_items ri WHERE ri.order_item_id=oi.id) returnLinks FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE oi.variant_id=1764 AND COALESCE(NULLIF(oi.source_type,''),'warehouse')='warehouse' AND o.order_status<>'deleted' AND SUBSTR(o.shipping_date,1,10) BETWEEN '2026-11-05' AND '2026-12-04' AND o.shipping_status IN ('sent','partially_sent')")
+            console.log('SKU_HISTORY_DIAGNOSIS',JSON.stringify(rows.filter(x=>x.journalQty<x.currentQuantity)))
+          })
+          await check('dashboard-and-rnp',async()=>{
+            const d=await getDashboardInsights(db,false)
+            const allOrders=await one("SELECT COUNT(*) n,COALESCE(SUM(total_amount),0) total FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ? AND ?",startDate,endDate)
+            eq(d.summary.monthTotalSales,allOrders.total,'Dashboard sales')
+            eq(d.summary.monthOrderCount,allOrders.n,'Dashboard orders')
+            const plans=await listPlans(db,url(p)),leads=await listLeadRecords(db,url(p)),calls=await listCallCentreRecords(db,url(p))
+            const kpi=await listProductKpis(db,month,admin)
+            console.log('RNP_DASHBOARD',JSON.stringify({dashboard:d.summary,pace:d.pace,managerPlans:plans.managerPlans.length,departmentPlans:plans.departmentPlans.length,leadTotals:leads.totals,callTotals:calls.totals,kpiKeys:Object.keys(kpi)}))
+          })
+          await check('reports-all-types',async()=>{
+            for(const reportType of ['payments','managers','products','cities','returns','debts','leads','callCentre']){
+              const d=await listFinanceReports(db,url({...p,reportType}));assert(d.ok,reportType)
+              console.log('REPORT_RESULT',JSON.stringify({reportType,counts:Object.fromEntries(Object.entries(d.reports).filter(([k,v])=>Array.isArray(v)).map(([k,v])=>[k,v.length]))}))
+            }
+          })
+          const readCheck=async(label,fn)=>check(label,async()=>{const d=await fn();assert(d&&typeof d==='object'&&d.ok!==false,label+' returned failure');console.log('READ_RESULT',JSON.stringify({label,keys:Object.keys(d),counts:Object.fromEntries(Object.entries(d).filter(([k,v])=>Array.isArray(v)).map(([k,v])=>[k,v.length]))}))})
+          await readCheck('retail-orders',()=>listOrders(db,url({dateFrom:startDate,dateTo:endDate,salesChannel:'retail',limit:'50',includePeriodStats:'0',includePaymentCount:'0'})))
+          await readCheck('clients',()=>listClients(db,url({limit:'10'})))
+          await readCheck('team',()=>listTeamEmployees(db))
+          await readCheck('timesheet',()=>listTeamTimesheet(db,url({...p,month})))
+          await readCheck('salary-preview',()=>listTeamSalaryPreview(db,url(p)))
+          await readCheck('workshop-list',()=>listWorkshopTasks(db,url({from:startDate,to:endDate})))
+          await readCheck('workshop-counts',()=>readWorkshopCounts(db))
+          for(const source of ['warehouse','boutique']){
+            await readCheck('inventory-'+source,()=>listInventory(db,url({source,limit:'1000',includeMovements:'0'})))
+            await readCheck('stocktake-'+source,()=>listInventoryStocktakeSessions(db,url({source})))
+            await readCheck('history-'+source,()=>listInventoryHistory(db,url({source,limit:'20'})))
+            await readCheck('check-history-'+source,()=>listInventoryCheckHistory(db,url({source,limit:'20'})))
+            await readCheck('reservations-'+source,()=>listInventoryReservations(db,url({source,limit:'20'})))
+          }
+          await readCheck('catalog',()=>listCatalog(db))
+          await readCheck('references',()=>getReferenceData(db))
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
