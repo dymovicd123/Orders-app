@@ -1,0 +1,73 @@
+name: Main historical returns exchanges and DDS read-only audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/history-dds-audit-20261206.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/history-dds-audit-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 10194c04442a4d75eff5f18d0f130f46b6fb1d67
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance,performanceDdsSql} from './worker/domains/business-performance.ts'
+          import {orderProfitOrdersSql} from './worker/domains/order-profit-cohort.ts'
+          import {originalContractSql,contractReturnSql,contractExchangeSql,exchangeContractDelta} from './worker/domains/order-revenue-bridge.ts'
+          import {expenseGroup} from './shared/automatic-profit.ts'
+          import {listOrdersFinanceSummary} from './worker/domains/activity.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          for(const [start,end] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-06']]){
+            const p=await readBusinessPerformance(db,url({startDate:start,endDate:end,salesChannel:'all'}),'order',true)
+            assert(p.ok,p.message)
+            console.log('PROFIT_EXPENSES',JSON.stringify({start,end,bridge:p.revenueBridge,expenses:p.automaticProfit.expenseLines,workshop:p.expenses.workshop,delivery:p.automaticProfit.delivery,result:p.automaticProfit.result}))
+            const orders=await all(orderProfitOrdersSql,start,end,'all'),ids=JSON.stringify(orders.map(o=>o.id))
+            const [originals,rr,ee]=await Promise.all([all(originalContractSql,ids),all(contractReturnSql,ids,start,end,'all'),all(contractExchangeSql,ids,start,end,'all')])
+            const badReturns=rr.filter(r=>r.reduction===null)
+            const diagnosis=await all("SELECT r.id,r.order_id,r.return_date,r.status,r.amount, (SELECT COUNT(*) FROM return_items ri WHERE ri.return_id=r.id) items,(SELECT SUM(ri.amount) FROM return_items ri WHERE ri.return_id=r.id) item_amount,(SELECT SUM(ri.quantity) FROM return_items ri WHERE ri.return_id=r.id) qty, EXISTS(SELECT 1 FROM return_v2_unified_postings u WHERE u.return_id=r.id) unified, EXISTS(SELECT 1 FROM return_v2_postings v WHERE v.return_id=r.id) v2, EXISTS(SELECT 1 FROM return_v2_legacy_baseline_returns b WHERE b.return_id=r.id) baseline, o.order_date,o.total_amount,o.pricing_mode FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.id IN (SELECT value FROM json_each(?))",JSON.stringify(badReturns.map(r=>r.id)))
+            const issues=orders.map(o=>{const c=originals.find(x=>x.orderId===o.id),rs=rr.filter(x=>x.orderId===o.id),es=ee.filter(x=>x.orderId===o.id),expected=c?.original==null?null:c.original-sum(rs,x=>x.reduction??0)+sum(es,x=>exchangeContractDelta(x)??0);return {id:o.id,current:o.total_amount,original:c?.original??null,expected,returns:rs.map(x=>({id:x.id,reduction:x.reduction,date:x.date})),exchanges:es.map(x=>({id:x.id,delta:exchangeContractDelta(x),date:x.date}))}}).filter(o=>o.expected!==o.current||o.returns.some(r=>r.reduction===null)||o.exchanges.some(e=>e.delta===null))
+            console.log('HISTORY_DIAGNOSIS',JSON.stringify({start,end,unknownReturns:diagnosis,issues,postPeriodReturns:rr.filter(r=>r.date>end).map(r=>({id:r.id,orderId:r.orderId,date:r.date,reduction:r.reduction})),postPeriodExchanges:ee.filter(e=>e.date>end).map(e=>({id:e.id,orderId:e.orderId,date:e.date,delta:exchangeContractDelta(e)}))}))
+            const cancelled=await all("SELECT 'return' kind,COUNT(*) n,COALESCE(SUM(r.amount),0) amount FROM returns r JOIN orders o ON o.id=r.order_id WHERE r.return_date BETWEEN ?1 AND ?2 AND r.status='cancelled' AND o.order_status<>'deleted' UNION ALL SELECT 'exchange',COUNT(*),COALESCE(SUM(e.financial_amount),0) FROM exchanges e JOIN orders o ON o.id=e.order_id WHERE e.exchange_date BETWEEN ?1 AND ?2 AND e.status='cancelled' AND o.order_status<>'deleted'",start,end)
+            console.log('CANCELLED_HISTORY',JSON.stringify({start,end,cancelled}))
+          }
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          NODE
