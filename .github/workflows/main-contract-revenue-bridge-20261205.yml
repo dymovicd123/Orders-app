@@ -1,0 +1,105 @@
+name: Main contract revenue bridge read-only audit
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/main-contract-revenue-bridge-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/main-contract-revenue-bridge-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ea0317b645b246085c2d4ec7874fa0de49714128
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const startDate='2026-12-01',endDate='2026-12-05',month='2026-12',admin={id:1,role:'admin'},p={startDate,endDate,salesChannel:'all'}
+          await check('contract-revenue-history',async()=>{
+            const orders=await all("SELECT id,order_date date,total_amount total,sales_channel channel,pricing_mode FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN '2026-10-01' AND '2026-12-05'")
+            const ids=JSON.stringify(orders.map(x=>x.id))
+            const creates=await all(`SELECT o.id orderId,COUNT(*) n,
+             MAX(CASE WHEN json_valid(c.context_json) AND json_extract(c.context_json,'$.plan.externalId')=o.external_id
+              AND json_extract(c.context_json,'$.recoveredLegacyCreatePlan') IS NOT 1
+              AND json_extract(c.context_json,'$.plan.pricingMode')='itemized_v1'
+              AND json_type(c.context_json,'$.plan.normalizedItems')='array'
+              AND json_array_length(c.context_json,'$.plan.normalizedItems')>0
+              AND NOT EXISTS(SELECT 1 FROM json_each(c.context_json,'$.plan.normalizedItems') j WHERE json_type(j.value,'$.quantity') IS NOT 'integer' OR json_type(j.value,'$.unitPrice') IS NOT 'integer' OR json_extract(j.value,'$.quantity')<=0 OR json_extract(j.value,'$.unitPrice')<0)
+              THEN (SELECT SUM(json_extract(j.value,'$.quantity')*json_extract(j.value,'$.unitPrice')) FROM json_each(c.context_json,'$.plan.normalizedItems') j) END) original
+             FROM orders o JOIN critical_operations c ON c.target_type='order' AND c.target_id=o.id AND c.operation_type='order_create' AND c.status='completed'
+             WHERE o.id IN(SELECT value FROM json_each(?)) GROUP BY o.id`,ids)
+            const returns=await all(`SELECT r.id,r.order_id orderId,r.return_date date,r.amount refund,r.status,CASE WHEN EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id AND COALESCE(e.status,'completed')<>'cancelled') THEN 'exchange_refund' ELSE 'return' END type,
+             u.initial_total initial,u.final_total final,u.id postingId
+             FROM returns r LEFT JOIN return_v2_unified_postings u ON u.return_id=r.id AND u.order_id=r.order_id
+             WHERE r.order_id IN (SELECT value FROM json_each(?)) AND COALESCE(r.status,'completed')<>'cancelled'`,ids)
+            const exchanges=await all(`SELECT e.id,e.order_id orderId,e.exchange_date date,e.financial_action,e.financial_amount,
+             COUNT(c.request_id) plans,
+             MAX(CASE WHEN json_valid(c.context_json) AND json_extract(c.context_json,'$.executionPlan.orderId')=e.order_id AND json_extract(c.context_json,'$.executionPlan.exchangeDate')=e.exchange_date THEN json_extract(c.context_json,'$.executionPlan.baselineTotalAmount') END) initial,
+             MAX(CASE WHEN json_valid(c.context_json) AND json_extract(c.context_json,'$.executionPlan.orderId')=e.order_id THEN json_extract(c.context_json,'$.executionPlan.finalTotalAmount') END) final,
+             MAX(CASE WHEN json_valid(c.context_json) AND json_extract(c.context_json,'$.executionPlan.orderId')=e.order_id THEN json_extract(c.context_json,'$.executionPlan.removedValue') END) removed,
+             MAX(CASE WHEN json_valid(c.context_json) AND json_extract(c.context_json,'$.executionPlan.orderId')=e.order_id THEN json_extract(c.context_json,'$.executionPlan.addedValue') END) added
+             FROM exchanges e LEFT JOIN critical_operations c ON c.target_type='exchange' AND c.target_id=e.id AND c.operation_type='exchange_set_create' AND c.status='completed'
+             WHERE e.order_id IN(SELECT value FROM json_each(?)) AND COALESCE(e.status,'completed')<>'cancelled' GROUP BY e.id`,ids)
+            const mutations=await all("SELECT operation_type,COUNT(*) n FROM critical_operations WHERE target_type='order' AND target_id IN(SELECT value FROM json_each(?)) AND status='completed' GROUP BY operation_type ORDER BY n DESC",ids)
+            const cMap=new Map(creates.map(x=>[x.orderId,x]))
+            const rMap=new Map(),eMap=new Map()
+            for(const r of returns){if(r.type==='exchange_refund')continue;const a=rMap.get(r.orderId)||[];a.push(r);rMap.set(r.orderId,a)}
+            for(const e of exchanges){const a=eMap.get(e.orderId)||[];a.push(e);eMap.set(e.orderId,a)}
+            const validMoney=v=>Number.isSafeInteger(v)&&v>=0
+            for(const month of ['2026-10','2026-11','2026-12']){
+             const cohort=orders.filter(o=>o.date.startsWith(month))
+             let original=0,originalKnown=0,knownReturnReduction=0,knownExchangeNet=0,matched=0,unmatched=0,unmatchedValue=0,unknownOriginal=0,unknownOperation=0
+             const differences=[]
+             for(const o of cohort){const c=cMap.get(o.id),r=rMap.get(o.id)||[],e=eMap.get(o.id)||[]
+              if(c?.n!==1||!validMoney(c.original)){unknownOriginal++;continue}
+              originalKnown++;original+=c.original
+              if(r.some(x=>!validMoney(x.initial)||!validMoney(x.final)||x.final>x.initial)||e.some(x=>x.plans!==1||!validMoney(x.initial)||!validMoney(x.final)||!validMoney(x.removed)||!validMoney(x.added)||x.initial-x.removed+x.added!==x.final)){unknownOperation++;continue}
+              const reduction=sum(r,x=>x.initial-x.final),delta=sum(e,x=>x.final-x.initial),expected=c.original-reduction+delta
+              knownReturnReduction+=reduction;knownExchangeNet+=delta
+              if(expected===o.total)matched++;else{unmatched++;unmatchedValue+=o.total-expected;differences.push({orderId:o.id,original:c.original,expected,current:o.total,delta:o.total-expected,returns:r.length,exchanges:e.length})}
+             }
+             const rr=returns.filter(r=>r.date.startsWith(month)&&r.type!=='exchange_refund'),ee=exchanges.filter(e=>e.date.startsWith(month))
+             console.log('CONTRACT_BRIDGE',JSON.stringify({month,orders:cohort.length,currentSales:sum(cohort,o=>o.total),originalKnown,original,unknownOriginal,unknownOperation,knownReturnReduction,knownExchangeNet,matched,unmatched,unmatchedValue,differences:differences.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta)).slice(0,12),periodReturns:{count:rr.length,cashRefund:sum(rr,x=>x.refund),knownCount:rr.filter(x=>validMoney(x.initial)&&validMoney(x.final)).length,knownReduction:sum(rr,x=>validMoney(x.initial)&&validMoney(x.final)?x.initial-x.final:0)},periodExchanges:{count:ee.length,knownCount:ee.filter(x=>x.plans===1&&validMoney(x.initial)&&validMoney(x.final)).length,net:sum(ee,x=>x.plans===1&&validMoney(x.initial)&&validMoney(x.final)?x.final-x.initial:0)}}))
+            }
+            console.log('ORDER_MUTATION_TYPES',JSON.stringify(mutations))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
