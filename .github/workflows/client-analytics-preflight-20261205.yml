@@ -1,0 +1,92 @@
+name: Client analytics production preflight read-only
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/client-analytics-preflight-20261205.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/client-analytics-preflight-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c7102fbc452ed6b7f62dd59a0232f3c023b52e3d
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cross-check actual application read functions against independent aggregates
+        run: |
+          node --experimental-strip-types --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import {readBusinessPerformance} from './worker/domains/business-performance.ts'
+          import {readSalesChannelSummary} from './worker/domains/wholesale-read.ts'
+          import {orderProfitItemsWithSnapshotsSql} from './worker/domains/order-profit-cohort.ts'
+          import {readStockCoverage} from './worker/domains/warehouse-stock-coverage.ts'
+          import {listWarehouseDemand} from './worker/domains/warehouse-demand.ts'
+          import {readWarehouseCapital} from './worker/domains/warehouse-capital.ts'
+          import {modelsWithoutSales} from './shared/warehouse-capital-analysis.ts'
+          import {modelTrends} from './shared/warehouse-model-trends.ts'
+          const root='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'}
+          const id='17e68a41-1d58-4a36-8a63-47c3e32443c4'
+          async function get(path){const r=await fetch(root+path,{headers});const j=await r.json();assert(r.ok&&j.success,'Cloudflare preflight failed');return j.result}
+          const active=(await get('/workers/scripts/orders-app/deployments')).deployments[0].versions
+          assert(active.length===1&&active[0].percentage===100)
+          const ver=await get('/workers/scripts/orders-app/versions/'+active[0].version_id)
+          assert(ver.resources.bindings.some(b=>b.name==='DB'&&b.type==='d1'&&(b.database_id??b.id)===id))
+          assert.equal((await get('/d1/database/'+id)).name,'orders_db_prod')
+          let reads=0,queries=0,failures=0
+          const db={prepare(sql){
+            assert(/^\s*(SELECT|WITH|PRAGMA\s+table_info)\b/i.test(sql)&&!/\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|CREATE\s+TABLE|ATTACH\s+DATABASE|REPLACE\s+INTO)\b/i.test(sql),'Non-read query rejected')
+            function bind(...params){async function run(){
+              assert(reads<3500000,'Audit read budget reached')
+              queries++
+              const r=await fetch(root+'/d1/database/'+id+'/query',{method:'POST',headers,body:JSON.stringify({sql,params})})
+              const j=await r.json();assert(r.ok&&j.success&&j.result?.[0]?.success,'D1 read rejected: '+JSON.stringify(j.errors))
+              reads+=j.result[0].meta?.rows_read??0
+              return j.result[0]
+            }return {bind,all:run,first:async(column)=>{const r=(await run()).results[0]??null;return column&&r?r[column]:r},raw:async()=>((await run()).results.map(Object.values))}}return bind()
+          }}
+          const one=(sql,...p)=>db.prepare(sql).bind(...p).first()
+          const all=async(sql,...p)=>(await db.prepare(sql).bind(...p).all()).results
+          const url=(q)=>new URL('https://internal.invalid/?'+new URLSearchParams(q))
+          const sum=(a,f)=>a.reduce((n,r)=>n+f(r),0)
+          const eq=(a,b,label)=>assert(Math.abs(a-b)<.011,label+': '+a+' vs '+b)
+          async function check(label,fn){const before=reads;try{await fn();console.log('AUDIT_PASS',label,'reads',reads-before)}catch(e){failures++;console.log('AUDIT_FAIL',label,String(e.message).slice(0,350))}}
+          const startDate='2026-12-01',endDate='2026-12-05',month='2026-12',admin={id:1,role:'admin'},p={startDate,endDate,salesChannel:'all'}
+          for(const [startDate,endDate] of [['2026-11-01','2026-11-30'],['2026-12-01','2026-12-05']]){
+            await check('profit-'+startDate,async()=>{
+              const p=await readBusinessPerformance(db,url({startDate,endDate,salesChannel:'all'}),'order',true)
+              assert(p.ok,p.message)
+              const w=await readSalesChannelSummary(db,url({from:startDate,to:endDate}))
+              eq(p.orderRevenue,w.all.sales,'All sales')
+              eq(sum(p.variants,x=>x.revenue)+p.unallocatedRevenue,p.orderRevenue,'Model attribution')
+              const ids=await all("SELECT id FROM orders WHERE order_status<>'deleted' AND order_date BETWEEN ? AND ?",startDate,endDate)
+              const items=await all(orderProfitItemsWithSnapshotsSql,JSON.stringify(ids.map(o=>o.id)))
+              const fixed=items.filter(x=>x.channel==='retail'&&x.catalogCost==null&&x.snapshotCostTotal==null&&x.executionCost!=null)
+              console.log('PROFIT_SOURCE_RECONCILED',JSON.stringify({startDate,endDate,revenue:p.orderRevenue,knownCost:p.automaticProfit.knownCost,unknownRevenue:p.unknownRevenue,unknownQuantity:p.unknownQuantity,executionMatchedQty:sum(fixed,x=>x.quantity),executionMatchedRevenue:sum(fixed,x=>x.lineTotal),expenseGroups:p.automaticProfit.expenseGroups,stockPurchases:p.automaticProfit.stockPurchases,unclassified:p.automaticProfit.unclassifiedExpenses,net:p.automaticProfit.net,issues:p.automaticProfit.issues}))
+            })
+          }
+          await check('calendar-months',async()=>{
+            const d=await listWarehouseDemand(db,url({mode:'trends',month:'2026-11',days:'30',channel:'all'}));assert(d.ok,d.message)
+            const m=modelTrends(d,{source:'all',category:'all'});assert.equal(d.current.start,'2026-11-01');assert.equal(d.previous.start,'2026-10-01')
+            console.log('CALENDAR_MONTHS',JSON.stringify({current:d.current,previous:d.previous,units:[m.previous.sold,m.current.sold],quality:[d.previousQuality,d.currentQuality],models:m.models.filter(x=>/КЕБЕК ШАПАН|ЭТНО КАРДИГАН/.test(x.name)).map(x=>({name:x.name,previous:x.previous.sold,current:x.current.sold,percent:x.percent}))}))
+          })
+          await check('hit-warnings',async()=>{
+            const d=await readStockCoverage(db,url({source:'warehouse'}));assert(d.ok,d.message)
+            console.log('HIT_WARNINGS',JSON.stringify({variants:d.rows.filter(r=>r.hitWarning).length,kebek:d.rows.filter(r=>r.product==='КЕБЕК ШАПАН').map(r=>({free:r.free,orderedIssue:r.regularRetailIssued,warning:r.hitWarning,forecast:r.daysLeft,estimate:r.indicativeDays})).filter(r=>r.orderedIssue>0)}))
+          })
+          for(const days of [60,90])await check('capital-no-orders-'+days,async()=>{
+            const d=await readWarehouseCapital(db,days);assert(d.ok)
+            const m=modelsWithoutSales(d.rows)
+            console.log('NO_ORDER_MODELS',JSON.stringify({days,physical:d.totals.quantity,knownCost:d.totals.knownCost,models:m.length,free:sum(m,x=>x.quantity),cost:sum(m,x=>x.cost),agedQuantity:sum(m,x=>x.agedQuantity),agedCost:sum(m,x=>x.agedCost),quality:d.modelSalesQuality,top:m.slice(0,10)}))
+          })
+          console.log('AUDIT_DONE',JSON.stringify({queries,reads,failures}))
+          assert.equal(failures,0)
+          NODE
