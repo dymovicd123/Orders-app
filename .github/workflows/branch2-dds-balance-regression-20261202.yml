@@ -1,0 +1,40 @@
+name: DDS balance correction independent regression
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-dds-balance-regression-20261202.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-dds-balance-regression-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 885a4bb0634dfde3ce029ac4d57ac20e8bc447c5
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Verify exact candidate and unchanged dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "885a4bb0634dfde3ce029ac4d57ac20e8bc447c5"
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "8d6ebb61cb3b862fdb77a3ca1e26dcfc4ccce93f"
+          test -z "$(git diff 8d6ebb61cb3b862fdb77a3ca1e26dcfc4ccce93f HEAD -- package.json package-lock.json)"
+      - run: npm ci --no-audit --no-fund
+      - run: npm audit --omit=dev --audit-level=moderate
+      - name: Report existing development advisory names without changing the audit policy
+        run: |
+          npm audit --json > /tmp/dds-audit.json || true
+          node --input-type=module <<'NODE'
+          import {readFileSync} from 'node:fs'
+          const audit=JSON.parse(readFileSync('/tmp/dds-audit.json','utf8'))
+          console.log('DEPENDENCY_AUDIT_SUMMARY',JSON.stringify(Object.fromEntries(Object.entries(audit.vulnerabilities||{}).map(([k,v])=>[k,{severity:v.severity,range:v.range,via:v.via.map(x=>typeof x==='string'?x:{title:x.title,url:x.url}),fixAvailable:v.fixAvailable}]))))
+          NODE
+      - run: npm run release:check
+      - run: node scripts/test-dds-edit-pagination-supervisor-20261117.mjs
+      - run: npm run build
