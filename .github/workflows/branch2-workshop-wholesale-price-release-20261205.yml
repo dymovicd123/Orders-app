@@ -1,0 +1,109 @@
+name: Branch2 workshop multi-size and wholesale price controlled release
+on:
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/branch2-workshop-wholesale-price-release-20261205.yml']
+permissions:
+  contents: read
+concurrency:
+  group: branch2-controlled-worker-deployment
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/branch2-workshop-wholesale-price-release-20261205'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fa172dee6252d66141edd120ee79fdb32ba47cbf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Pin reviewed source and isolated test deployment
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "fa172dee6252d66141edd120ee79fdb32ba47cbf"
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "fa172dee6252d66141edd120ee79fdb32ba47cbf"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          python3 - <<'PY'
+          import json, pathlib
+          cfg=json.loads(pathlib.Path('wrangler.jsonc').read_text())
+          assert cfg['name']=='orders-app-branch2'
+          assert cfg['main']=='worker/index.ts' and not cfg.get('env')
+          assert cfg['d1_databases']==[{'binding':'DB','database_name':'orders_db_branch2_mirror_20261027','database_id':'0904a573-21ff-44d8-93b0-c9200f771702'}]
+          assert cfg['vars']['RETURN_V2_ENABLED']=='true'
+          cfg['vars']['WHOLESALE_ENABLED']='true'
+          cfg['keep_vars']=True
+          cfg.pop('build',None)
+          pathlib.Path('.wholesale-release.jsonc').write_text(json.dumps(cfg,indent=2))
+          print('BRANCH2_EXACT_RELEASE_TARGET_PASS')
+          PY
+      - run: npm ci --no-audit --no-fund
+      - name: HTTP and browser acceptance on disposable SQLite and simulated UI
+        run: |
+          set -euo pipefail
+          node scripts/test-workshop-multisize-browser-20261205.mjs
+          node scripts/test-stage03-c-catalog-price-ui.mjs
+          node scripts/test-target-rnp-20261128.mjs
+          node scripts/test-return-v2-payment-rows-browser-20261204.mjs
+          node scripts/test-return-v2-unified-finance-20261114.mjs
+          node scripts/test-return-v2-unified-posting-prototype-20261114.mjs
+          node scripts/test-branch2-return-v2-permanent-ux-20261117.mjs
+          node scripts/test-main-source-picker-full-order-http-20261107.mjs
+          node scripts/test-wholesale-browser-20261204.mjs
+          npm run build
+      - name: Confirm live Branch2 binding and audit production dependencies
+        run: |
+          set -euo pipefail
+          npm audit --omit=dev --audit-level=moderate
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" > /tmp/wholesale-settings.json
+          jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="0904a573-21ff-44d8-93b0-c9200f771702"))] | length==1) and ([.result.bindings[] | select(.name=="WHOLESALE_ENABLED" and .text=="true")] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)' /tmp/wholesale-settings.json
+      - name: Verify schema and deploy only Branch2 with wholesale enabled
+        run: |
+          set -euo pipefail
+          npx --no-install wrangler d1 execute orders_db_branch2_mirror_20261027 --config wrangler.jsonc --remote --command "SELECT (SELECT COUNT(*) FROM pragma_table_info('orders') WHERE name IN ('sales_channel','wholesale_created_by_user_id')) AS order_cols,(SELECT COUNT(*) FROM pragma_table_info('order_items') WHERE name='wholesale_unit_cost_snapshot') AS item_cols,(SELECT COUNT(*) FROM pragma_table_info('retained_order_summaries') WHERE name='sales_channel') AS retained_cols,(SELECT COUNT(*) FROM sqlite_master WHERE name IN ('idx_orders_sales_channel_date','trg_orders_sales_channel_immutable','idx_retained_orders_channel_date','idx_critical_operations_target_status','wholesale_cost_corrections','trg_wholesale_cost_correction_apply','trg_wholesale_cost_corrections_immutable','trg_wholesale_cost_corrections_no_delete','retained_sales_finance','retained_sales_finance_only')) AS objects" --json > /tmp/wholesale-schema.json
+          jq -e '.[0].results[0] | .order_cols==2 and .item_cols==1 and .retained_cols==1 and .objects==10' /tmp/wholesale-schema.json
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "fa172dee6252d66141edd120ee79fdb32ba47cbf"
+          DB=orders_db_branch2_mirror_20261027
+          SCHEMA="SELECT COUNT(*) AS n FROM pragma_table_info('catalog_execution_prices') WHERE name='wholesale_sale_price' AND type='INTEGER'"
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$SCHEMA" --json >/tmp/wholesale-price-schema.json
+          jq -e '.[0].results[0].n == 0 or .[0].results[0].n == 1' /tmp/wholesale-price-schema.json
+          if jq -e '.[0].results[0].n == 0' /tmp/wholesale-price-schema.json >/dev/null; then
+            curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/0904a573-21ff-44d8-93b0-c9200f771702/time_travel/bookmark" | jq -e '.success and (.result.bookmark|type=="string") and (.result.bookmark|length>=32)' >/dev/null
+            npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --file migrations/0150_catalog_wholesale_sale_price.sql
+          fi
+          npx --no-install wrangler d1 execute "$DB" --config wrangler.jsonc --remote --command "$SCHEMA" --json | jq -e '.[0].results[0].n == 1'
+          test "$(git ls-remote origin refs/heads/branch2 | cut -f1)" = "fa172dee6252d66141edd120ee79fdb32ba47cbf"
+          npx --no-install wrangler deploy --config .wholesale-release.jsonc --name orders-app-branch2 --keep-vars --strict | tee /tmp/wholesale-deploy.log
+          VERSION=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/wholesale-deploy.log | tail -1)
+          test -n "$VERSION"
+          echo "EXPECTED_VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Verify live version, test D1 and enabled capability
+        run: |
+          set -euo pipefail
+          URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/orders-app-branch2"
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/deployments" > /tmp/wholesale-deployments.json
+          jq -e --arg v "$EXPECTED_VERSION" '.success and (.result.deployments[0].versions | length == 1 and .[0].version_id == $v and .[0].percentage == 100)' /tmp/wholesale-deployments.json
+          curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$URL/settings" > /tmp/wholesale-settings.json
+          jq -e '.success and ([.result.bindings[] | select(.name=="DB" and .type=="d1" and ((.database_id // .id)=="0904a573-21ff-44d8-93b0-c9200f771702"))] | length==1) and ([.result.bindings[] | select(.name=="WHOLESALE_ENABLED" and .text=="true")] | length==1) and ([.result.bindings[] | select(.name=="RETURN_V2_ENABLED" and .text=="true")] | length==1)' /tmp/wholesale-settings.json
+          HOST=https://orders-app-branch2.orders-clothes.workers.dev
+          curl -fsS --retry 3 "$HOST/api/health" | jq -e '.ok==true'
+          STATUS=$(curl -sS -o /tmp/anonymous.json -w '%{http_code}' "$HOST/api/wholesale/capabilities")
+          test "$STATUS" = "401" || test "$STATUS" = "403"
+          curl -fsS --compressed "$HOST/" -o /tmp/branch2-index.html
+          ASSET=$(grep -oE '/assets/[^"]+\.js' /tmp/branch2-index.html | head -1)
+          test -n "$ASSET" && test -f "dist/client$ASSET"
+          curl -fsS --compressed --retry 3 "$HOST$ASSET" -o /tmp/branch2-ui.js
+          cmp "dist/client$ASSET" /tmp/branch2-ui.js
+          echo "BRANCH2_WORKSHOP_WHOLESALE_PRICE_LIVE_VERIFIED revision=fa172dee6252d66141edd120ee79fdb32ba47cbf version=$EXPECTED_VERSION"
+      - name: Remove temporary private data
+        if: always()
+        run: rm -f /tmp/branch2-wholesale-before.sql /tmp/wholesale-settings.json /tmp/wholesale-deployments.json
