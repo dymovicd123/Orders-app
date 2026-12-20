@@ -1,0 +1,169 @@
+name: Controlled wholesale target Branch2 then Main
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/wholesale-target-both-release-20261206.yml']
+permissions:
+  contents: read
+concurrency:
+  group: main-controlled-worker-deployment
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'dymovicd123/Orders-app' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ops/wholesale-target-both-release-20261206'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 063e8ba5db3290ba46d51b87adc838f1c74920a8
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Add isolated wholesale target table and publish both environments
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts"
+          get() { curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$1"; }
+          version() { get "$API/$1/deployments" | jq -er '.result.deployments[0].versions|select(length==1 and .[0].percentage==100)|.[0].version_id'; }
+          verify() {
+            local name="$1" db="$2" v="$3"
+            local actual
+            actual=$(version "$name")
+            if [ "$actual" != "$v" ]; then echo "VERSION_CHANGED $name expected=$v actual=$actual" >&2; return 1; fi
+            get "$API/$name/versions/$v" | jq -e --arg db "$db" '.success and ([.result.resources.bindings[]|select(.name=="DB")]|length==1) and ([.result.resources.bindings[]|select(.name=="DB" and .type=="d1" and ((.database_id // .id)==$db))]|length==1) and ([.result.resources.bindings[]|select(.name=="WHOLESALE_ENABLED" and .text=="true")]|length==1) and ([.result.resources.bindings[]|select(.name=="RETURN_V2_ENABLED" and .text=="true")]|length==1)' >/dev/null
+            echo "BINDING_AND_VERSION_VERIFIED $name $v"
+          }
+          MAIN_DB=17e68a41-1d58-4a36-8a63-47c3e32443c4
+          TEST_DB=0904a573-21ff-44d8-93b0-c9200f771702
+          BUILD_API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/workers"
+          scripts=$(get "$API")
+          MAIN_TAG=$(jq -er '.result[]|select(.id=="orders-app")|.tag' <<<"$scripts")
+          TEST_TAG=$(jq -er '.result[]|select(.id=="orders-app-branch2")|.tag' <<<"$scripts")
+          stable=0
+          for attempt in $(seq 1 72); do
+            main_builds=$(get "$BUILD_API/$MAIN_TAG/builds")
+            test_builds=$(get "$BUILD_API/$TEST_TAG/builds")
+            jq -e '.success and (.result|type=="array")' <<<"$main_builds" >/dev/null
+            jq -e '.success and (.result|type=="array")' <<<"$test_builds" >/dev/null
+            ready() {
+              jq -e '([.result[]|select(.status!="stopped" and .status!="completed" and .status!="failed" and .status!="cancelled")]|length)==0' <<<"$1" >/dev/null
+            }
+            echo "NATIVE_BUILD_STATES main=$(jq -c '[.result[]|.status]|group_by(.)|map({status:.[0],count:length})' <<<"$main_builds") test=$(jq -c '[.result[]|.status]|group_by(.)|map({status:.[0],count:length})' <<<"$test_builds")"
+            if ready "$main_builds" && ready "$test_builds"; then stable=$((stable+1)); else stable=0; fi
+            if [ "$stable" -ge 3 ]; then break; fi
+            sleep 5
+          done
+          if [ "$stable" -lt 3 ]; then echo "Native build activity did not settle; abort before deploy" >&2; exit 1; fi
+          echo NATIVE_BUILDS_SETTLED_BOTH
+          MAIN_BEFORE=$(version orders-app)
+          TEST_BEFORE=$(version orders-app-branch2)
+          for worker in orders-app orders-app-branch2; do
+            get "$API/$worker/deployments" | jq -c --arg worker "$worker" '{worker:$worker,recent:[.result.deployments[0:5][]|{id,source,created_on,versions}]}'
+          done
+          verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
+          verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
+          release() {
+            local branch="$1" commit="$2" tree="$3" name="$4" db="$5" dbname="$6"
+            git fetch --no-tags origin "refs/heads/$branch"
+            test "$(git rev-parse FETCH_HEAD)" = "$commit"
+            git checkout --detach "$commit"
+            git fetch --no-tags origin "$tree"
+            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse FETCH_HEAD^{tree})"
+            export RELEASE_NAME="$name" RELEASE_DB="$db" RELEASE_DB_NAME="$dbname"
+            python3 - <<'PY'
+          import json,os,pathlib
+          raw=pathlib.Path('wrangler.jsonc').read_text()
+          import re
+          raw=re.sub(r'("(?:\\.|[^"\\])*")|(/\*[\s\S]*?\*/|//[^\n]*)',lambda m:m.group(1) or '',raw)
+          raw=re.sub(r',\s*([}\]])',r'\1',raw)
+          cfg=json.loads(raw)
+          assert cfg['name']==os.environ['RELEASE_NAME']
+          assert cfg['main']=='worker/index.ts' and not cfg.get('env')
+          assert '/mcp' in cfg['assets']['run_worker_first']
+          assert cfg['d1_databases']==[{'binding':'DB','database_name':os.environ['RELEASE_DB_NAME'],'database_id':os.environ['RELEASE_DB']}]
+          assert cfg['vars']['RETURN_V2_ENABLED']=='true'
+          cfg['vars']['WHOLESALE_ENABLED']='true'
+          cfg['keep_vars']=True
+          cfg.pop('build',None)
+          pathlib.Path('.order-cohort-release.jsonc').write_text(json.dumps(cfg,indent=2))
+          PY
+            npm ci --no-audit --no-fund
+            node scripts/test-target-rnp-20261128.mjs
+            node scripts/test-automatic-profit-20261205.mjs
+            node scripts/test-analyst-mcp-20261206.mjs
+            rm -rf dist
+            npm run build
+            node scripts/test-dark-theme-20261206.mjs
+            npx --no-install wrangler deploy --config .order-cohort-release.jsonc --name "$name" --keep-vars --strict --dry-run --outdir /tmp/"$name"-dryrun | tee /tmp/"$name"-dryrun.log
+            grep -Fq "$dbname" /tmp/"$name"-dryrun.log
+            verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
+            verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
+            git fetch --no-tags origin "refs/heads/$branch"
+            test "$(git rev-parse FETCH_HEAD)" = "$commit"
+            # Only the new independent table is created; existing tables are untouched.
+            d1query() {
+              jq -n --arg sql "$1" '{sql:$sql}' | curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data-binary @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$db/query"
+            }
+            d1query "$(cat migrations/0153_target_wholesale_daily_metrics.sql)" | jq -e '.success==true and (.result|length)>0 and all(.result[];.success==true)' >/dev/null
+            d1query "SELECT COUNT(*) AS n, SUM(CASE WHEN pk>0 THEN 1 ELSE 0 END) AS keys FROM pragma_table_info('target_wholesale_daily_metrics') WHERE name IN ('business_date','campaign_type','budget_kzt_minor','budget_usd_minor','impressions','all_clicks','link_clicks','whatsapp','revision','updated_at','updated_by')" | jq -e '.success==true and .result[0].results[0].n==11 and .result[0].results[0].keys==2'
+            echo "WHOLESALE_TARGET_SCHEMA_VERIFIED $name"
+            verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
+            verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
+            npx --no-install wrangler deploy --config .order-cohort-release.jsonc --name "$name" --keep-vars --strict | tee /tmp/"$name"-deploy.log
+            local v
+            v=$(sed -nE 's/.*Current Version ID: ([a-f0-9-]{36}).*/\1/p' /tmp/"$name"-deploy.log | tail -1)
+            test -n "$v"
+            verify "$name" "$db" "$v"
+            local host="https://$name.orders-clothes.workers.dev"
+            curl -fsS --retry 3 "$host/api/health" | jq -e '.ok==true'
+            local asset
+            asset=$(grep -oE '/assets/[^"]+\.js' dist/client/index.html | head -1)
+            test -n "$asset"
+            local index_ok=0
+            for attempt in 1 2 3 4 5 6 7 8; do
+              curl -fsS --compressed --retry 3 -H "Cache-Control: no-cache" "$host/?release=$v&check=$attempt" -o /tmp/"$name"-index.html
+              if grep -Fq "$asset" /tmp/"$name"-index.html; then index_ok=1; break; fi
+              sleep 3
+            done
+            test "$index_ok" = 1
+            echo "LIVE_INDEX_MATCH $name $asset"
+            curl -fsS --compressed --retry 3 "$host$asset" -o /tmp/"$name"-asset
+            cmp "dist/client$asset" /tmp/"$name"-asset
+            grep -R -l --include="*.css" --include="*.js" -E -- '--orders-tone-|orders-app:theme|Результаты оптовой рекламы|Рекламные расходы по направлениям' dist/client/assets >/tmp/"$name"-assets.txt
+            test -s /tmp/"$name"-assets.txt
+            grep -R -q --include='*.js' 'Результаты оптовой рекламы' dist/client/assets
+            grep -R -q --include='*.js' 'Рекламные расходы по направлениям' dist/client/assets
+            while IFS= read -r file; do
+              matched=0
+              for attempt in 1 2 3; do
+                curl -fsS --compressed --retry 3 -H "Cache-Control: no-cache" "$host/assets/$(basename "$file")?verify=$v-$attempt" -o /tmp/"$name"-asset
+                if cmp -s "$file" /tmp/"$name"-asset; then matched=1; break; fi
+                sleep 2
+              done
+              test "$matched" = 1
+            done </tmp/"$name"-assets.txt
+            for route in /api/reports/business-performance /api/reports/warehouse-capital /api/wholesale/capabilities '/api/target/month?month=2026-12&type=wholesale'; do
+              local status
+              status=$(curl -sS -o /dev/null -w '%{http_code}' "$host$route")
+              echo "ANONYMOUS_STATUS $name $route $status"
+              test "$status" = 401 || test "$status" = 403
+            done
+            echo "RELEASE_VERIFIED $name $commit $v"
+            if [ "$branch" = main ]; then
+              verify orders-app-branch2 "$TEST_DB" "$TEST_BEFORE"
+              MAIN_BEFORE="$v"
+            else
+              verify orders-app "$MAIN_DB" "$MAIN_BEFORE"
+              TEST_BEFORE="$v"
+            fi
+          }
+          release branch2 f38e199fc4de9b723cf8fba226183aed40dabd92 b88fa45ea27f4f11875433d1ef0cdf350bbddc6c orders-app-branch2 "$TEST_DB" orders_db_branch2_mirror_20261027
+          release main 063e8ba5db3290ba46d51b87adc838f1c74920a8 f03593a63ff0c68d22818941397a42a6c9885c59 orders-app "$MAIN_DB" orders_db_prod
+          echo WHOLESALE_TARGET_BOTH_RELEASE_VERIFIED
