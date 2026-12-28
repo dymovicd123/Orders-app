@@ -131,7 +131,7 @@ export function WarehouseReceivingWorkspace({
           <strong>{mode === 'return' ? 'Приёмка возвратов' : 'Приёмка вещей по обменам'}</strong>
           <p>Подтверждайте только полученные вещи. Остаток изменится после приёмки.</p>
         </div>
-        <details className="phone-list-summary" open={!window.matchMedia('(max-width:820px)').matches}><summary>Найти по штрихкоду</summary><section className="warehouse-receiving-barcode" aria-label="Поиск ожидающей приёмки по штрихкоду">
+        <details className="phone-list-summary" open={typeof window === 'undefined' || !window.matchMedia('(max-width:820px)').matches}><summary>Найти по штрихкоду</summary><section className="warehouse-receiving-barcode" aria-label="Поиск ожидающей приёмки по штрихкоду">
           <div className="warehouse-receiving-barcode-intro">
             <strong>Найти ожидающий товар по штрихкоду</strong>
             <p>Можно сканировать общий SKU или индивидуальную метку выбывшей вещи. Без штрихкода выбирайте приёмку в списке ниже.</p>
