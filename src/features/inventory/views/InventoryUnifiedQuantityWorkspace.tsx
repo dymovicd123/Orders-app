@@ -566,7 +566,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         <button type="submit" className="secondary compact" disabled={busy||loading||!!error||!scanCode.trim()}>
           {continuousScan?'Учесть код':'Найти по коду'}
         </button>
-        <button type="button" className="secondary compact warehouse-scan-camera-action" disabled={scanPending>0||scanBusy||busy||loading||!!error||matchedSkuId!==null} onClick={()=>setCameraOpen(true)}>Камера</button>
+        <button type="button" className="secondary compact warehouse-scan-camera-action" disabled={scanPending>0||scanBusy||busy||loading||!!error||matchedSkuId!==null} onClick={()=>{setScanNotice('');setCameraOpen(true)}}>Камера</button>
       </form>
       {scanPending>0&&<div className="operation-scan-queue" role="status">
         <strong>В очереди: {scanPending}</strong>
@@ -577,7 +577,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         </div>
       </div>}
       {scanInputError&&<div className="stocktake-barcode-error" role="alert">{scanInputError}</div>}
-      {cameraOpen?<WarehouseBarcodeCamera key={mode+':'+source+':'+targetSource} gate={continuousScan?operationGateRef.current:undefined} busy={scanPending>0||scanBusy||busy||loading||!!error} onRead={scanFromCamera} onClose={()=>setCameraOpen(false)} feedback={<>{scanNotice?<div className="stocktake-barcode-notice" role="status">{scanNotice}</div>:null}{scanError?<div className="stocktake-barcode-error" role="alert">{scanError}</div>:null}{scanPaused?<button type="button" className="secondary compact" onClick={()=>setCameraOpen(false)}>Проверить очередь</button>:null}</>}/>:null}
+      {cameraOpen?<WarehouseBarcodeCamera key={mode+':'+source+':'+targetSource} gate={continuousScan?operationGateRef.current:undefined} busy={scanPending>0||scanBusy||busy||loading||!!error} onRead={scanFromCamera} onClose={()=>setCameraOpen(false)} feedback={<>{scanNotice?<div className="stocktake-barcode-notice" role="status">Последний скан · {scanNotice}</div>:null}{scanError?<div className="stocktake-barcode-error" role="alert">{scanError}</div>:null}{scanPaused?<button type="button" className="secondary compact" onClick={()=>setCameraOpen(false)}>Проверить очередь</button>:null}</>}/>:null}
       {matchedSkuId !== null && <div className="operation-sku-match" role="group" aria-label="Количество найденного варианта">
         {matchedSkuRow ? <>
           <div className="operation-sku-match-info">

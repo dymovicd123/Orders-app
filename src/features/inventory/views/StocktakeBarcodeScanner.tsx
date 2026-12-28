@@ -358,7 +358,7 @@ export function StocktakeBarcodeScanner({
       </button>
       <button type="button" className="secondary compact stocktake-camera-toggle"
         disabled={disabled || retryPending} aria-expanded={cameraOpen}
-        onClick={() => setCameraOpen(open => !open)}>
+        onClick={() => {if(!cameraOpen){setNotice('');setError('')}setCameraOpen(open => !open)}}>
         {cameraOpen ? 'Закрыть камеру' : 'Открыть камеру'}
       </button>
     </form>
@@ -386,7 +386,7 @@ export function StocktakeBarcodeScanner({
     {cameraOpen && !disabled ? <WarehouseBarcodeCamera gate={gateRef.current} onRead={found=>enqueue(found,'camera')}
       onClose={()=>setCameraOpen(false)} busy={busy}
       feedback={<>
-        {notice ? <div className="stocktake-barcode-notice" role="status">{notice}</div> : null}
+        {notice ? <div className="stocktake-barcode-notice" role="status">Последний скан · {notice}</div> : null}
         {error ? <div className="stocktake-barcode-error" role="alert">{error}</div> : null}
       </>}/> : null}
     <small>Вещи без этикеток включайте в фактическое количество вручную.</small>

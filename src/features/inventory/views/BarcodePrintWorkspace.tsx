@@ -102,12 +102,17 @@ function renderPrintSheet(target: Window, items: VerifiedPrintItem[], mode: Barc
     '.identity{font-size:7pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.bars{display:block;min-height:10mm;flex:1;width:100%}' +
     '.code{font-size:8pt;font-weight:bold;text-align:center;letter-spacing:.3px}' +
+    '@media screen{body.large .sheet{display:contents}body.large .pages{align-items:center}' +
+    'body.large .label{width:min(100%,750px);height:auto;gap:6px;padding:18px}' +
+    'body.large .bars{flex:none;height:clamp(72px,18vw,150px)}body.large .product{font-size:18px;max-height:none}' +
+    'body.large .identity,body.large .code{font-size:16px}.controls button+button{background:#edf2f7;color:#183c60}}' +
     '@media print{body{background:white}.controls{display:none}' +
     '.pages{display:block;padding:0}.sheet{box-shadow:none;break-after:page;page-break-after:always}' +
     '.sheet:last-child{break-after:auto;page-break-after:auto}' +
     '.label{outline:none}}' +
     '</style></head><body><div class="controls">' +
     '<button type="button" onclick="window.print()">Печатать / Сохранить в PDF</button>' +
+    '<button type="button" onclick="this.textContent=document.body.classList.toggle(&quot;large&quot;)?&quot;Вернуть вид печати&quot;:&quot;Увеличить для сканирования&quot;">Увеличить для сканирования</button>' +
     '<p>' + hint + '</p></div><main class="pages">' + sheets + '</main></body></html>'
   target.document.open()
   target.document.write(html)

@@ -325,16 +325,18 @@ async function exerciseQueues(){
 }
 let deny=false
 const cameraRequests=[],cameraSettingsList=[],cameraApplied=[]
+let frontOnly=false
+Object.defineProperty(navigator,'maxTouchPoints',{configurable:true,value:5})
 Object.defineProperty(navigator.mediaDevices,'enumerateDevices',{configurable:true,value:async()=>[
   {kind:'videoinput',deviceId:'rear-main',label:'Основная задняя'},
-  {kind:'videoinput',deviceId:'rear-alt',label:'Другая задняя'},
+  {kind:'videoinput',deviceId:'front',label:'camera 1, facing front'},
 ]})
 Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async constraints=>{
   if(deny)throw new DOMException('Mock permission denied','NotAllowedError')
   const deviceId=constraints.video.deviceId?.exact||'rear-main'
   cameraRequests.push(constraints)
   const stream=canvas.captureStream(15),track=stream.getVideoTracks()[0]
-  const settings={deviceId,width:1280,height:720,zoom:1,torch:false,focusMode:'continuous',focusDistance:1}
+  const settings={deviceId,facingMode:frontOnly?'user':'environment',width:1280,height:720,zoom:1,torch:false,focusMode:'continuous',focusDistance:1}
   cameraSettingsList.push(settings)
   Object.defineProperty(track,'getSettings',{configurable:true,value:()=>({...settings})})
   Object.defineProperty(track,'getConstraints',{configurable:true,value:()=>constraints.video})
@@ -358,10 +360,6 @@ function slide(input,value){
   const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
   flushSync(()=>{set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))})
 }
-function selectCamera(value){
-  const select=document.querySelector('select[aria-label="Выбор камеры"]')
-  flushSync(()=>{select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}))})
-}
 const mount=continuous=>root.render(React.createElement(WarehouseBarcodeCamera,{
   gate:continuous?gate:undefined,onRead:code=>{accepted.push(code);return true},onClose:stop
 }))
@@ -369,22 +367,23 @@ const mount=continuous=>root.render(React.createElement(WarehouseBarcodeCamera,{
  try {
   mount(true)
   await until(()=>accepted.length===1,'First live Code128 frame not decoded')
-  await until(()=>button('Перефокусировать')&&document.body.textContent.includes('Автофокус включён.'),'Initial supported autofocus was not confirmed')
-  check(cameraRequests[0].video.facingMode.ideal==='environment','Initial rear-facing selection lost')
+  await until(()=>button('Навести резкость')&&cameraApplied.some(a=>a.options.advanced?.some(c=>c.focusMode==='continuous')),'Initial supported autofocus was not confirmed')
+  check(cameraRequests[0].video.facingMode.exact==='environment','Initial rear-facing selection lost')
+  check(!document.querySelector('select')&&!document.querySelector('.stocktake-camera-manual').open,'No device list or expanded tuning by default')
+  document.querySelector('.stocktake-camera-manual summary').click()
   slide(document.querySelector('input[aria-label="Увеличение камеры"]'),'2')
   await until(()=>cameraSettingsList[0].zoom===2,'Zoom change not accepted')
   button('Фонарик').click()
   await until(()=>cameraSettingsList[0].torch,'Torch change not accepted')
-  button('Перефокусировать').click()
+  button('Навести резкость').click()
   await until(()=>cameraApplied.some(a=>a.options.focusMode?.exact==='single-shot'),'Ignored advanced focus did not retry exact mode')
-  await until(()=>button('Перефокусировать')&&!button('Перефокусировать').disabled&&cameraSettingsList[0].focusMode==='continuous','Autofocus not restored')
+  await until(()=>button('Навести резкость')&&!button('Навести резкость').disabled&&cameraSettingsList[0].focusMode==='continuous','Autofocus not restored')
   check(cameraSettingsList[0].zoom===2&&cameraSettingsList[0].torch,'Focus reset zoom or torch')
   check(cameraApplied.some(a=>a.options.width?.ideal===1920),'Camera controls lost requested resolution')
-  document.querySelector('.stocktake-camera-manual summary').click()
   slide(document.querySelector('input[aria-label="Ручной фокус"]'),'2.5')
   await until(()=>cameraSettingsList[0].focusMode==='manual'&&cameraSettingsList[0].focusDistance===2.5,'Manual focus not applied')
-  button('Перефокусировать').click()
-  await until(()=>cameraSettingsList[0].focusMode==='continuous'&&!button('Перефокусировать')?.disabled,'Return from manual focus failed')
+  button('Навести резкость').click()
+  await until(()=>cameraSettingsList[0].focusMode==='continuous'&&!button('Навести резкость')?.disabled,'Return from manual focus failed')
   await sleep(500)
   check(accepted[0]===first&&accepted.length===1,'Stationary label counted twice')
   const panel=document.querySelector('.stocktake-camera-panel')
@@ -397,24 +396,31 @@ const mount=continuous=>root.render(React.createElement(WarehouseBarcodeCamera,{
   button('Учесть ещё 1').click()
   await until(()=>accepted.length===3,'Explicit repeat did not accept the current code')
   check(accepted[2]===first,'Repeat accepted the wrong visible code')
-  selectCamera('rear-alt')
-  await until(()=>cameraRequests.length===2&&streams[0]?.getTracks().every(track=>track.readyState==='ended'),'Old camera was not released on lens change')
-  check(cameraRequests[1].video.deviceId.exact==='rear-alt','Exact selected camera not requested')
-  await until(()=>document.body.textContent.includes('Браузер не сообщает о поддержке автофокуса'),'Unsupported focus did not show truthful fallback')
-  await sleep(600)
-  check(accepted.length===3,'Lens switch silently counted the same label')
-  selectCamera('rear-main')
-  await until(()=>cameraRequests.length===3&&streams[1]?.getTracks().every(track=>track.readyState==='ended'),'Other camera not released')
-  await until(()=>button('Перефокусировать'),'Autofocus controls absent after switching back')
-  await sleep(600)
-  check(accepted.length===3,'Return to first lens silently counted the same label')
+  button('Перезапустить камеру').click()
+  await until(()=>cameraRequests.length===2&&streams[0]?.getTracks().every(t=>t.readyState==='ended'),'Restart must release the old stream')
+  await until(()=>button('Учесть ещё 1'),'Restart did not recognize the previous SKU')
+  check(accepted.length===3,'Restart counted the previous item')
+  button('Закрыть').click()
+  await until(()=>!document.querySelector('video')&&streams[1]?.getTracks().every(t=>t.readyState==='ended'),'Close did not release the stream')
+  mount(true)
+  await until(()=>cameraRequests.length===3&&button('Учесть ещё 1'),'Reopen lost shared SKU history')
+  check(accepted.length===3,'Reopen double counted the same label')
+  showing=null
+  await until(()=>!button('Учесть ещё 1'),'Old label remained actionable after removal')
+  showing=first
+  await until(()=>button('Учесть ещё 1'),'Repeated item not detected after temporary loss')
   button('Закрыть').click()
   await until(()=>streams[2]?.getTracks().every(track=>track.readyState==='ended'),'Camera not released on close')
   showing=second;mount(false)
   await until(()=>accepted.length===4,'Single-shot camera did not deliver code')
   await until(()=>streams[3]?.getTracks().every(track=>track.readyState==='ended'),'Single-shot camera did not close')
   check(accepted[3]===second,'Single-shot code mismatch')
-  deny=true;mount(false)
+  frontOnly=true;mount(false)
+  await until(()=>document.body.textContent.includes('Задняя камера недоступна'),'A selfie stream must be rejected')
+  check(accepted.length===4&&streams[4].getTracks().every(t=>t.readyState==='ended'),'Selfie stream retained or counted')
+  button('Закрыть').click()
+  await until(()=>!document.querySelector('video'),'Unable to close front-only error')
+  frontOnly=false;deny=true;mount(false)
   await until(()=>document.body.textContent.includes('Разрешите доступ к камере'),'Camera denial did not show manual fallback')
   button('Закрыть').click()
   await until(()=>!document.querySelector('video'),'Camera denial could not be dismissed')
@@ -480,7 +486,7 @@ try{
     if(!result)await sleep(200)
   }
   assert(result?.ok,'Virtual live camera failed: '+(result?.message||'No acceptance result'))
-  console.log('WAREHOUSE_VIRTUAL_CAMERA_PASS: actual browser media stream + ZXing, autofocus settings, exact-mode fallback, manual focus, lens switching, blur, alternating codes, explicit repeat, one-shot closure, permission denial; rapid HID FIFO, retry, restored revision request ID, recorded/absent resolution and lost resolution response; whole receiving queue and exact stock lookup, stale response, location isolation')
+  console.log('WAREHOUSE_VIRTUAL_CAMERA_PASS: actual browser media stream + ZXing, autofocus settings, exact-mode fallback, manual focus, rear-only, restart/reopen, blur, alternating codes, explicit repeat, one-shot closure, permission denial; rapid HID FIFO, retry, restored revision request ID, recorded/absent resolution and lost resolution response; whole receiving queue and exact stock lookup, stale response, location isolation')
 }finally{
   socket?.close()
   child.kill()
