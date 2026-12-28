@@ -56,7 +56,7 @@ console.log('STOCKTAKE_PHONE_SCAN_PASS: photographed canonical SKU, real ZXing d
 const { build } = await import('esbuild')
 const { spawn } = await import('node:child_process')
 const { createServer } = await import('node:http')
-const { mkdtemp, readFile, rm } = await import('node:fs/promises')
+const { mkdtemp, rm } = await import('node:fs/promises')
 const { tmpdir } = await import('node:os')
 const { join } = await import('node:path')
 const entry = String.raw`
@@ -114,8 +114,7 @@ const mount=continuous=>root.render(React.createElement(WarehouseBarcodeCamera,{
   showing=null;await sleep(2500);showing=first;await sleep(850)
   check(accepted.length===1,'Blurred label was counted again')
   showing=second;await until(()=>accepted.length===2,'Different live label not accepted')
-  showing=first;await until(()=>button('Учесть ещё 1'),'Explicit repeat action not shown')
-  await sleep(350)
+  showing=first;await sleep(850);await until(()=>button('Учесть ещё 1'),'Explicit repeat action not shown')
   check(accepted.length===2,'Alternating two previously seen labels counted twice')
   button('Учесть ещё 1').click()
   await until(()=>accepted.length===3,'Explicit repeat did not accept the current code')
@@ -148,27 +147,32 @@ const server=createServer((request,response)=>{
 const profile=await mkdtemp(join(tmpdir(),'warehouse-camera-chrome-'))
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 const chrome=process.env.CHROME_BIN||'/usr/bin/google-chrome'
+const reservation=createServer()
+await new Promise(resolve=>reservation.listen(0,'127.0.0.1',resolve))
+const port=reservation.address().port
+await new Promise(resolve=>reservation.close(resolve))
 const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
-  '--disable-background-timer-throttling','--disable-renderer-backgrounding','--remote-debugging-port=0',
-  '--user-data-dir='+profile,'--window-size=390,844','http://127.0.0.1:'+server.address().port],{stdio:'ignore'})
-let chromeError
+  '--no-first-run','--no-default-browser-check','--disable-background-timer-throttling','--disable-renderer-backgrounding',
+  '--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--remote-allow-origins=*',
+  '--user-data-dir='+profile,'--window-size=390,844','http://127.0.0.1:'+server.address().port],{stdio:['ignore','ignore','pipe']})
+let chromeError,chromeExit,chromeLog=''
 child.on('error',error=>{chromeError=error})
+child.on('exit',code=>{chromeExit=code})
+child.stderr.on('data',chunk=>{chromeLog=(chromeLog+chunk).slice(-4000)})
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 let socket
 try{
-  let port,tab
-  for(let i=0;i<100&&!port;i++){
+  let tab
+  for(let i=0;i<200&&!tab;i++){
     if(chromeError)throw chromeError
-    try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0])}catch{}
-    if(!port)await sleep(100)
+    if(chromeExit!==undefined)throw Error('Chrome exited: '+chromeExit+' '+chromeLog)
+    try {
+      const tabs=await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(1000)}).then(response=>response.json())
+      tab=tabs.find(item=>item.type==='page'&&item.url.includes('127.0.0.1:'+server.address().port))
+    }catch{}
+    if(!tab)await sleep(150)
   }
-  assert(port,'Chrome DevTools port unavailable')
-  for(let i=0;i<100&&!tab;i++){
-    const tabs=await fetch('http://127.0.0.1:'+port+'/json/list').then(response=>response.json())
-    tab=tabs.find(item=>item.type==='page'&&item.url.includes('127.0.0.1:'+server.address().port))
-    if(!tab)await sleep(100)
-  }
-  assert(tab,'Camera test browser page unavailable')
+  assert(tab,'Camera test browser page unavailable: '+chromeLog)
   socket=new WebSocket(tab.webSocketDebuggerUrl)
   await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})})
   let id=0
@@ -178,7 +182,7 @@ try{
     const handler=pending.get(result.id)
     if(handler){pending.delete(result.id);handler(result)}
   })
-  const send=(method,params)=>new Promise(resolve=>{const request=++id;pending.set(request,resolve);socket.send(JSON.stringify({id:request,method,params}))})
+  const send=(method,params)=>new Promise((resolve,reject)=>{const request=++id;const timer=setTimeout(()=>{pending.delete(request);reject(Error('Browser command timed out'))},5000);pending.set(request,result=>{clearTimeout(timer);resolve(result)});socket.send(JSON.stringify({id:request,method,params}))})
   let result
   for(let i=0;i<240&&!result;i++){
     const response=await send('Runtime.evaluate',{expression:'window.__warehouseCameraResult||null',returnByValue:true})
