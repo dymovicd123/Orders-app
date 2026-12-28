@@ -5,6 +5,23 @@ import { skuBarcodeForVariantId } from '../shared/barcode-sku.ts'
 import { encodeCode128B } from '../shared/barcode-code128.ts'
 import { RGBLuminanceSource, HybridBinarizer, BinaryBitmap, Code128Reader } from '@zxing/library'
 
+import { readWarehouseRows } from '../src/features/inventory/warehouseBarcodeRows.ts'
+
+// Render fractional screen pixels rather than testing only perfect 5x artwork.
+function softCode(code,ratio){
+  const symbol=encodeCode128B(code),width=Math.ceil(symbol.width*ratio)
+  const row=new Uint8ClampedArray(width).fill(230)
+  for(const {x,width:span} of symbol.bars)for(let i=Math.floor(x*ratio);i<(x+span)*ratio;i++)
+    row[i]-=Math.round(210*(Math.min(i+1,(x+span)*ratio)-Math.max(i,x*ratio)))
+  const soft=Uint8ClampedArray.from(row,(v,i)=>.52*v+.24*((row[i-1]??230)+(row[i+1]??230)))
+  const rgba=Uint8ClampedArray.from({length:width*4},(_,i)=>i%4===3?255:soft[i>>2])
+  return readWarehouseRows(width,80,()=>rgba)?.getText()
+}
+for(const ratio of [1.45,1.53,1.7,1.83,2.55])assert.equal(softCode('OCS1-0000GY-XF',ratio),'OCS1-0000GY-XF')
+assert.equal(softCode('OCS1-0000GY-XX',2.55),undefined)
+assert.equal(softCode('ORDERS-TEST-AZ09',2.55),undefined)
+assert.equal(readWarehouseRows(600,120,()=>new Uint8ClampedArray(2400)),null)
+
 const sku=skuBarcodeForVariantId(101)
 const other=skuBarcodeForVariantId(102)
 const gate=new StocktakeCameraScanGate()
@@ -42,7 +59,7 @@ const camera=readFileSync('src/features/inventory/views/WarehouseBarcodeCamera.t
 const css=readFileSync('src/features/inventory/views/stocktakeBarcodeScanner.css','utf8')
 assert(camera.includes('BrowserMultiFormatOneDReader'))
 assert(camera.includes('BarcodeFormat.CODE_128'))
-assert(camera.includes("facingMode:{ideal:'environment'}")&&camera.includes('deviceId:{exact:cameraRequest.deviceId}'))
+assert(camera.includes("facingMode:phone?{exact:'environment'}")&&!camera.includes('Выбор камеры'))
 const cameraTrack=readFileSync('src/features/inventory/warehouseCameraTrack.ts','utf8')
 assert(cameraTrack.includes('getCapabilities?.()')&&camera.includes("focusMode:'continuous'")&&
   camera.includes("setCameraTrackOption('zoom'")&&camera.includes("setCameraTrackOption('torch'"),

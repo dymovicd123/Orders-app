@@ -4,6 +4,7 @@ import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.t
 import { variantIdFromSkuBarcode } from '../../../../shared/barcode-sku.ts'
 import type { StocktakeCameraScanGate } from '../stocktakeCameraScanGate'
 import {cameraSettings,usableCameraRange,WarehouseCameraTrack} from '../warehouseCameraTrack'
+import { readCameraStrip } from '../warehouseBarcodeRows'
 import './stocktakeBarcodeScanner.css'
 
 type Props = {
@@ -33,9 +34,8 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
   const [zoomRange,setZoomRange] = useState<{ min: number; max: number; step: number } | null>(null)
   const [torchSupported,setTorchSupported] = useState(false)
   const [torchOn,setTorchOn] = useState(false)
-  const [cameraDevices,setCameraDevices] = useState<{id:string;label:string}[]>([])
-  const [activeCameraId,setActiveCameraId] = useState('')
-  const [cameraRequest,setCameraRequest] = useState({deviceId:'',attempt:0})
+  const [attempt,setAttempt] = useState(0)
+  const [guideWidth,setGuideWidth] = useState<number>()
   const [focusModes,setFocusModes] = useState<string[]>([])
   const [focusMessage,setFocusMessage] = useState('')
   const [focusBusy,setFocusBusy] = useState(false)
@@ -65,7 +65,14 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
     setTorchSupported(false)
     setTorchOn(false)
     setCameraZoom(1)
-    setActiveCameraId('')
+    setGuideWidth(undefined)
+    let rejected='', rejectedCount=0, lastRead=performance.now()
+    function fitGuide(){
+      if(!video?.videoWidth||!video.videoHeight)return
+      setGuideWidth(Math.min(video.clientWidth, video.clientHeight*video.videoWidth/video.videoHeight)*.93)
+    }
+    const resize=typeof ResizeObserver==='function'?new ResizeObserver(fitGuide):null
+    if(video){resize?.observe(video);video.addEventListener('resize',fitGuide)}
     const run = async () => {
       try {
         if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
@@ -73,18 +80,44 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
         const { BrowserMultiFormatOneDReader } = await import('@zxing/browser')
         if (cancelled || !video) return
         const hints = new Map<DecodeHintType, unknown>([[DecodeHintType.POSSIBLE_FORMATS,[BarcodeFormat.CODE_128]]])
-        const reader = new BrowserMultiFormatOneDReader(hints, { delayBetweenScanAttempts:120, delayBetweenScanSuccess:160 })
-        ownStream = await navigator.mediaDevices.getUserMedia({
-          video: { ...(cameraRequest.deviceId?{deviceId:{exact:cameraRequest.deviceId}}:{facingMode:{ideal:'environment'}}),
-            width: { ideal: 1920 }, height: { ideal: 1080 } }, audio:false,
-        })
+        class CameraReader extends BrowserMultiFormatOneDReader {
+          override decodeFromCanvas(canvas:HTMLCanvasElement) {
+            try {
+              const result=super.decodeFromCanvas(canvas)
+              if(normalizeWarehouseBarcodeInput(result.getText()))return result
+              return readCameraStrip(canvas) ?? result
+            } catch(error) {
+              const recovered=readCameraStrip(canvas)
+              if(recovered)return recovered
+              throw error
+            }
+          }
+        }
+        const reader = new CameraReader(hints, { delayBetweenScanAttempts:140, delayBetweenScanSuccess:180 })
+        const phone=window.matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0
+        const resolution={width: { ideal: 1920 }, height: { ideal: 1080 }}
+        // Ask the browser to choose a rear camera with autofocus. Never expose
+        // opaque lens IDs or fall back to a selfie camera on a phone.
+        const videoConstraints={...resolution, facingMode:phone?{exact:'environment'}:{ideal:'environment'}}
+        try {
+          ownStream=await navigator.mediaDevices.getUserMedia({
+            video:{...videoConstraints,focusMode:{ideal:'continuous'}} as MediaTrackConstraints,audio:false,
+          })
+        } catch(error) {
+          // Some implementations reject mixing lens and video constraints.
+          if(!(error instanceof TypeError || (error instanceof DOMException && error.name==='OverconstrainedError')))throw error
+          if(cancelled)return
+          ownStream=await navigator.mediaDevices.getUserMedia({video:videoConstraints,audio:false})
+        }
         if(cancelled){ownStream.getTracks().forEach(track=>track.stop());return}
         const track=ownStream.getVideoTracks()[0]
         if(!track)throw Error('No video track')
         const controller=new WarehouseCameraTrack(track)
         cameraTrackRef.current=controller
         const caps=controller.capabilities, settings=cameraSettings(track)
-        setActiveCameraId(settings.deviceId||cameraRequest.deviceId)
+        if(settings.facingMode==='user'||(!settings.facingMode&&/front|selfie|передн|фронтал/i.test(track.label))){
+          throw new DOMException('Rear camera unavailable','NotFoundError')
+        }
         const zoom=usableCameraRange(caps.zoom)
         if(zoom){setZoomRange(zoom);setCameraZoom(settings.zoom??zoom.min)}
         setTorchSupported(Boolean(caps.torch))
@@ -93,37 +126,40 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
         setFocusModes(modes)
         if(modes.includes('manual'))setFocusRange(usableCameraRange(caps.focusDistance))
         if(modes.includes('continuous')) {
-          void controller.apply({focusMode:'continuous'}).then(result=>{
-            if(!cancelled&&!focusBusyRef.current)setFocusMessage(result==='confirmed'?'Автофокус включён.':'Автофокус запрошен. Браузер не подтверждает его режим.')
-          }).catch(()=>{if(!cancelled&&!focusBusyRef.current)setFocusMessage('Не удалось включить автофокус. Попробуйте другой объектив или перефокусировку.')})
-        } else if(!modes.includes('single-shot')) {
-          setFocusMessage('Браузер не сообщает о поддержке автофокуса. При размытии отодвиньте телефон или выберите другую камеру.')
+          void controller.apply({focusMode:'continuous'}).catch(()=>{
+            if(!cancelled&&!focusBusyRef.current)setFocusMessage('Коснитесь изображения для фокусировки.')
+          })
         }
-        // Device names become available after granting camera permission.
-        void navigator.mediaDevices.enumerateDevices?.().then(devices=>{
-          if(cancelled)return
-          const cameras=devices.filter(device=>device.kind==='videoinput'&&device.deviceId)
-          setCameraDevices(cameras.map((device,index)=>({id:device.deviceId,label:device.label||'Камера '+(index+1)})))
-          if(!settings.deviceId&&!cameraRequest.deviceId){
-            const matches=cameras.filter(device=>device.label&&device.label===track.label)
-            if(matches.length===1)setActiveCameraId(matches[0].deviceId)
-          }
-        }).catch(()=>{})
         const controls = await reader.decodeFromStream(ownStream,video,
-          (result) => {
+          (result,decodeError) => {
             if (cancelled || singleReadRef.current) return
             if (document.hidden || !video.getClientRects().length) { closeRef.current(); return }
             const now = performance.now()
             const found = result ? normalizeWarehouseBarcodeInput(result.getText()) : null
             if (!found) {
               gate?.missing(now)
-              if (result) {
-                lastVisibleRef.current = null
+              if(lastVisibleRef.current && now-lastVisibleRef.current.at>900){
+                lastVisibleRef.current=null
                 setRepeatCode('')
-                setCameraFeedback('Этикетка не распознана системой.')
+                setCameraFeedback('Наведите камеру на этикетку')
               }
+              if(result) {
+                const raw=result.getText()
+                rejectedCount=raw===rejected?rejectedCount+1:1
+                rejected=raw
+                if(rejectedCount>=3 && !busyRef.current && now-lastRead>1000){
+                  setCameraFeedback('Код не подходит. Проверьте этикетку.')
+                }
+              }else{
+                rejectedCount=0
+                if(now-lastRead>4500)setCameraFeedback('Поместите все полосы в рамку. На мониторе увеличьте этикетку.')
+              }
+              if(decodeError && !['NotFoundException','ChecksumException','FormatException'].includes(decodeError.name)
+                && ownStream?.active===false)setCameraError('Камера остановилась. Откройте её снова.')
               return
             }
+            lastRead=now
+            rejectedCount=0
             if (gate) {
               if (gate.hasAccepted(found)) {
                 lastVisibleRef.current = { code:found, at:now }
@@ -138,7 +174,7 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
               if (!gate.detected(found, now, () => processRef.current(found))) return
               setRepeatCode('')
               lastVisibleRef.current = null
-              setCameraFeedback('Наведите камеру на следующую этикетку')
+              setCameraFeedback('Наведите камеру на следующую вещь')
               return
             }
             if (busyRef.current) return
@@ -153,6 +189,7 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
           ownStream.getTracks().forEach(track=>track.stop())
           return
         }
+        fitGuide()
         cameraStopRef.current=()=>{void Promise.resolve(controls.stop()).catch(()=>{})}
       } catch (cause) {
         ownStream?.getTracks().forEach(track=>track.stop())
@@ -160,7 +197,7 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
           cameraTrackRef.current=null
           const reason = cause instanceof Error ? cause.name : ''
           setCameraError(reason === 'NotAllowedError' ? 'Разрешите доступ к камере или введите код вручную.'
-            : reason === 'NotFoundError' ? 'Камера не найдена.' : 'Не удалось открыть камеру. Выберите другую или введите код вручную.')
+            : reason === 'NotFoundError' ? 'Задняя камера недоступна. Введите код вручную.' : 'Не удалось открыть камеру. Повторите попытку или введите код вручную.')
         }
       } finally {
         if (!cancelled) setCameraStarting(false)
@@ -172,16 +209,14 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
     return () => {
       document.removeEventListener('visibilitychange',onVisibility)
       cancelled = true
+      resize?.disconnect()
+      video?.removeEventListener('resize',fitGuide)
       cameraStopRef.current?.()
       cameraStopRef.current = null
       cameraTrackRef.current = null
       ownStream?.getTracks().forEach(track=>track.stop())
     }
-  },[gate,cameraRequest])
-
-  function restartCamera(deviceId=cameraRequest.deviceId) {
-    setCameraRequest(current=>({deviceId,attempt:current.attempt+1}))
-  }
+  },[gate,attempt])
 
   async function setCameraTrackOption(option:'zoom'|'torch',value:number|boolean) {
     const camera=cameraTrackRef.current
@@ -203,7 +238,7 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
     if(!camera||focusBusyRef.current)return
     const modes=camera.capabilities.focusMode||[]
     if(!modes.includes('continuous')&&!modes.includes('single-shot')){
-      setFocusMessage('Эта камера не даёт браузеру управлять автофокусом. Попробуйте другой объектив или большее расстояние.')
+      setFocusMessage('Отодвиньте телефон немного дальше.')
       return
     }
     focusBusyRef.current=true
@@ -213,21 +248,19 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
     try {
       // A single sweep is the closest browser equivalent to a refocus
       // button. Restore continuous mode afterwards where it is available.
-      let outcome:'confirmed'|'unknown'
+
       if(modes.includes('single-shot')){
-        try{outcome=await camera.apply({focusMode:'single-shot'})}
-        catch(error){if(!modes.includes('continuous'))throw error;outcome='unknown'}
+        try{await camera.apply({focusMode:'single-shot'})}
+        catch(error){if(!modes.includes('continuous'))throw error}
         if(modes.includes('continuous')){
           await new Promise(resolve=>setTimeout(resolve,750))
           if(cameraTrackRef.current!==camera)return
-          outcome=await camera.apply({focusMode:'continuous'})
+          await camera.apply({focusMode:'continuous'})
         }
-      }else outcome=await camera.apply({focusMode:'continuous'})
-      if(cameraTrackRef.current===camera)setFocusMessage(outcome==='confirmed'
-        ?'Режим фокуса принят камерой. Если код размыт, отодвиньте телефон.'
-        :'Фокусировка запрошена; браузер не подтверждает её результат.')
+      }else await camera.apply({focusMode:'continuous'})
+      if(cameraTrackRef.current===camera)setFocusMessage('')
     }catch{
-      if(cameraTrackRef.current===camera)setFocusMessage('Не удалось изменить фокус. Попробуйте другой объектив или перезапустите камеру.')
+      if(cameraTrackRef.current===camera)setFocusMessage('Не удалось навести резкость. Перезапустите камеру в настройках.')
     }finally{
       if(cameraTrackRef.current===camera){focusBusyRef.current=false;setFocusBusy(false)}
     }
@@ -238,10 +271,10 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
     if(!camera||focusBusyRef.current)return
     setManualFocus(value)
     try{
-      const result=await camera.apply({focusMode:'manual',focusDistance:value})
-      if(cameraTrackRef.current===camera)setFocusMessage(result==='confirmed'?'Ручная фокусировка. Подберите резкость по изображению.':'Ручной фокус запрошен; проверьте резкость по изображению.')
+      await camera.apply({focusMode:'manual',focusDistance:value})
+      if(cameraTrackRef.current===camera)setFocusMessage('')
     }catch{
-      if(cameraTrackRef.current===camera)setFocusMessage('Камера не приняла ручную фокусировку. Попробуйте автофокус или другой объектив.')
+      if(cameraTrackRef.current===camera)setFocusMessage('Камера не приняла ручную фокусировку. Попробуйте автофокус.')
     }
   }
 
@@ -252,7 +285,7 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
       return
     }
     if (gate.confirmRepeat(visible.code,()=>processRef.current(visible.code))) {
-      setCameraFeedback('Наведите камеру на следующую этикетку')
+      setCameraFeedback('Наведите камеру на следующую вещь')
       lastVisibleRef.current = null
       setRepeatCode('')
     }
@@ -262,38 +295,34 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
     <div className="stocktake-camera-head"><strong>{gate?'Подсчёт · камера':'Сканирование'}</strong>
       <button className="secondary compact" type="button" onClick={onClose}>Закрыть</button></div>
     <div className="stocktake-camera-preview">
-      <video key={cameraRequest.attempt} ref={videoRef} playsInline autoPlay muted aria-label="Изображение камеры"
+      <video key={attempt} ref={videoRef} playsInline autoPlay muted aria-label="Изображение камеры"
         onClick={()=>void refocus()}/>
-      <div className="stocktake-camera-guide" aria-hidden="true"/>
+      <div className="stocktake-camera-guide" style={guideWidth?{width:guideWidth}:undefined} aria-hidden="true"/>
     </div>
-    {cameraStarting?<small role="status">Запускаю камеру…</small>:null}
-    <div className="stocktake-camera-feedback" role="status">{busy?'Обрабатываю…':repeatCode?(variantIdFromSkuBarcode(repeatCode)!==null?'Код уже считан. Другая вещь с тем же кодом?':'Код уже считан. Повтор не увеличит количество.'):cameraFeedback}</div>
-    {feedback}
+    {!cameraError?<div className="stocktake-camera-feedback" role="status">{cameraStarting?'Запускаю камеру…':busy?'Обрабатываю…':repeatCode?(variantIdFromSkuBarcode(repeatCode)!==null?'Этот код уже сканировали. Ещё одна вещь?':'Эту метку уже сканировали. Повтор не увеличит количество.'):cameraFeedback}</div>:null}
+    {busy?null:feedback}
     {focusMessage?<small className="stocktake-camera-hint" role="status">{focusMessage}</small>:null}
     {cameraError?<div className="stocktake-barcode-error" role="alert">{cameraError}</div>:null}
     <div className="stocktake-camera-controls">
-      {gate && repeatCode?<button className="primary compact" type="button" disabled={busy} onClick={confirmRepeat}>{variantIdFromSkuBarcode(repeatCode)!==null?'Учесть ещё 1':'Проверить снова'}</button>:null}
-      {cameraDevices.length>1?<label className="stocktake-camera-device">Камера
-        <select aria-label="Выбор камеры" value={activeCameraId||cameraRequest.deviceId} disabled={cameraStarting}
-          onChange={event=>restartCamera(event.target.value)}>
-          <option value="">Автоматически (задняя)</option>
-          {cameraDevices.map(device=><option key={device.id} value={device.id}>{device.label}</option>)}
-        </select></label>:null}
+      {gate && repeatCode && !busy?<button className="primary compact" type="button" onClick={confirmRepeat}>{variantIdFromSkuBarcode(repeatCode)!==null?'Учесть ещё 1':'Проверить снова'}</button>:null}
       <div className="stocktake-camera-actions">
         {focusModes.some(mode=>mode==='continuous'||mode==='single-shot')?<button className="secondary compact" type="button"
-          disabled={cameraStarting||focusBusy} onClick={()=>void refocus()}>{focusBusy?'Фокусировка…':'Перефокусировать'}</button>:null}
-        <button className="secondary compact" type="button" disabled={cameraStarting} onClick={()=>restartCamera()}>Перезапустить камеру</button>
+          disabled={cameraStarting||focusBusy} onClick={()=>void refocus()}>{focusBusy?'Фокусировка…':'Навести резкость'}</button>:null}
+        {torchSupported?<button className="secondary compact" type="button" aria-pressed={torchOn} onClick={()=>void setCameraTrackOption('torch',!torchOn)}>{torchOn?'Выключить фонарик':'Фонарик'}</button>:null}
       </div>
-      {focusRange?<details className="stocktake-camera-manual"><summary>Ручной фокус</summary><label>Резкость
+      <details className="stocktake-camera-manual" key={attempt} open={cameraError?true:undefined}><summary>Настройки камеры</summary>
+      {focusRange?<label>Ручной фокус
         <input type="range" min={focusRange.min} max={focusRange.max} step={focusRange.step}
           value={manualFocus??(cameraTrackRef.current?cameraSettings(cameraTrackRef.current.track).focusDistance:undefined)??focusRange.min} disabled={focusBusy}
           onChange={event=>void adjustManualFocus(Number(event.target.value))} aria-label="Ручной фокус"/>
-      </label></details>:null}
+      </label>:null}
       {zoomRange?<label>Увеличение {cameraZoom.toFixed(1)}×
         <input type="range" min={zoomRange.min} max={zoomRange.max} step={zoomRange.step}
           value={cameraZoom} onChange={event=>void setCameraTrackOption('zoom',Number(event.target.value))} aria-label="Увеличение камеры"/>
       </label>:null}
-      {torchSupported?<button className="secondary compact" type="button" onClick={()=>void setCameraTrackOption('torch',!torchOn)}>{torchOn?'Выключить фонарик':'Фонарик'}</button>:null}
+      <button className="secondary compact" type="button" disabled={cameraStarting}
+        onClick={()=>setAttempt(current=>current+1)}>Перезапустить камеру</button>
+      </details>
     </div>
   </div>
 }
