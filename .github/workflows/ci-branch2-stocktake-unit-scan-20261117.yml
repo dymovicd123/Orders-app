@@ -9,6 +9,7 @@ on:
       - 'migrations/0165_stocktake_scan_resolution.sql'
       - 'src/features/inventory/views/StocktakeBarcodeScanner.tsx'
       - 'src/features/inventory/views/WarehouseBarcodeCamera.tsx'
+      - 'src/features/inventory/warehouseCameraTrack.ts'
       - 'src/features/inventory/views/InventoryUnifiedQuantityWorkspace.tsx'
       - 'src/features/inventory/views/WarehouseReceivingWorkspace.tsx'
       - 'src/features/inventory/views/StockOverviewBarcodeFinder.tsx'

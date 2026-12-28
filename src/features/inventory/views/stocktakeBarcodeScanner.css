@@ -65,3 +65,13 @@
 .operation-scan-queue-actions{display:flex;gap:6px;flex-wrap:wrap}
 
 .stocktake-scan-resolution{display:grid;gap:8px;justify-items:start;border:1px solid var(--line,#dce3ea);padding:10px;border-radius:10px}
+
+.stocktake-camera-controls .stocktake-camera-device{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr)}
+.stocktake-camera-device select{min-width:0;width:100%;min-height:42px;font-size:16px}
+.stocktake-camera-actions{display:flex;gap:8px;flex-wrap:wrap;width:100%}
+.stocktake-camera-actions button{flex:1 1 135px;min-width:0;width:auto}
+.stocktake-camera-panel>.stocktake-camera-hint{display:block;line-height:1.4}
+@media(max-width:680px){.stocktake-camera-actions button{width:auto;font-size:13px}.stocktake-camera-preview{min-height:160px}}
+.stocktake-camera-manual{width:100%;font-size:13px;line-height:1.4}
+.stocktake-camera-manual summary{cursor:pointer;padding:7px 0;font-weight:650}
+.stocktake-camera-manual label{width:100%;justify-content:space-between}
