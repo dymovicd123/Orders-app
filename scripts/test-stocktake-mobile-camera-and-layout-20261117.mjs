@@ -182,6 +182,56 @@ async function exerciseQueues(){
     check(!sessionStorage.getItem('orders:stocktake-scan:v1:REV-BROWSER:warehouse'),'Confirmed scan journal not removed')
     check(recorded.size===1&&sent.length===2&&reflected===1,'Late old response changed restored session')
     stop()
+    await until(()=>!document.querySelector('.stocktake-barcode-form'),'Previous revision did not unmount')
+    const requests=[];const decisions=[];const fences=new Set();const saved=new Set()
+    let recordNext=true,loseResolution=false,observedSnapshot
+    window.fetch=async(url,options)=>{
+      check(String(url)==='/api/inventory/stocktakes/REV-RESOLVE/scans','Unexpected resolution endpoint')
+      if(options.method==='GET')return json({ok:true,total:saved.size})
+      const req=JSON.parse(options.body)
+      if(req.action==='resolve'){
+        decisions.push(req.requestId)
+        if(saved.has(req.requestId))return json({ok:true,resolution:'recorded',duplicate:true,sessionActive:true,itemId:1,variantId:101,
+          countedQuantity:1,addedItem:{id:1,sessionId:'REV-RESOLVE',variantId:101,countedQuantity:1,status:'recount_required'}})
+        fences.add(req.requestId)
+        if(loseResolution){loseResolution=false;throw Error('Resolution response lost')}
+        return json({ok:true,resolution:'discarded',sessionActive:true})
+      }
+      requests.push(req.requestId)
+      if(recordNext)saved.add(req.requestId)
+      throw Error('Scan response lost')
+    }
+    root.render(React.createElement(StocktakeBarcodeScanner,{
+      sessionId:'REV-RESOLVE',source:'warehouse',disabled:false,onScanned:result=>{observedSnapshot=result.addedItem}
+    }))
+    await until(()=>document.querySelector('.stocktake-barcode-form input'),'Resolution scanner not mounted')
+    input=document.querySelector('.stocktake-barcode-form input')
+    typeScan(input,first)
+    await until(()=>button('Разрешить без повторного скана'),'Unknown scan has no resolution action')
+    const recordedId=requests[0]
+    check(requests.length===2&&requests[1]===recordedId,'Retry must preserve original recorded request ID')
+    button('Разрешить без повторного скана').click()
+    await until(()=>button('Проверить и завершить'),'Resolution confirmation missing')
+    button('Проверить и завершить').click()
+    await until(()=>observedSnapshot?.status==='recount_required'&&!button('Повторить проверку'),'Recorded response did not reconcile actual recount snapshot')
+    check(saved.size===1&&requests.length===2&&decisions[0]===recordedId,'Resolution accidentally issued a new count')
+    await until(()=>!document.querySelector('.stocktake-barcode-form input').disabled,'Recorded resolution left scanner disabled')
+    recordNext=false;loseResolution=true
+    typeScan(input,first)
+    await until(()=>button('Разрешить без повторного скана'),'Second unknown scan has no resolution action')
+    const rejectedId=requests[2]
+    button('Разрешить без повторного скана').click()
+    await until(()=>button('Проверить и завершить'),'Second confirmation missing')
+    button('Проверить и завершить').click()
+    await until(()=>fences.has(rejectedId)&&button('Разрешить без повторного скана')&&!button('Разрешить без повторного скана').disabled,'Lost resolution did not preserve retry path')
+    check(sessionStorage.getItem('orders:stocktake-scan:v1:REV-RESOLVE:warehouse'),'Pending ID lost before resolution was confirmed')
+    button('Разрешить без повторного скана').click()
+    await until(()=>button('Проверить и завершить'),'Retry confirmation missing')
+    button('Проверить и завершить').click()
+    await until(()=>document.body.textContent.includes('не учтён и отменён')&&!button('Повторить проверку'),'Resolution did not release pending scan')
+    check(saved.size===1&&requests.length===4&&decisions[1]===rejectedId&&decisions[2]===rejectedId,'Fenced scan repeated with a new identity')
+    check(!sessionStorage.getItem('orders:stocktake-scan:v1:REV-RESOLVE:warehouse'),'Confirmed resolution journal not cleared')
+    stop()
   }finally{window.fetch=realFetch}
 }
 let deny=false
@@ -280,7 +330,7 @@ try{
     if(!result)await sleep(200)
   }
   assert(result?.ok,'Virtual live camera failed: '+(result?.message||'No acceptance result'))
-  console.log('WAREHOUSE_VIRTUAL_CAMERA_PASS: actual browser media stream + ZXing, blur, alternating codes, explicit repeat, one-shot closure, permission denial; rapid HID FIFO, retry and restored revision request ID')
+  console.log('WAREHOUSE_VIRTUAL_CAMERA_PASS: actual browser media stream + ZXing, blur, alternating codes, explicit repeat, one-shot closure, permission denial; rapid HID FIFO, retry, restored revision request ID, recorded/absent resolution and lost resolution response')
 }finally{
   socket?.close()
   child.kill()

@@ -221,3 +221,8 @@
 ## Что этот аудит НЕ доказывает
 
 Размер файлов не равен количеству логических ошибок, а список из 354 тестов сам по себе не означает, что 354 независимых теста реально выполняются. Для массового удаления/переноса нужны граф зависимостей тестов и подтверждение текущих контрактов. Прохождение CI не заменяет выборочное ручное тестирование сложных транзакций в изолированной среде.
+
+### 2026-12-28 — Barcode reliability (PR #1422, Branch2 candidate)
+
+- Scan transport remains isolated from stock mutation: physical and shared SKU receipts own exactly-once count semantics; manual operations are intact. Queue and tab journal have real Chrome/SQLite acceptance (prior SHA f20ae2d9, 26/27 checks; existing security audit red).
+- Follow-up resolves uncertain transport without repeating the count via an explicitly selected atomic server fence, using immutable resolution receipts and guarded SKU/unit scan inserts (migration 0165 candidate). Reconcile actual revision snapshots; do not force a counted status after a conflict. No Main/D1 changes; CI and live Branch2 acceptance pending. Keep explicit release gate: actual equipment, receiving pagination, stock search/labels and full manual workflows plus dependency audit.

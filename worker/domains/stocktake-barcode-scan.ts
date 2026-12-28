@@ -175,6 +175,10 @@ export async function scanStocktakeUnit(
       addedItem:await newlyFoundStocktakeItem(db,sessionId,found.variantId),
       message: 'Эта физическая вещь уже была учтена в текущей ревизии. Повторный скан не изменил количество.',
     }
+    if (String(error).includes('STOCKTAKE_SCAN_RESOLVED')) {
+      throw new StocktakeBarcodeScanError('scan_resolved',
+        'Этот скан отменён при проверке. При необходимости укажите фактическое количество вручную.')
+    }
     if (String(error).includes('STOCKTAKE_UNIT_SCAN_CONFLICT')) {
       throw new StocktakeBarcodeScanError('stocktake_changed',
         'Количество или состояние вещи изменилось. Скан не записан. Обновите ревизию и проверьте позицию.')
@@ -278,6 +282,10 @@ export async function scanStocktakeSku(
         addedItem:await newlyFoundStocktakeItem(db,sessionId,variantId),
         message:'Скан уже сохранён. Повторное начисление отменено.' }
     }
+    if (String(error).includes('STOCKTAKE_SCAN_RESOLVED')) {
+      throw new StocktakeBarcodeScanError('scan_resolved',
+        'Этот скан отменён при проверке. При необходимости укажите фактическое количество вручную.')
+    }
     if (String(error).includes('STOCKTAKE_SKU_SCAN_CONFLICT')) {
       throw new StocktakeBarcodeScanError('stocktake_changed',
         'Складской остаток или состояние позиции изменились. Скан не сохранён; перепроверьте эту позицию.')
@@ -299,6 +307,76 @@ export async function scanStocktakeSku(
     countedQuantity:Number(updated.counted_quantity || 0),
     addedItem:item ? undefined : await newlyFoundStocktakeItem(db,sessionId,variantId),
     message:'Добавлена 1 штука в фактический подсчёт. Остаток склада пока не изменён.'}
+}
+
+/**
+ * Resolve an uncertain POST without issuing another count.
+ * The conditional insert and the migration's BEFORE INSERT guards serialize
+ * the decision against a late original POST. Either a count receipt already
+ * exists or its identity is durably fenced; the two cannot coexist.
+ * Individual labels are physical identities, so cancellation fences the label
+ * only in this revision. Other pieces and subsequent revisions are unaffected.
+ */
+export async function resolveStocktakeScan(
+  db:D1Database,sessionId:string,value:unknown,requestId:unknown,actor='',
+) {
+  const code=String(value||'').trim().toUpperCase()
+  const id=String(requestId||'').trim()
+  const variantId=variantIdFromSkuBarcode(code)
+  const kind=variantId?'sku':isUnitBarcode(code)?'unit':null
+  if(!kind||!REQUEST_ID_PATTERN.test(id)||!sessionId||sessionId.length>100)
+    throw new StocktakeBarcodeScanError('invalid_scan_resolution','Неверный скан для проверки.',400)
+  await requireScanLedger(db,kind)
+  // A historical closed revision is also eligible for reconciliation; do not
+  // require the current catalog item to still be active.
+  const session=await db.prepare('SELECT id,status FROM inventory_stocktake_sessions WHERE id=? LIMIT 1')
+    .bind(sessionId).first<{id:string;status:string}>()
+  if(!session)throw new StocktakeBarcodeScanError('session_not_found','Ревизия не найдена.',404)
+  const guard=await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger' AND name=?")
+    .bind(kind==='sku'?'trg_stocktake_resolved_sku_guard':'trg_stocktake_resolved_unit_guard').first<{n:number}>()
+  if(Number(guard?.n||0)!==1)throw new StocktakeBarcodeScanError('scan_resolution_schema_missing',
+    'Проверка спорного скана пока недоступна. Повторите обычную проверку или обратитесь к администратору.',503)
+
+  const key=kind==='sku'?id:code
+  // Both query alternatives are fixed SQL and use bound identities.
+  const ledger=kind==='sku'?'inventory_stocktake_sku_scans':'inventory_stocktake_unit_scans'
+  const keyColumn=kind==='sku'?'request_id':'token'
+  const condition='session_id=? AND '+keyColumn+'=?'
+  await db.prepare(
+    `INSERT INTO inventory_stocktake_scan_resolutions
+      (session_id,scan_kind,scan_key,barcode,request_id,resolved_at,resolved_by)
+      SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM ${ledger} WHERE ${condition})
+      ON CONFLICT(session_id,scan_kind,scan_key) DO NOTHING`
+  ).bind(sessionId,kind,key,code,id,new Date().toISOString(),String(actor||'').slice(0,120),sessionId,key).run()
+  const receipt=await db.prepare('SELECT item_id,variant_id FROM '+ledger+' WHERE '+condition+' LIMIT 1')
+    .bind(sessionId,key).first<{item_id:number;variant_id:number}>()
+  const fenced=await db.prepare(
+    'SELECT barcode FROM inventory_stocktake_scan_resolutions WHERE session_id=? AND scan_kind=? AND scan_key=? LIMIT 1'
+  ).bind(sessionId,kind,key).first<{barcode:string}>()
+  if(receipt&&fenced)throw new StocktakeBarcodeScanError('scan_resolution_conflict',
+    'Не удалось однозначно проверить скан. Обновите ревизию.')
+  if(receipt) {
+    if(kind==='sku'&&Number(receipt.variant_id)!==variantId)
+      throw new StocktakeBarcodeScanError('scan_id_reused','Идентификатор скана уже использован для другого товара.')
+    const sessionSnapshot=await serializeInventoryStocktakeSession(db,sessionId)
+    const item=sessionSnapshot.items.find(entry=>Number(entry.id)===Number(receipt.item_id))
+    if(!item)throw new StocktakeBarcodeScanError('scan_sync_missing','Скан учтён, но строка не найдена. Обновите ревизию.')
+    return {ok:true,resolution:'recorded' as const,duplicate:true,scanType:kind,
+      sessionActive:sessionSnapshot.status==='active',itemId:item.id,variantId:item.variantId,
+      countedQuantity:item.countedQuantity,productName:item.productName,addedItem:item}
+  }
+  if(!fenced||fenced.barcode!==code)
+    throw new StocktakeBarcodeScanError('scan_resolution_conflict','Не удалось подтвердить отмену этого скана.')
+  // A read-only hint helps the operator find the exact variant for manual
+  // counting. It is a catalog description, not proof of a physical unit.
+  const description=kind==='sku'?
+    await db.prepare('SELECT v.id,p.name,v.color,v.size_label FROM catalog_variants v JOIN catalog_products p ON p.id=v.product_id WHERE v.id=? LIMIT 1')
+      .bind(variantId).first<{id:number;name:string;color:string;size_label:string}>():
+    await db.prepare('SELECT v.id,p.name,v.color,v.size_label FROM inventory_unit_labels l JOIN inventory_units u ON u.unit_id=l.unit_id JOIN catalog_variants v ON v.id=u.variant_id JOIN catalog_products p ON p.id=v.product_id WHERE l.token=? LIMIT 1')
+      .bind(code).first<{id:number;name:string;color:string;size_label:string}>()
+  return {ok:true,resolution:'discarded' as const,scanType:kind,sessionActive:session.status==='active',
+    variantId:description?.id,productName:description?.name,
+    variantLabel:description?[description.name,description.color,description.size_label].filter(Boolean).join(' · '):undefined}
 }
 
 export async function scanStocktakeBarcode(

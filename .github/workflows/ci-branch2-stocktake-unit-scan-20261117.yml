@@ -6,6 +6,7 @@ on:
       - 'worker/domains/stocktake-barcode-scan.ts'
       - 'worker/index.ts'
       - 'migrations/0140_barcode_stocktake_unit_scans.sql'
+      - 'migrations/0165_stocktake_scan_resolution.sql'
       - 'src/features/inventory/views/StocktakeBarcodeScanner.tsx'
       - 'src/features/inventory/views/WarehouseBarcodeCamera.tsx'
       - 'src/features/inventory/views/InventoryUnifiedQuantityWorkspace.tsx'
