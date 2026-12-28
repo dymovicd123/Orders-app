@@ -45,7 +45,7 @@ assert(section.includes('setStocktakePrintSessionId(null)')&&section.includes('s
 assert(css.includes('.stocktake-postcheck-choice')&&css.includes('@media(max-width:600px)'))
 
 assert(camera.includes("import('@zxing/browser')")&&camera.includes('BrowserMultiFormatOneDReader'))
-assert(camera.includes('decodeFromConstraints(')&&camera.includes("facingMode: { ideal: 'environment' }"))
+assert(camera.includes('navigator.mediaDevices.getUserMedia(')&&camera.includes('decodeFromStream(ownStream,video,')&&camera.includes("facingMode:{ideal:'environment'}"))
 assert(camera.includes('videoRef')&&camera.includes('playsInline autoPlay muted'))
 assert(scanner.includes("onRead={found=>enqueue(found,'camera')}")&&
   camera.includes('gate.detected(found, now, () => processRef.current(found))'),
@@ -54,7 +54,7 @@ assert(!camera.includes("fetch(")&&!camera.includes('onScanned(')&&
   !camera.includes('onSkuFound(')&&!camera.includes("method: 'POST'"),
   'Camera is an input adapter, not an independent inventory writer')
 assert(camera.includes('gate?.missing(now)')&&camera.includes('cameraStopRef.current?.()') &&
-  camera.includes('stream.getTracks().forEach(track => track.stop())'),
+  camera.includes('ownStream?.getTracks().forEach(track=>track.stop())'),
   'Stationary frames must not be double counted and hardware camera must stop on close')
 assert(camera.includes("reason === 'NotAllowedError'")&&camera.includes('Откройте систему по HTTPS')&&
   scanner.includes('Открыть камеру'),

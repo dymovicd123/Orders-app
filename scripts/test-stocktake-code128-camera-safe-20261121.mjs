@@ -42,8 +42,9 @@ const camera=readFileSync('src/features/inventory/views/WarehouseBarcodeCamera.t
 const css=readFileSync('src/features/inventory/views/stocktakeBarcodeScanner.css','utf8')
 assert(camera.includes('BrowserMultiFormatOneDReader'))
 assert(camera.includes('BarcodeFormat.CODE_128'))
-assert(camera.includes("facingMode: { ideal: 'environment' }"))
-assert(camera.includes('getCapabilities?.()')&&camera.includes("focusMode:'continuous'")&&
+assert(camera.includes("facingMode:{ideal:'environment'}")&&camera.includes('deviceId:{exact:cameraRequest.deviceId}'))
+const cameraTrack=readFileSync('src/features/inventory/warehouseCameraTrack.ts','utf8')
+assert(cameraTrack.includes('getCapabilities?.()')&&camera.includes("focusMode:'continuous'")&&
   camera.includes("setCameraTrackOption('zoom'")&&camera.includes("setCameraTrackOption('torch'"),
   'Supported hardware may use autofocus, zoom and torch; unsupported hardware stays usable')
 assert(camera.includes('gate.detected(found, now, () => processRef.current(found))')&&
