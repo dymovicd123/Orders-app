@@ -11,11 +11,11 @@ export async function listExchanges(db: D1Database, url: URL) {
   const status = cleanText(url.searchParams.get('status')).toLowerCase();
   const pendingOnly = url.searchParams.get('pendingOnly') === '1';
   const pendingBarcode=pendingReceivingVariantFilter('exchange',url);
-  if(pendingBarcode){where.push(pendingBarcode.sql);bindings.push(...pendingBarcode.bindings);}
   const where: string[] = [];
   if(url.searchParams.get('salesChannel')==='retail')where.push("o.sales_channel='retail'");
   if(url.searchParams.get('salesChannel')==='wholesale')where.push("o.sales_channel='wholesale'");
   const bindings: Array<string | number> = [];
+  if(pendingBarcode){where.push(pendingBarcode.sql);bindings.push(...pendingBarcode.bindings);}
   if (pendingOnly) where.push(`COALESCE(e.status,'completed') <> 'cancelled'
     AND EXISTS (SELECT 1 FROM exchange_items pe
       WHERE pe.exchange_id = e.id AND pe.role = 'old'
