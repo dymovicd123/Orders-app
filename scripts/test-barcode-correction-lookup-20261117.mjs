@@ -55,7 +55,7 @@ assert(ui.includes("mode==='manual_set'?'Фактический остаток'"
   ui.includes("mode==='manual_set' && existingDraft?.touched") &&
   ui.includes("Фактический остаток '+quantity+' шт. внесён в черновик"),
   'Operator must explicitly submit final stock, including zero or a previously touched zero')
-assert(ui.includes('onRead={scanFromCamera}') && ui.includes('void scanOperationUnit(found)'), 'Camera must use the same operation lookup as manual input')
+assert(ui.includes('onRead={scanFromCamera}') && ui.includes("return queueScan(found,'camera')"), 'Camera must use the same operation lookup as manual input')
 assert(ui.includes('p.onQuantity(matchedSkuRow,String(quantity))') &&
   ui.includes('p.onSave(scannedUnits.map(unit=>unit.code))') &&
   ui.includes('stocktake-selective-picker') &&

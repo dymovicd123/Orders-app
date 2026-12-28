@@ -4,6 +4,8 @@ import { encodeCode128B } from '../shared/barcode-code128.ts'
 import { skuBarcodeForVariantId } from '../shared/barcode-sku.ts'
 import { normalizeWarehouseBarcodeInput, isScannerTestCode, SCANNER_TEST_CODE } from '../shared/barcode-hid.ts'
 import { retryStocktakeScan, UnknownStocktakeScanOutcome } from '../src/features/inventory/stocktakeScanTransport.ts'
+import { OperationBarcodeQueue } from '../src/features/inventory/operationBarcodeQueue.ts'
+import { StocktakeScanJournal, STOCKTAKE_SCAN_LIMIT } from '../src/features/inventory/stocktakeScanJournal.ts'
 import { isUnitBarcode, unitBarcodeFromEntropy } from '../shared/barcode-unit.ts'
 
 const token = unitBarcodeFromEntropy(new Uint8Array([0,1,2,3,4,5,6,7]))
@@ -42,6 +44,47 @@ calls=0
 await assert.rejects(retryStocktakeScan(async()=>{calls++;throw new UnknownStocktakeScanOutcome()}),UnknownStocktakeScanOutcome)
 assert.equal(calls,2,'unknown response is retried only once automatically')
 await assert.rejects(retryStocktakeScan(async()=>{throw new Error('session status changed')},true),UnknownStocktakeScanOutcome)
+const sku=skuBarcodeForVariantId(101)
+const queue=new OperationBarcodeQueue(3)
+assert.equal(queue.add(sku,'input'),'accepted')
+const firstEntry=queue.first()
+assert.equal(queue.add(sku,'input'),'accepted','Two physical units sharing a SKU must both enter the queue')
+assert.equal(queue.add(toRussian(token),'input'),'accepted')
+assert.equal(queue.add(sku,'input'),'full')
+assert.equal(queue.add('garbage','input'),'invalid')
+assert.equal(queue.size,3)
+assert(queue.finish(firstEntry))
+assert.equal(queue.first().code,sku)
+assert(!queue.finish(firstEntry),'A stale completion cannot remove the following scan')
+assert(queue.finish(queue.first()))
+assert.equal(queue.first().code,token)
+const stale=queue.first()
+queue.clear()
+assert.equal(queue.add(token,'input'),'accepted')
+assert(!queue.finish(stale),'An aborted lookup cannot remove a new draft entry')
+assert.equal(queue.size,1)
+const backing=new Map()
+const storage={getItem:key=>backing.get(key)??null,setItem:(key,value)=>backing.set(key,value),removeItem:key=>backing.delete(key)}
+const journal=new StocktakeScanJournal(storage,'REV-1','warehouse')
+const attempts=[{code:sku,requestId:'00000000-0000-4000-8000-000000000001',origin:'usb'},
+  {code:sku,requestId:'00000000-0000-4000-8000-000000000002',origin:'usb'}]
+assert(journal.write(attempts,attempts[0].requestId))
+const restored=new StocktakeScanJournal(storage,'REV-1','warehouse').read()
+assert.equal(restored.warning,false)
+assert.deepEqual(restored.attempts.map(a=>a.requestId),attempts.map(a=>a.requestId),'Reload preserves both identical shared codes and original IDs')
+assert.equal(restored.attempts[0].previouslyUnknown,true)
+assert.equal(restored.attempts[1].previouslyUnknown,false)
+assert.equal(new StocktakeScanJournal(storage,'REV-1','boutique').read().attempts.length,0)
+assert.equal(new StocktakeScanJournal(storage,'REV-2','warehouse').read().attempts.length,0)
+assert(!journal.write(Array(STOCKTAKE_SCAN_LIMIT+1).fill(attempts[0])))
+assert(journal.write([]))
+assert.equal(journal.read().attempts.length,0)
+assert.equal(new StocktakeScanJournal(null,'REV-1','warehouse').read().warning,true)
+assert(!new StocktakeScanJournal(null,'REV-1','warehouse').write(attempts))
+storage.setItem(journal.key,'malformed')
+assert.equal(journal.read().warning,true)
+console.log('BARCODE_QUEUE_JOURNAL_PASS: bounded FIFO, shared SKU repeats, stale completions, original IDs, location/session isolation and storage failure')
+
 const encoded = encodeCode128B(token)
 assert(encoded.bars.length > token.length * 2, 'Code128 artwork must have enough bars for each character')
 assert(encoded.width > 100 && encoded.bars[0].x > 0, 'Printed Code128 needs quiet margins')
@@ -68,11 +111,11 @@ assert(lookup.includes("onSubmit={event => { event.preventDefault(); void lookup
 assert(stocktake.includes('onSubmit={event => { event.preventDefault(); submitInput(inputRef.current?.value ?? code) }}') &&
   stocktake.includes("event.key === 'Enter'"),
   'Stocktake scanner must accept keyboard Enter / USB HID suffix')
-assert(operations.includes('onSubmit={event=>{event.preventDefault();void scanOperationUnit()}}'),
+assert(operations.includes('onSubmit={event=>{event.preventDefault();submitScanInput(scanInputRef.current?.value??scanCode)}}'),
   'Transfer/writeoff scanner must accept keyboard Enter')
 assert(domain.includes("purpose='existing_stock'"), 'Prepared tokens are tied to existing stock, not a new receipt')
 const check=readFileSync('src/features/inventory/views/BarcodeScannerCheck.tsx','utf8')
 assert(!check.includes('fetch(')&&!check.includes('/api/'),'hardware diagnostic never writes physical stock')
-assert(stocktake.includes('queueRef.current.unshift({...attempt, previouslyUnknown:true})')&&
+assert(stocktake.includes('queueRef.current[0]={...attempt, previouslyUnknown:true}')&&
   stocktake.includes('retryStocktakeScan(send, attempt.previouslyUnknown)'),'unknown request keeps original ID')
 console.log('BARCODE_NO_HARDWARE_PASS: deterministic label, token checksum, print artwork, copy, manual Enter, no fake movements')

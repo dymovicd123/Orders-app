@@ -1192,7 +1192,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
 
   async function onStocktakeBarcodeScan(result: {
     itemId?: number; variantId?: number; countedQuantity?: number; productName?: string
-    addedItem?: any
+    addedItem?: any; duplicate?: boolean
   }) {
     const sessionId = stocktakeSessionIdRef.current
     const itemId = Number(result.itemId)
@@ -1222,7 +1222,9 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
       // counts, unverified blanks and any unsaved manual fields.
       const nextItems = [
         ...prior.map((item: any) => Number(item.id) === itemId
-          ? { ...item, countedQuantity: counted, status: 'counted', countedAt: new Date().toISOString() }
+          ? { ...item, countedQuantity: counted,
+            status: result.duplicate && item.status === 'recount_required' ? 'recount_required' : 'counted',
+            countedAt: result.duplicate ? item.countedAt : new Date().toISOString() }
           : item),
         ...(!exists && result.addedItem && Number(result.addedItem.id) === itemId
           ? [{ ...result.addedItem, countedQuantity: counted, status: 'counted' }]

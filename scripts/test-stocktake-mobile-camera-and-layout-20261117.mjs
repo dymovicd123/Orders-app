@@ -60,8 +60,11 @@ const { mkdtemp, rm } = await import('node:fs/promises')
 const { tmpdir } = await import('node:os')
 const { join } = await import('node:path')
 const entry = String.raw`
-import React from 'react'
+import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
+import {flushSync} from 'react-dom'
+import {InventoryUnifiedQuantityWorkspace} from './src/features/inventory/views/InventoryUnifiedQuantityWorkspace'
+import {StocktakeBarcodeScanner} from './src/features/inventory/views/StocktakeBarcodeScanner'
 import {WarehouseBarcodeCamera} from './src/features/inventory/views/WarehouseBarcodeCamera'
 import {StocktakeCameraScanGate} from './src/features/inventory/stocktakeCameraScanGate'
 import {skuBarcodeForVariantId} from './shared/barcode-sku'
@@ -95,6 +98,92 @@ async function until(check,message,timeout=10000){
 function check(value,message){if(!value)throw Error(message)}
 function button(text){return [...document.querySelectorAll('button')].find(el=>el.textContent===text)}
 function stop(){root.render(null)}
+function typeScan(input,code,key='Enter'){
+  const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
+  // A keyboard-wedge scan ends in Enter or Tab; React must see input events.
+  flushSync(()=>{set.call(input,code);input.dispatchEvent(new Event('input',{bubbles:true}))})
+  flushSync(()=>input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true})))
+}
+const row={variantId:101,productId:1,productName:'ШАПАН',gender:'МУЖ',color:'ХАКИ',size:'48',quantity:20,reservedQuantity:0,material:'СТАНДАРТ',length:'СТАНДАРТ'}
+const groups=[{key:'P',productId:1,productName:'ШАПАН',rows:[row]}]
+let observedQuantity=0,saves=0
+const noop=()=>{}
+function OperationFixture(){
+  const [draft,setDraft]=useState([])
+  observedQuantity=draft[0]?.quantity||0
+  return React.createElement(InventoryUnifiedQuantityWorkspace,{
+    mode:'writeoff',source:'warehouse',targetSource:'boutique',targetQuantity:()=>0,onSwap:noop,
+    groups,draft,busy:false,loading:false,error:'',saveError:'',reason:'',isAdmin:true,
+    blockedTransferSource:null,onOpenStocktake:noop,newVariantWorkspace:null,
+    extraArrival:{rows:0,totalQuantity:0},colorSuggestions:[],sizeSuggestions:[],childAgeSuggestions:[],
+    onInlineArrivalVariant:noop,onInlineCorrectionVariant:noop,onMode:noop,onSource:noop,onReason:noop,
+    askActionConfirmation:async()=>true,onQuantity:(r,v)=>setDraft([{variantId:r.variantId,quantity:Number(v),touched:true}]),
+    onSave:async()=>{saves++},onClear:()=>setDraft([]),onRefresh:noop
+  })
+}
+function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}})}
+async function exerciseQueues(){
+  const realFetch=window.fetch
+  try{
+    let lookups=0,fail=false
+    window.fetch=async(url,options)=>{
+      check(String(url).startsWith('/api/barcodes/lookup?code=')&&options.method==='GET','Unexpected operation endpoint')
+      lookups++
+      await sleep(160)
+      if(fail){fail=false;throw Error('Simulated network outage')}
+      return json({ok:true,active:true,barcodeType:'sku',barcode:first,physicalUnit:false,variantId:101,productName:'ШАПАН'})
+    }
+    root.render(React.createElement(OperationFixture))
+    await until(()=>document.querySelector('.operation-barcode-form input')||document.querySelector('.operation-scan-toggle'),'Operation scanner not mounted')
+    if(!document.querySelector('.operation-barcode-form input'))document.querySelector('.operation-scan-toggle').click()
+    await until(()=>document.querySelector('.operation-barcode-form input'),'Mobile operation scan panel did not expand')
+    let input=document.querySelector('.operation-barcode-form input')
+    for(let n=0;n<6;n++){typeScan(input,first,n%2?'Tab':'Enter');check(input.value==='','Accepted capture did not clear')}
+    await until(()=>observedQuantity===6,'Rapid shared codes did not reach draft quantity 6')
+    check(lookups===6&&saves===0,'Rapid capture lost/duplicated a lookup or saved stock before review')
+    fail=true
+    typeScan(input,first);typeScan(input,first)
+    await until(()=>button('Повторить'),'Network error did not expose operation retry')
+    check(observedQuantity===6,'Failed lookup mutated draft')
+    button('Повторить').click()
+    await until(()=>observedQuantity===8,'Retried operation queue did not process both pending captures')
+    check(lookups===9&&saves===0,'Retried operation changed stock or lost a scan')
+    stop()
+    await until(()=>!document.querySelector('.operation-barcode-form'),'Operation fixture did not unmount')
+
+    const sent=[];const recorded=new Set();let unblock,reflected=0
+    window.fetch=async(url,options)=>{
+      check(String(url).startsWith('/api/inventory/stocktakes/REV-BROWSER/scans'),'Unexpected revision endpoint')
+      if(options.method==='GET')return json({ok:true,total:recorded.size})
+      const req=JSON.parse(options.body);sent.push(req.requestId)
+      const duplicate=recorded.has(req.requestId)
+      recorded.add(req.requestId)
+      if(sent.length===1)return new Promise(resolve=>{unblock=()=>resolve(json({ok:true,duplicate:false,itemId:1,variantId:101,countedQuantity:1}))})
+      return json({ok:true,duplicate,itemId:1,variantId:101,productName:'ШАПАН',countedQuantity:recorded.size,scanType:'sku'})
+    }
+    const mountStocktake=()=>root.render(React.createElement(StocktakeBarcodeScanner,{
+      sessionId:'REV-BROWSER',source:'warehouse',disabled:false,onScanned:result=>{reflected=result.countedQuantity}
+    }))
+    mountStocktake()
+    await until(()=>document.querySelector('.stocktake-barcode-form input'),'Revision scanner not mounted')
+    input=document.querySelector('.stocktake-barcode-form input')
+    typeScan(input,first)
+    await until(()=>sent.length===1&&unblock,'First revision scan not sent')
+    stop()
+    await until(()=>!document.querySelector('.stocktake-barcode-form'),'Revision fixture did not unmount')
+    mountStocktake()
+    await until(()=>button('Повторить проверку'),'Pending scan not restored after remount')
+    await sleep(250)
+    check(sent.length===1,'Restored scan automatically replayed without operator approval')
+    button('Повторить проверку').click()
+    await until(()=>sent.length===2&&reflected===1&&!button('Повторить проверку'),'Recovered scan not reconciled')
+    check(sent[0]===sent[1]&&recorded.size===1,'Lost result replay created a duplicate physical count')
+    unblock();await sleep(250)
+    check(!sessionStorage.getItem('orders:stocktake-scan:v1:REV-BROWSER:warehouse'),'Confirmed scan journal not removed')
+    check(recorded.size===1&&sent.length===2&&reflected===1,'Late old response changed restored session')
+    stop()
+  }finally{window.fetch=realFetch}
+}
 let deny=false
 Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>{
   if(deny)throw new DOMException('Mock permission denied','NotAllowedError')
@@ -129,6 +218,7 @@ const mount=continuous=>root.render(React.createElement(WarehouseBarcodeCamera,{
   await until(()=>document.body.textContent.includes('Разрешите доступ к камере'),'Camera denial did not show manual fallback')
   button('Закрыть').click()
   await until(()=>!document.querySelector('video'),'Camera denial could not be dismissed')
+  await exerciseQueues()
   window.__warehouseCameraResult={ok:true}
  } catch(error){window.__warehouseCameraResult={ok:false,message:String(error?.message||error)}}
  finally{clearInterval(clock);stop();streams.forEach(s=>s.getTracks().forEach(t=>t.stop()))}
@@ -190,7 +280,7 @@ try{
     if(!result)await sleep(200)
   }
   assert(result?.ok,'Virtual live camera failed: '+(result?.message||'No acceptance result'))
-  console.log('WAREHOUSE_VIRTUAL_CAMERA_PASS: actual browser media stream + ZXing, blur, alternating codes, explicit repeat, one-shot closure, permission denial')
+  console.log('WAREHOUSE_VIRTUAL_CAMERA_PASS: actual browser media stream + ZXing, blur, alternating codes, explicit repeat, one-shot closure, permission denial; rapid HID FIFO, retry and restored revision request ID')
 }finally{
   socket?.close()
   child.kill()

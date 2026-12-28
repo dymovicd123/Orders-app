@@ -13,6 +13,8 @@ on:
       - 'src/features/inventory/operationBarcodeSelection.ts'
       - 'src/features/inventory/stocktakeCameraScanGate.ts'
       - 'src/features/inventory/stocktakeScanTransport.ts'
+      - 'src/features/inventory/stocktakeScanJournal.ts'
+      - 'src/features/inventory/operationBarcodeQueue.ts'
       - 'shared/barcode-hid.ts'
       - 'src/features/inventory/views/BarcodeScannerCheck.tsx'
       - 'scripts/test-barcode-no-hardware-20261117.mjs'

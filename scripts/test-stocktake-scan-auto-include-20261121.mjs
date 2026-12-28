@@ -109,7 +109,7 @@ assert(domain.includes('addedItem:item ? undefined : await newlyFoundStocktakeIt
 assert(controller.includes('!exists && result.addedItem')&&
   controller.includes('setStocktakeFacts((current) => ({ ...current, [String(itemId)]: String(counted) }))'),
  'Only scanned position joins active UI; unverified/manual counts untouched')
-assert(scanner.includes('if (result.addedItem) await onScannedRef.current(result)'),
+assert(scanner.includes('if (result.addedItem || Number.isSafeInteger(result.countedQuantity)) await onScannedRef.current(result)'),
  'Lost-response duplicate should sync the UI without counting twice')
 console.log('STOCKTAKE_SCAN_AUTO_INCLUDE_PASS: selective review, missing live SKU+1, zero baseline, other-source isolation, immutable existing zero, lost-response, retired SKU, no inventory write')
 sql.close()

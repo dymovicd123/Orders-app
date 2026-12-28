@@ -61,3 +61,5 @@
 
 .operation-scan-modes{display:flex;flex-wrap:wrap;gap:6px}
 .operation-scan-modes button{flex:1 1 130px;min-height:40px}
+.operation-scan-queue{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line,#dce3ea);border-radius:10px;background:var(--surface-soft,#f7f8fa)}
+.operation-scan-queue-actions{display:flex;gap:6px;flex-wrap:wrap}

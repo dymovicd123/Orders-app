@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { InventoryStocktakeSession } from '../../../../shared/api-contracts.ts'
 import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
 import { retryStocktakeScan, UnknownStocktakeScanOutcome } from '../stocktakeScanTransport'
+import { stocktakeTabJournal, STOCKTAKE_SCAN_LIMIT, type StocktakeScanAttempt, type StocktakeScanJournal } from '../stocktakeScanJournal'
 import { StocktakeCameraScanGate } from '../stocktakeCameraScanGate'
 import { WarehouseBarcodeCamera } from './WarehouseBarcodeCamera'
 import './stocktakeBarcodeScanner.css'
@@ -18,10 +19,10 @@ export type StocktakeScanResponse = {
   message?: string
 }
 
-type ScanAttempt = { code: string; requestId: string; origin: 'camera' | 'usb' | 'manual'; previouslyUnknown?: boolean }
+type ScanAttempt = StocktakeScanAttempt
 
 export function StocktakeBarcodeScanner({
-  sessionId, disabled, onScanned, onPendingChange,
+  sessionId, source, disabled, onScanned, onPendingChange,
 }: {
   sessionId: string
   source: 'warehouse' | 'boutique'
@@ -32,6 +33,9 @@ export function StocktakeBarcodeScanner({
   const inputRef = useRef<HTMLInputElement>(null)
   const gateRef = useRef(new StocktakeCameraScanGate())
   const queueRef = useRef<ScanAttempt[]>([])
+  const journalRef=useRef<StocktakeScanJournal|null>(null)
+  const inFlightIdRef=useRef<string|null>(null)
+  const generationRef=useRef(0)
   const busyRef = useRef(false)
   const pausedRef = useRef(false)
   const activeRef = useRef(true)
@@ -43,6 +47,8 @@ export function StocktakeBarcodeScanner({
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [retryPending, setRetryPending] = useState(false)
+  const [pendingCount,setPendingCount]=useState(0)
+  const [journalWarning,setJournalWarning]=useState(false)
   const [total, setTotal] = useState<number | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -50,46 +56,70 @@ export function StocktakeBarcodeScanner({
   onScannedRef.current = onScanned
   onPendingRef.current = onPendingChange
 
+  function persistQueue() {
+    const saved=journalRef.current?.write(queueRef.current,inFlightIdRef.current)
+    if (activeRef.current) {
+      setPendingCount(queueRef.current.length)
+      if (!saved) setJournalWarning(true)
+    }
+  }
+
   useEffect(() => {
+    const generation=++generationRef.current
     activeRef.current = true
     gateRef.current.reset()
-    queueRef.current = []
-    pausedRef.current = false
-    setRetryPending(false)
+    journalRef.current=stocktakeTabJournal(sessionId,source)
+    const restored=journalRef.current.read()
+    queueRef.current=restored.attempts
+    inFlightIdRef.current=null
+    busyRef.current=false
+    pausedRef.current=queueRef.current.length>0
+    setPendingCount(queueRef.current.length)
+    setJournalWarning(restored.warning)
+    setBusy(false)
+    setRetryPending(pausedRef.current)
+    onPendingRef.current?.(pausedRef.current)
     setCameraOpen(false)
     setCode('')
     setTotal(null)
     setNotice('')
-    setError('')
+    setError(pausedRef.current?'Есть незавершённые сканы. Проверьте их перед продолжением.':'')
     initialTotalRef.current = fetch('/api/inventory/stocktakes/' + encodeURIComponent(sessionId) + '/scans', {
       method: 'GET', credentials: 'same-origin', cache: 'no-store',
       signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(8000) : undefined,
     }).then(async response => {
       const result = await response.json() as { ok: boolean; total?: number; message?: string }
       if (!response.ok || !result.ok) throw new Error(result.message || 'Быстрый подсчёт недоступен.')
-      if (activeRef.current) setTotal(Number(result.total || 0))
+      if (activeRef.current && generation===generationRef.current) setTotal(Number(result.total || 0))
     }).catch(cause => {
-      if (activeRef.current) setError(cause instanceof Error ? cause.message : 'Не удалось проверить историю сканов.')
+      if (activeRef.current && generation===generationRef.current && !pausedRef.current) setError(cause instanceof Error ? cause.message : 'Не удалось проверить историю сканов.')
     })
     return () => {
       activeRef.current = false
-      queueRef.current = []
+      generationRef.current++
+      // Journal was written before POST/capture; never clear it on unmount.
       onPendingRef.current?.(false)
     }
-  }, [sessionId])
+  }, [sessionId,source])
 
   async function drainQueue() {
     if (!queueRef.current.length || busyRef.current || disabledRef.current || pausedRef.current) return
+    const generation=generationRef.current
+    const stillActive=()=>activeRef.current&&generationRef.current===generation
     busyRef.current = true
     onPendingRef.current?.(true)
     if (activeRef.current) setBusy(true)
     try {
       // Wait for the initial snapshot before processing the first scan.
       await initialTotalRef.current
-      while (queueRef.current.length && !disabledRef.current && activeRef.current) {
-        const attempt = queueRef.current.shift()!
+      while (queueRef.current.length && !disabledRef.current && stillActive()) {
+        const attempt = queueRef.current[0]!
+        inFlightIdRef.current=attempt.requestId
+        persistQueue()
+        let committedOrRejected=false
         try {
           const send = async () => {
+            if (!stillActive()) throw new UnknownStocktakeScanOutcome()
             let response: Response
             let result: StocktakeScanResponse & { message?: string; code?: string }
             try {
@@ -108,11 +138,13 @@ export function StocktakeBarcodeScanner({
           }
           // Keep one logical request ID for all transport retries.
           const result = await retryStocktakeScan(send, attempt.previouslyUnknown)
-          if (!activeRef.current) break
+          if (!stillActive()) break
+          committedOrRejected=true
           if (result.duplicate) {
             // A network retry may return a saved new item after the first HTTP
             // response was lost. Reconcile UI without incrementing scan total.
-            if (result.addedItem) await onScannedRef.current(result)
+            if (result.addedItem || Number.isSafeInteger(result.countedQuantity)) await onScannedRef.current(result)
+            if (!stillActive()) break
             setNotice('Скан подтверждён. Повторного начисления нет.')
             // A lost-response replay may have added one server-side scan before
             // we saw the original response; read the authoritative total.
@@ -121,10 +153,11 @@ export function StocktakeBarcodeScanner({
                 method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(8000) : undefined,
               })
               const snapshot = await response.json() as {ok: boolean; total?: number}
-              if (activeRef.current && response.ok && snapshot.ok) setTotal(Number(snapshot.total || 0))
-            } catch { if (activeRef.current) setTotal(null) }
+              if (stillActive() && response.ok && snapshot.ok) setTotal(Number(snapshot.total || 0))
+            } catch { if (stillActive()) setTotal(null) }
           } else {
             await onScannedRef.current(result)
+            if (!stillActive()) break
             setTotal(count => count === null ? null : count + 1)
             setNotice((result.productName || 'Товар') +
               ' · +1 · учтено ' + (result.countedQuantity ?? '—') + ' шт.')
@@ -132,30 +165,44 @@ export function StocktakeBarcodeScanner({
           }
           setError('')
         } catch (cause) {
-          if (activeRef.current) {
-            if (cause instanceof UnknownStocktakeScanOutcome) {
+          if (stillActive()) {
+            if (!committedOrRejected && cause instanceof UnknownStocktakeScanOutcome) {
               // Preserve the original ID and pause subsequent scans. Re-scanning
               // a shared SKU with a different ID could count the same piece twice.
-              queueRef.current.unshift({...attempt, previouslyUnknown:true})
+              queueRef.current[0]={...attempt, previouslyUnknown:true}
+              inFlightIdRef.current=null
+              persistQueue()
               pausedRef.current = true
               setRetryPending(true)
               setCameraOpen(false)
-              setError('Нет подтверждения скана. Нажмите «Повторить проверку», не сканируйте вещь повторно и не закрывайте вкладку.')
+              setError('Нет подтверждения скана. Нажмите «Повторить проверку». Повторный ввод этой вещи не нужен.')
               setNotice('')
               break
             }
+            committedOrRejected=true
             setError(cause instanceof Error ? cause.message : 'Ошибка сканирования. Проверьте позицию.')
             setNotice('')
+            // Known rejection must be visible; leave later captures for explicit resume.
+            if (queueRef.current.length>1) {
+              pausedRef.current=true;setRetryPending(true);setCameraOpen(false)
+            }
+          }
+        } finally {
+          if (stillActive() && committedOrRejected) {
+            if (queueRef.current[0]?.requestId===attempt.requestId) queueRef.current.shift()
+            inFlightIdRef.current=null
+            persistQueue()
           }
         }
+        if (pausedRef.current) break
       }
     } finally {
-      busyRef.current = false
-      if (activeRef.current) {
+      if (stillActive()) {
+        busyRef.current = false
         if (queueRef.current.length === 0) onPendingRef.current?.(false)
         setBusy(false)
+        if (queueRef.current.length && !disabledRef.current && !pausedRef.current) void drainQueue()
       }
-      if (queueRef.current.length && !disabledRef.current && activeRef.current && !pausedRef.current) void drainQueue()
     }
   }
 
@@ -175,11 +222,13 @@ export function StocktakeBarcodeScanner({
       return false
     }
     if (origin === 'camera' && (busyRef.current || queueRef.current.length)) return false
-    if (queueRef.current.length >= 24) {
+    if (queueRef.current.length >= STOCKTAKE_SCAN_LIMIT) {
       setError('Очередь сканов заполнена. Дождитесь обработки уже считанных товаров.')
       return false
     }
     queueRef.current.push({ code: value, requestId: crypto.randomUUID(), origin })
+    persistQueue()
+    onPendingRef.current?.(true)
     setCode('')
     setError('')
     void drainQueue()
@@ -208,6 +257,16 @@ export function StocktakeBarcodeScanner({
       inputRef.current?.focus({ preventScroll: true })
     }
   }, [sessionId])
+
+  function discardUnsent() {
+    if (busyRef.current) return
+    queueRef.current=queueRef.current.filter(attempt=>attempt.previouslyUnknown===true)
+    persistQueue()
+    if (!queueRef.current.length) {
+      pausedRef.current=false;setRetryPending(false)
+      onPendingRef.current?.(false);setError('Неотправленные сканы удалены.')
+    } else setError('Неотправленные сканы удалены. Проверьте неподтверждённый скан.')
+  }
 
   function submitInput(raw: string) {
     if (enqueue(raw,'usb')) {
@@ -249,6 +308,8 @@ export function StocktakeBarcodeScanner({
         {cameraOpen ? 'Закрыть камеру' : 'Открыть камеру'}
       </button>
     </form>
+    {pendingCount>0 ? <small role="status">Ожидают подтверждения: {pendingCount}</small>:null}
+    {journalWarning?<small role="alert">Не удалось сохранить очередь в этой вкладке. Не перезагружайте страницу до обработки сканов.</small>:null}
     {retryPending ? <button className="secondary compact" type="button" disabled={disabled || busy}
       onClick={() => {
         pausedRef.current = false
@@ -257,6 +318,7 @@ export function StocktakeBarcodeScanner({
         void drainQueue()
         if (window.matchMedia('(pointer:fine)').matches) window.requestAnimationFrame(()=>inputRef.current?.focus())
       }}>Повторить проверку</button> : null}
+    {retryPending && queueRef.current.some(attempt=>!attempt.previouslyUnknown) ? <button type="button" className="secondary compact" disabled={busy} onClick={discardUnsent}>Удалить неотправленные сканы</button>:null}
     {cameraOpen && !disabled ? <WarehouseBarcodeCamera gate={gateRef.current} onRead={found=>enqueue(found,'camera')}
       onClose={()=>setCameraOpen(false)} busy={busy}
       feedback={<>
