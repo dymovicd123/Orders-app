@@ -3,6 +3,7 @@ import {usePhone} from '../../../components/mobile/MobileWorkspace'
 import type { ReactNode } from 'react'
 import { displayQuantityInput, previewQuantity, type UnifiedQuantityMode } from '../unifiedOperationMath'
 import { StocktakeProductChoice, StocktakeSizeCountCell } from './StocktakeSharedInputs'
+import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
 import { resolveOperationBarcode, nextSharedSkuDraftQuantity, type OperationBarcodeLookup } from '../operationBarcodeSelection'
 import '../../../styles/193-unified-inventory-operations.css'
 
@@ -243,8 +244,10 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   }
 
   async function scanOperationUnit() {
-    const code = scanCode.trim().toUpperCase()
-    if (!code || scanRunningRef.current || busy || loading || error || stage==='review') return
+    const raw = scanInputRef.current?.value ?? scanCode
+    if (!raw.trim() || scanRunningRef.current || busy || loading || error || stage==='review') return
+    const code = normalizeWarehouseBarcodeInput(raw)
+    if (!code) {setScanError('Штрихкод не распознан. Повторите скан.');scanInputRef.current?.select();return}
     if (matchedSkuId !== null) {setScanError('Сначала примените количество найденного варианта или отмените выбор.');return}
     const context = scanContextRef.current
     scanRunningRef.current=true;setScanBusy(true);setScanError('');setScanNotice('')
@@ -431,6 +434,11 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           : 'Каждый скан общего SKU добавит +1 только в черновик. Индивидуальная метка также учтёт одну вещь без повтора. Количество всегда можно исправить вручную. Остатки изменятся лишь после подтверждения.'}</p></details>
       <form className="operation-barcode-form" onSubmit={event=>{event.preventDefault();void scanOperationUnit()}}>
         <input ref={scanInputRef} aria-label={mode==='arrival'?'Общий штрихкод SKU для прихода':'Штрихкод товара — общий SKU или индивидуальный'} value={scanCode} onChange={event=>setScanCode(event.target.value)}
+          onKeyDown={event=>{
+            if(event.key==='Tab'&&!event.nativeEvent.isComposing&&normalizeWarehouseBarcodeInput(event.currentTarget.value)){
+              event.preventDefault();void scanOperationUnit()
+            }
+          }}
           autoComplete="off" spellCheck={false} placeholder="Отсканируйте или введите код и нажмите Enter" disabled={scanBusy||busy||loading||matchedSkuId!==null}/>
         <button type="submit" className="secondary compact" disabled={scanBusy||busy||loading||matchedSkuId!==null||!scanCode.trim()}>
           {scanBusy?'Ищу…':'Найти по коду'}

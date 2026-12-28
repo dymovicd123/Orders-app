@@ -31,3 +31,19 @@ Goods arrive from Kyrgyzstan. The warehouse lead identifies **each physical garm
 **Existing-variant Arrival guard:** when a warehouse lead selects a known `variantId`, the server now verifies that the actual entered type, gender, color, material, length and size still match that canonical active SKU, while accepting harmless color-hyphen/spacing normalization. The original product ID / trusted alias checks remain. A stale picker cannot credit goods to a different size or color. [Exact-variant regression](../scripts/test-arrival-canonical-barcode-sku-20261030.mjs) covers the accepted match and six attribute mismatches.
 
 **Not implemented in this PR:** physical-label or barcode tables, scanner API, barcode format, label printing, shipment intake drafts, automated data repairs, or changes to old orders/exchanges. This is a narrow prerequisite, not a claim that barcode rollout is ready.
+
+
+## 2026-12-28 — Branch2 scanner compatibility and remaining release gates
+
+Current branch2 contains Code 128 shared SKU labels (OCS1), optional individually tracked labels (OCU1), A4/58×35 printing, post-arrival/revision printing, stocktake scanning, outbound draft scan, and return/exchange intake lookup. Main at `6a0e1359` does **not** contain the barcode runtime; do not merge the entire divergent Branch2 tree into Main. Preserve separate DB bindings and use a targeted port after acceptance.
+
+HID acceptance: a wired/wireless scanner that types Code 128 into an ordinary input (USB HID/keyboard wedge) is model independent; Enter/Tab suffix and manual submit are supported. In the barcode workspace, the fixed `ORDERS-TEST-AZ09` sample checks input and print without contacting the inventory API. The sample is intentionally not a valid warehouse label. Russian-layout text and optional Code 128 AIM prefix are normalized only if the resulting OCS1/OCU1 checksum is valid; mixed alphabet, damaged, external and test labels are rejected. Other keyboard layouts or serial/proprietary devices may require model configuration; test real hardware before deployment.
+
+Stocktake: uncertain transport outcomes retry the original logical scan ID; the live queue pauses if confirmation remains unavailable. A full navigation/reload is not a durable offline queue; verify the server-side count and do not rescan an uncertain item blindly. Double Enter/CRLF must not submit one typed value twice.
+
+**Remaining acceptance before production:**
+- Branch2 full build and scoped CI; exact-SHA deployment and read-only schema/binding verification (no main D1 changes).
+- Real scanner + real printed label; English/Russian layout, Enter/Tab/no suffix, two successive same SKU labels, repeated individual label, wrong/unknown/retired label, disconnected scanner/network and retry, manually entered count.
+- Phone camera: two identical SKU pieces, stationary label suppression, permissions denied, manual fallback; printed label and printer calibration (A4 and thermal dimensions).
+- Real isolated Branch2 end-to-end: new catalog variant, arrival with/without barcode, print/reprint from history, stocktake/correction, transfer/writeoff, return/exchange intake, ordinary and workshop order lifecycle, preserve reservations and manual unlabelled workflows. Confirm writes only on explicit existing operation commit. No bulk requirement to label all goods; no barcode obligation in ordinary orders/shipping.
+- Targeted Main reconciliation per current source; no blind Branch2 merge, no automatic production stock changes or blanket migration. Exact build/CI/deploy and separate production go-ahead.

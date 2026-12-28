@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
 import { UnitBarcodePreparation } from './UnitBarcodePreparation'
 import type { ExchangeHistoryEntry, ReturnHistoryEntry } from '../../../app/types'
 import { pendingReturnPhysicalItems, pendingExchangePhysicalItems, matchingReceivingItems, type ReceivingBarcodeIdentity, type PendingPhysicalItem, type ReceivingInbox, type ReceivingKind, type ReceivingDestination, type ReceivePhysicalItem } from './warehouseReceivingModel'
@@ -139,6 +140,11 @@ export function WarehouseReceivingWorkspace({
             <input aria-label="Штрихкод ожидаемого товара" autoComplete="off" spellCheck={false}
               placeholder="Сканируйте или введите код и нажмите Enter"
               value={barcodeInput} onChange={event=>setBarcodeInput(event.target.value)}
+              onKeyDown={event=>{
+                if(event.key==='Tab'&&!event.nativeEvent.isComposing&&normalizeWarehouseBarcodeInput(event.currentTarget.value)){
+                  event.preventDefault();event.currentTarget.form?.requestSubmit()
+                }
+              }}
               disabled={barcodeBusy || receivingKey !== null}/>
             <button type="submit" className="secondary compact" disabled={barcodeBusy || receivingKey !== null || !barcodeInput.trim()}>
               {barcodeBusy ? 'Ищу…' : 'Найти'}

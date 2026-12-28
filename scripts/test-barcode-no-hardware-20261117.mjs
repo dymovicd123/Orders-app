@@ -1,12 +1,47 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { encodeCode128B } from '../shared/barcode-code128.ts'
+import { skuBarcodeForVariantId } from '../shared/barcode-sku.ts'
+import { normalizeWarehouseBarcodeInput, isScannerTestCode, SCANNER_TEST_CODE } from '../shared/barcode-hid.ts'
+import { retryStocktakeScan, UnknownStocktakeScanOutcome } from '../src/features/inventory/stocktakeScanTransport.ts'
 import { isUnitBarcode, unitBarcodeFromEntropy } from '../shared/barcode-unit.ts'
 
 const token = unitBarcodeFromEntropy(new Uint8Array([0,1,2,3,4,5,6,7]))
 assert(isUnitBarcode(token), 'A deterministic individual token must be valid for keyboard simulation')
 assert(!isUnitBarcode(token.slice(0,-1) + (token.endsWith('0') ? '1' : '0')),
   'A single-character transcription error must fail the token checksum')
+const latin="QWERTYUIOP[]ASDFGHJKL;'ZXCVBNM,.`"
+const russian='ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁ'
+const toRussian = code => Array.from(code, char => {
+  const pos=latin.indexOf(char)
+  return pos<0?char:russian[pos]
+}).join('')
+for (const barcode of [token,skuBarcodeForVariantId(12345),skuBarcodeForVariantId(1),skuBarcodeForVariantId(Number.MAX_SAFE_INTEGER)]) {
+  assert.equal(normalizeWarehouseBarcodeInput(barcode),barcode)
+  assert.equal(normalizeWarehouseBarcodeInput(barcode.toLowerCase()+'\r\n'),barcode)
+  assert.equal(normalizeWarehouseBarcodeInput(toRussian(barcode)),barcode)
+  assert.equal(normalizeWarehouseBarcodeInput(toRussian(barcode).toLowerCase()),barcode)
+  assert.equal(normalizeWarehouseBarcodeInput(']C0'+barcode),barcode)
+  assert.equal(normalizeWarehouseBarcodeInput(toRussian(']C0'+barcode)),barcode)
+  assert.equal(normalizeWarehouseBarcodeInput(barcode.slice(0,-1)+(barcode.endsWith('0')?'1':'0')),null)
+  assert.equal(normalizeWarehouseBarcodeInput(barcode.replace('O','Щ')),null,'mixed alphabets rejected')
+  assert.equal(normalizeWarehouseBarcodeInput(barcode+' '+barcode),null,'two scans cannot merge into one')
+}
+assert(isScannerTestCode(SCANNER_TEST_CODE))
+assert(isScannerTestCode(toRussian(']C0'+SCANNER_TEST_CODE)))
+assert(!isScannerTestCode(token))
+assert.equal(normalizeWarehouseBarcodeInput(SCANNER_TEST_CODE),null,'test marks are never real warehouse codes')
+assert.equal(normalizeWarehouseBarcodeInput('1234567890123'),null,'external barcode cannot accidentally count a SKU')
+let calls=0
+assert.equal(await retryStocktakeScan(async()=>{if(++calls===1)throw new UnknownStocktakeScanOutcome();return 'existing scan'}),'existing scan')
+assert.equal(calls,2)
+calls=0
+await assert.rejects(retryStocktakeScan(async()=>{calls++;throw new Error('inactive SKU')}),/inactive SKU/)
+assert.equal(calls,1,'known rejections do not trigger repeat requests')
+calls=0
+await assert.rejects(retryStocktakeScan(async()=>{calls++;throw new UnknownStocktakeScanOutcome()}),UnknownStocktakeScanOutcome)
+assert.equal(calls,2,'unknown response is retried only once automatically')
+await assert.rejects(retryStocktakeScan(async()=>{throw new Error('session status changed')},true),UnknownStocktakeScanOutcome)
 const encoded = encodeCode128B(token)
 assert(encoded.bars.length > token.length * 2, 'Code128 artwork must have enough bars for each character')
 assert(encoded.width > 100 && encoded.bars[0].x > 0, 'Printed Code128 needs quiet margins')
@@ -30,10 +65,14 @@ assert(labels.includes('Не подтверждайте списание, пер
   'Software-only check must not invite fictitious inventory writes')
 assert(lookup.includes("onSubmit={event => { event.preventDefault(); void lookup() }}") &&
   lookup.includes("method: 'GET'"), 'Read-only lookup must accept keyboard Enter')
-assert(stocktake.includes('onSubmit={event => { event.preventDefault(); submitInput(inputRef.current?.value || code) }}') &&
+assert(stocktake.includes('onSubmit={event => { event.preventDefault(); submitInput(inputRef.current?.value ?? code) }}') &&
   stocktake.includes("event.key === 'Enter'"),
   'Stocktake scanner must accept keyboard Enter / USB HID suffix')
 assert(operations.includes('onSubmit={event=>{event.preventDefault();void scanOperationUnit()}}'),
   'Transfer/writeoff scanner must accept keyboard Enter')
 assert(domain.includes("purpose='existing_stock'"), 'Prepared tokens are tied to existing stock, not a new receipt')
+const check=readFileSync('src/features/inventory/views/BarcodeScannerCheck.tsx','utf8')
+assert(!check.includes('fetch(')&&!check.includes('/api/'),'hardware diagnostic never writes physical stock')
+assert(stocktake.includes('queueRef.current.unshift({...attempt, previouslyUnknown:true})')&&
+  stocktake.includes('retryStocktakeScan(send, attempt.previouslyUnknown)'),'unknown request keeps original ID')
 console.log('BARCODE_NO_HARDWARE_PASS: deterministic label, token checksum, print artwork, copy, manual Enter, no fake movements')

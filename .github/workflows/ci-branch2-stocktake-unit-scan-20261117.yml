@@ -8,6 +8,10 @@ on:
       - 'migrations/0140_barcode_stocktake_unit_scans.sql'
       - 'src/features/inventory/views/StocktakeBarcodeScanner.tsx'
       - 'src/features/inventory/stocktakeCameraScanGate.ts'
+      - 'src/features/inventory/stocktakeScanTransport.ts'
+      - 'shared/barcode-hid.ts'
+      - 'src/features/inventory/views/BarcodeScannerCheck.tsx'
+      - 'scripts/test-barcode-no-hardware-20261117.mjs'
       - 'scripts/test-stocktake-code128-camera-safe-20261121.mjs'
       - 'scripts/test-stocktake-mobile-camera-and-layout-20261117.mjs'
       - 'scripts/test-stocktake-fast-sku-20261118.mjs'
@@ -37,6 +41,7 @@ jobs:
           node scripts/test-stocktake-functional-acceptance.mjs
           node scripts/test-barcode-unit-label-preparation-20261116.mjs
           node scripts/test-barcode-sku-scanner-ui-20261116.mjs
+          node scripts/test-barcode-no-hardware-20261117.mjs
       - name: Real Code128, conservative camera gate, mobile and shared SKU scanning
         run: |
           node scripts/test-stocktake-code128-camera-safe-20261121.mjs
