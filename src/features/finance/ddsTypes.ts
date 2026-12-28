@@ -20,3 +20,7 @@ export const ddsSignedAmount=(entry:DdsEntry)=>entry.amount*(entry.kind==='fundi
 export const ddsMoney=(value:number)=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0}).format(value)+' ₸'
 export const ddsMonthLabel=(month:string)=>new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(month+'-01T12:00:00Z'))
 export const ddsDateLabel=(date:string)=>date.split('-').reverse().join('.')
+
+export type DdsExpenseDetailCursor={beforeDate:string;beforeId:number}
+export type DdsExpenseDetailEntry={id:number;kind:'expense'|'reversal_expense';businessDate:string;amount:number;article:string;comment:string;originalComment:string;reversesEntryId:number|null;reversedOn:string|null}
+export type DdsExpenseDetailPage={ok:boolean;month:string;category:string;article:string|null;total:number;count:number;entries:DdsExpenseDetailEntry[];hasMore:boolean;nextCursor:DdsExpenseDetailCursor|null}

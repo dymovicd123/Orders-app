@@ -135,3 +135,51 @@
 .dds-edit-audit-list{display:grid;gap:10px;max-height:55vh;overflow:auto}
 .dds-edit-audit-item{display:grid;gap:6px;border:1px solid var(--border,#dce5e8);border-radius:10px;padding:12px;font-size:12px;overflow-wrap:anywhere}
 .dds-edit-audit-item strong{font-size:13px}.dds-edit-audit-item span{line-height:1.5}
+
+
+/* On-demand breakdown of actual DDS entries, grouped by the existing category/article. */
+.dds-category-articles>.dds-expense-detail{display:block;padding:0}
+.dds-expense-detail{min-width:0}
+.dds-expense-detail button.dds-expense-detail-toggle{
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;
+  width:100%;box-sizing:border-box;min-width:0;padding:10px 0;
+  color:inherit;background:transparent;border:0;border-radius:0;box-shadow:none;
+  font:inherit;text-align:left;cursor:pointer
+}
+.dds-expense-detail-toggle:focus-visible{outline:2px solid var(--dds-green,#236b58);outline-offset:2px;border-radius:6px}
+.dds-expense-detail-name{min-width:0;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.dds-expense-detail-amount{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}
+.dds-expense-detail-action{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:var(--dds-green,#236b58);white-space:nowrap}
+.dds-expense-detail-arrow{font-size:16px;line-height:1;transition:transform .15s}
+.dds-expense-detail-toggle[aria-expanded=true] .dds-expense-detail-arrow{transform:rotate(180deg)}
+.dds-expense-detail.is-category-detail{border-top:1px solid var(--border,#e3eaed);margin-top:3px}
+.dds-expense-detail.is-category-detail .dds-expense-detail-toggle{grid-template-columns:minmax(0,1fr) auto}
+.dds-expense-detail-body{display:grid;gap:0;margin:2px 0 12px;border:1px solid var(--border,#dfe8eb);background:var(--card,#fff);border-radius:9px;padding:0 12px;overflow:hidden;min-width:0;font-size:13px}
+.dds-expense-detail-head,.dds-expense-detail-row{display:grid;grid-template-columns:95px minmax(0,1fr) minmax(98px,auto);align-items:start;gap:12px}
+.dds-expense-detail-head{padding:10px 0;color:var(--muted,#718397);font-size:11px;font-weight:600;border-bottom:1px solid var(--border,#e3eaed)}
+.dds-expense-detail-head>span:last-child{text-align:right}
+.dds-expense-detail-list{margin:0;padding:0;list-style:none;min-width:0}
+.dds-expense-detail-row{padding:10px 0;border-bottom:1px solid var(--border,#e3eaed);line-height:1.4;min-width:0}
+.dds-expense-detail-row time{font-size:12px;color:var(--muted,#718397);white-space:nowrap;font-variant-numeric:tabular-nums}
+.dds-expense-detail-comment{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.dds-expense-detail-article{white-space:normal!important;font-weight:650;font-size:12px}
+.dds-expense-detail-reversal{font-size:11px;color:var(--muted,#718397);overflow-wrap:anywhere}
+.dds-expense-detail-value{text-align:right;white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}
+.dds-expense-detail-value.is-reversal{color:#a43c32}
+.dds-expense-detail-footer{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;padding:11px 0;font-size:12px;color:var(--muted,#718397)}
+.dds-expense-detail-footer strong{color:var(--text,#213a49);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dds-expense-detail-more{justify-self:center;margin:0 0 12px}
+.dds-expense-detail-error{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;color:#a43c32;overflow-wrap:anywhere}
+.dds-expense-detail-body>p{margin:10px 0}
+:root[data-orders-theme=dark] .dds-expense-detail-action{color:#91cbb5}
+:root[data-orders-theme=dark] .dds-expense-detail-value.is-reversal,:root[data-orders-theme=dark] .dds-expense-detail-error{color:#ffb4a9}
+@media(max-width:650px){
+  .dds-expense-detail button.dds-expense-detail-toggle{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 0;min-height:44px}
+  .dds-expense-detail-toggle .dds-expense-detail-action{grid-column:1/-1;justify-self:end}
+  .dds-expense-detail.is-category-detail .dds-expense-detail-action{grid-column:auto}
+  .dds-expense-detail-head{display:none}
+  .dds-expense-detail-row{grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;padding:11px 0}
+  .dds-expense-detail-row time{grid-area:1/1}
+  .dds-expense-detail-value{grid-area:1/2}
+  .dds-expense-detail-comment{grid-column:1/-1;grid-row:2}
+}

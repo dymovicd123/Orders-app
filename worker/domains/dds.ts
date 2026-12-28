@@ -186,8 +186,7 @@ export async function reverseDdsEntry(db: D1Database, originId: number, input: {
     category: '', article: '', comment: note, reverses_entry_id: originId,
   }, actor!)
 }
-export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: AuthUser | null) {
-  checkRole(actor)
+function ddsMonthRange(monthInput:unknown) {
   const month = text(monthInput) || businessToday().slice(0,7)
   if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw invalid('Выберите корректный месяц.')
   const from = month + '-01'
@@ -195,6 +194,11 @@ export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: A
     (Number(month.slice(5,7)) === 12 ? Number(month.slice(0,4))+1 : Number(month.slice(0,4))) +
     '-' + String(Number(month.slice(5,7)) === 12 ? 1 : Number(month.slice(5,7))+1).padStart(2,'0') + '-01'
   )
+  return {month,from,until}
+}
+export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: AuthUser | null) {
+  checkRole(actor)
+  const {month,from,until}=ddsMonthRange(monthInput)
   const signed = `CASE kind WHEN 'funding' THEN amount WHEN 'reversal_expense' THEN amount
     WHEN 'expense' THEN -amount WHEN 'reversal_funding' THEN -amount END`
   const totals = await db.prepare(`SELECT
@@ -214,7 +218,7 @@ export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: A
       SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) AS amount
     FROM dds_entries e LEFT JOIN dds_entries origin ON origin.id=e.reverses_entry_id
     WHERE e.business_date >= ? AND e.business_date < ? AND e.kind IN ('expense','reversal_expense')
-    GROUP BY 1,2 HAVING SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) != 0 ORDER BY SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) DESC,1,2`)
+    GROUP BY 1,2 ORDER BY SUM(CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END) DESC,1,2`)
     .bind(from,until).all<{category:string;article:string;amount:number}>()
   const lines = await db.prepare(`SELECT e.id,CASE WHEN (${adjustmentPredicate('e.')}) THEN
       CASE WHEN e.kind='funding' THEN 'balance_adjustment_up' ELSE 'balance_adjustment_down' END ELSE e.kind END AS kind,
@@ -230,7 +234,7 @@ export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: A
     WHERE e.business_date >= ? AND e.business_date < ?
     ORDER BY e.business_date DESC,e.id DESC LIMIT 2000`).bind(from,until).all()
   const directory = await readDdsDirectory(db,actor)
-  const allNames = [...directory.map(item=>item.name), ...(grouped.results||[]).map(item=>item.category).filter(name=>!directory.some(dir=>dir.name===name))]
+  const allNames = [...new Set([...directory.map(item=>item.name), ...(grouped.results||[]).map(item=>item.category)])]
   const opening = Number(totals?.opening_balance||0), added = Number(totals?.month_added||0), spent=Number(totals?.month_spent||0)
   return {
     ok: true, month, permissions: { canEdit: canManageDds(actor) },
@@ -247,6 +251,52 @@ export async function readDdsMonth(db: D1Database, monthInput: unknown, actor: A
     directory,
     entries: lines.results || [],
   }
+}
+
+
+// Same period/category/article and signed expense semantics as readDdsMonth.
+// Read only, paginated on demand. A reversal belongs to its own operation date
+// and the original expense's category/article even when the expense was in another month.
+export async function readDdsExpenseDetails(db:D1Database,query:{
+  month?:unknown;category?:unknown;article?:unknown;beforeDate?:unknown;beforeId?:unknown
+},actor:AuthUser|null) {
+  checkRole(actor)
+  const {month,from,until}=ddsMonthRange(query.month)
+  if(typeof query.category!=='string'||query.category.length>500||
+    (query.article!==undefined&&(typeof query.article!=='string'||query.article.length>500)))throw invalid('Выберите категорию и статью расходов.')
+  const category=query.category, article=query.article
+  const categorySql="CASE WHEN e.kind='expense' THEN e.category ELSE origin.category END"
+  const articleSql="CASE WHEN e.kind='expense' THEN e.article ELSE origin.article END"
+  const signed="CASE WHEN e.kind='expense' THEN e.amount ELSE -e.amount END"
+  const scope=`FROM dds_entries e LEFT JOIN dds_entries origin ON origin.id=e.reverses_entry_id
+    WHERE e.business_date >= ? AND e.business_date < ? AND e.kind IN ('expense','reversal_expense')
+      AND (${categorySql}) = ?${article!==undefined?` AND (${articleSql}) = ?`:''}`
+  const bindings:(string|number)[]=[from,until,category]
+  if(typeof article==='string')bindings.push(article)
+  const paged: (string|number)[]=[...bindings]
+  let cursorSql=''
+  if(query.beforeDate!==undefined||query.beforeId!==undefined){
+    const date=validDate(query.beforeDate),id=Number(query.beforeId)
+    if(!date.startsWith(month+'-')||!Number.isSafeInteger(id)||id<1)throw invalid('Неверная страница расходов.')
+    cursorSql=' AND (e.business_date < ? OR (e.business_date = ? AND e.id < ?))'
+    paged.push(date,date,id)
+  }
+  const pageSize=50
+  type DetailRow={id:number;kind:'expense'|'reversal_expense';businessDate:string;amount:number;article:string;comment:string;originalComment:string;reversesEntryId:number|null;reversedOn:string|null}
+  const results=await db.batch([
+    db.prepare(`SELECT COUNT(*) AS count,COALESCE(SUM(${signed}),0) AS total ${scope}`).bind(...bindings),
+    db.prepare(`SELECT e.id,e.kind,e.business_date AS businessDate,${signed} AS amount,
+      ${articleSql} AS article,COALESCE(e.comment,'') AS comment,
+      CASE WHEN e.kind='reversal_expense' THEN COALESCE(origin.comment,'') ELSE '' END AS originalComment,
+      e.reverses_entry_id AS reversesEntryId,
+      (SELECT r.business_date FROM dds_entries r WHERE r.reverses_entry_id=e.id LIMIT 1) AS reversedOn
+      ${scope}${cursorSql} ORDER BY e.business_date DESC,e.id DESC LIMIT ?`).bind(...paged,pageSize+1)
+  ])
+  const summary=(results[0].results||[])[0] as {count:number;total:number}|undefined
+  const rows=(results[1].results||[]) as DetailRow[]
+  const entries=rows.slice(0,pageSize),last=entries[entries.length-1]
+  return {ok:true,month,category,article:article??null,total:Number(summary?.total||0),count:Number(summary?.count||0),entries,
+    hasMore:rows.length>pageSize,nextCursor:rows.length>pageSize&&last?{beforeDate:last.businessDate,beforeId:last.id}:null}
 }
 
 export async function readDdsHistoryPage(
