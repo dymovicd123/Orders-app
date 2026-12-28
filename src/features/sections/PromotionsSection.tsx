@@ -5,7 +5,7 @@ type Product={id:number;name:string}
 type Draft={id:number;productId:number;filters:PromotionFilters;price:string;endsOn:string;revision:number}
 const fresh=():Draft=>({id:0,productId:0,filters:emptyPromotionFilters(),price:'',endsOn:'',revision:0})
 const money=(n:number)=>n.toLocaleString('ru-RU')+' ₸'
-export function PromotionsSection({apiFetch,canManage}:{apiFetch:Fetcher;canManage:boolean}){
+export function PromotionsSection({apiFetch,canManage,askActionConfirmation}:{apiFetch:Fetcher;canManage:boolean;askActionConfirmation:(message:string)=>Promise<boolean>}){
  const [records,setRecords]=useState<Promotion[]>([])
  const [products,setProducts]=useState<Product[]>([])
  const [variants,setVariants]=useState<PromotionVariant[]>([])
@@ -59,7 +59,8 @@ export function PromotionsSection({apiFetch,canManage}:{apiFetch:Fetcher;canMana
   finally{setBusy(false)}
  }
  async function deactivate(p:Promotion){
-  if(busy||!window.confirm('Архивировать акцию? Цены сохранённых заказов не изменятся.'))return
+  if(busy)return
+  if(!await askActionConfirmation('Архивировать акцию? Цены сохранённых заказов не изменятся.'))return
   setBusy(true);setError('');setNotice('')
   try{await request('/'+p.id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:p.revision,archiveOnly:true})});await load();setNotice('Акция архивирована.')}
   catch(e){setError(e instanceof Error?e.message:String(e))}

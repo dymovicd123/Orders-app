@@ -258,9 +258,11 @@ let methodCompletion = []
 const updated = createOrderEditorActions({
   ...paymentArgs,
   isAdmin: false,
-  apiFetch: async () => { throw new Error('Manager is forbidden to correct posted payment methods') },
+  apiFetch: async () => { throw new Error('Missing correction reason must not send a request') },
 })
-assert.equal((await updated.correctRecordedPaymentMethod(recordedOrder, recordedOrder.payments[0], 'НАЛИЧНЫЕ')).ok, false)
+const missingReason = await updated.correctRecordedPaymentMethod(recordedOrder, recordedOrder.payments[0], 'НАЛИЧНЫЕ', '')
+assert.equal(missingReason.ok, false)
+assert.match(missingReason.message, /причину/)
 const correction = await createOrderEditorActions({
   ...paymentArgs,
   apiFetch: async (url, options = {}) => {
@@ -269,17 +271,18 @@ const correction = await createOrderEditorActions({
       { status: 200, headers: { 'content-type': 'application/json' } })
   },
   completeCriticalRequest: (key, id) => methodCompletion.push({ key, id }),
-}).correctRecordedPaymentMethod(recordedOrder, recordedOrder.payments[0], 'ТЕРМИНАЛ')
+}).correctRecordedPaymentMethod(recordedOrder, recordedOrder.payments[0], 'ТЕРМИНАЛ', 'Клиент изменил способ оплаты')
 assert.equal(correction.ok, true)
 assert.equal(methodCorrectionCalls.length, 1)
 assert.equal(methodCorrectionCalls[0].url, '/api/orders/917')
 assert.equal(methodCorrectionCalls[0].options.method, 'PATCH')
 const methodPayload = JSON.parse(methodCorrectionCalls[0].options.body)
-assert.deepEqual(methodPayload.paymentCorrections[0], {
-  paymentId: 901, method: 'ТЕРМИНАЛ',
+assert.deepEqual(methodPayload.recordedPaymentMethodCorrection, {
+  paymentId: 901, method: 'ТЕРМИНАЛ', reason: 'Клиент изменил способ оплаты',
   expectedPaymentDate: '2026-11-08', expectedMethod: 'КАРТА',
   expectedAmount: 5000, expectedPaymentKind: 'primary', expectedComment: 'Оплачено',
 }, 'Historical method correction must supply unchanged amount/date/kind CAS and no second payment')
+assert.deepEqual(Object.keys(methodPayload).sort(), ['recordedPaymentMethodCorrection', 'requestId'], 'Only the controlled correction may be submitted')
 assert.equal(methodCompletion.length, 1)
 
 financeSql.close()
