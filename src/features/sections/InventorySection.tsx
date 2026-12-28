@@ -2534,6 +2534,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     
               {simpleStockSnapshotReady ? renderInventoryOverviewPanel({
         stockB, stockReturn, focusModel,
+        barcodeFinderVisible: inventoryModuleVisible && activeSector==='inventory' && inventoryPanel==='overview' && !focusModel,
         SmartPickerInput,
         applyQuickStocktake,
         cycleCountBusy,

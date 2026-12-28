@@ -66,6 +66,7 @@ import {flushSync} from 'react-dom'
 import {InventoryUnifiedQuantityWorkspace} from './src/features/inventory/views/InventoryUnifiedQuantityWorkspace'
 import {StocktakeBarcodeScanner} from './src/features/inventory/views/StocktakeBarcodeScanner'
 import {WarehouseReceivingWorkspace} from './src/features/inventory/views/WarehouseReceivingWorkspace'
+import {StockOverviewBarcodeFinder} from './src/features/inventory/views/StockOverviewBarcodeFinder'
 import {WarehouseBarcodeCamera} from './src/features/inventory/views/WarehouseBarcodeCamera'
 import {StocktakeCameraScanGate} from './src/features/inventory/stocktakeCameraScanGate'
 import {skuBarcodeForVariantId} from './shared/barcode-sku'
@@ -275,6 +276,51 @@ async function exerciseQueues(){
     await until(()=>document.body.textContent.includes('MANUAL-ONLY')&&!document.body.textContent.includes('NEXT-MATCH'),'Clearing search did not restore manual queue')
     check(received===0,'Read-only receiving search performed a physical receipt')
     stop()
+    await until(()=>!document.querySelector('.warehouse-receiving'),'Receiving fixture did not unmount')
+    // Overview finder does not rely on the cached list or current name search.
+    let stockDetails=null,releaseOld,lookedUp=0
+    const exactReads=[]
+    window.fetch=async(url,options)=>{
+      const u=new URL(url,location.origin)
+      check(options.method==='GET','Stock search attempted a mutation')
+      if(u.pathname==='/api/barcodes/lookup'){
+        const code=u.searchParams.get('code');lookedUp++
+        return json({ok:true,active:true,barcodeType:'sku',physicalUnit:false,barcode:code,variantId:code===first?101:102,
+          productId:1,productName:code===first?'ШАПАН':'ДРУГАЯ МОДЕЛЬ',category:'adult',color:'ХАКИ',size:'48'})
+      }
+      check(u.pathname==='/api/inventory'&&u.searchParams.get('includeMovements')==='0','Expected exact read-only stock query')
+      const variantId=Number(u.searchParams.get('variantId')),source=u.searchParams.get('source')
+      exactReads.push([source,variantId])
+      if(variantId===101&&source==='warehouse')return new Promise(resolve=>{releaseOld=()=>resolve(json({ok:true,source,count:1,pageInfo:{cursor:0,hasMore:false},items:[{variantId,productId:1,inventorySource:source,quantity:78,reservedQuantity:1,availableQuantity:77}]}))})
+      return json({ok:true,source,count:1,pageInfo:{cursor:0,hasMore:false},items:[{variantId,productId:1,inventorySource:source,quantity:12,reservedQuantity:5,availableQuantity:7}]})
+    }
+    const finder=source=>root.render(React.createElement(StockOverviewBarcodeFinder,{key:source,source,onDetails:result=>{stockDetails=result}}))
+    finder('warehouse')
+    await until(()=>button('Сканировать штрихкод'),'Overview scanner entry missing')
+    button('Сканировать штрихкод').click()
+    await until(()=>document.querySelector('.stock-overview-scan-form input'),'Stock code field missing')
+    typeScan(document.querySelector('.stock-overview-scan-form input'),first,'Enter')
+    await until(()=>releaseOld,'Exact stock query not sent')
+    typeScan(document.querySelector('.stock-overview-scan-form input'),second,'Tab')
+    await until(()=>document.body.textContent.includes('ДРУГАЯ МОДЕЛЬ'),'New scan did not supersede stale lookup')
+    releaseOld();await sleep(200)
+    check(!document.body.textContent.includes('ШАПАН')&&lookedUp===2,'Stale delayed response replaced newer search')
+    check(exactReads.some(([source,id])=>source==='warehouse'&&id===102),'Exact SKU query not scoped to current point')
+    const balance=document.querySelector('.stock-overview-scan-balances')
+    check(balance.textContent.includes('12')&&balance.textContent.includes('7'),'Exact queried stock not displayed')
+    button('Подробнее о позиции').click()
+    check(stockDetails?.variantId===102&&stockDetails?.free===7&&stockDetails?.source==='warehouse','Details must use exact source/variant counts')
+    finder('boutique')
+    await until(()=>button('Сканировать штрихкод'),'Switching location did not reset finder')
+    check(!document.body.textContent.includes('ДРУГАЯ МОДЕЛЬ'),'Previous point result retained on location switch')
+    button('Сканировать штрихкод').click()
+    await until(()=>document.querySelector('.stock-overview-scan-form input'),'Boutique barcode field not available')
+    typeScan(document.querySelector('.stock-overview-scan-form input'),first,'Tab')
+    await until(()=>document.body.textContent.includes('ШАПАН')&&document.body.textContent.includes('Бутик'),'Exact boutique lookup not displayed')
+    check(exactReads.some(([source,id])=>source==='boutique'&&id===101),'Boutique scan read the wrong point')
+    button('Закрыть сканирование').click()
+    await until(()=>!document.querySelector('.stock-overview-scan-form'),'Manual view cannot close barcode panel')
+    stop()
   }finally{window.fetch=realFetch}
 }
 let deny=false
@@ -373,7 +419,7 @@ try{
     if(!result)await sleep(200)
   }
   assert(result?.ok,'Virtual live camera failed: '+(result?.message||'No acceptance result'))
-  console.log('WAREHOUSE_VIRTUAL_CAMERA_PASS: actual browser media stream + ZXing, blur, alternating codes, explicit repeat, one-shot closure, permission denial; rapid HID FIFO, retry, restored revision request ID, recorded/absent resolution and lost resolution response')
+  console.log('WAREHOUSE_VIRTUAL_CAMERA_PASS: actual browser media stream + ZXing, blur, alternating codes, explicit repeat, one-shot closure, permission denial; rapid HID FIFO, retry, restored revision request ID, recorded/absent resolution and lost resolution response; whole receiving queue and exact stock lookup, stale response, location isolation')
 }finally{
   socket?.close()
   child.kill()

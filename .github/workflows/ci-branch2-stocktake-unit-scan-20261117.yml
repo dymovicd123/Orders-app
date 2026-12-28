@@ -11,6 +11,12 @@ on:
       - 'src/features/inventory/views/WarehouseBarcodeCamera.tsx'
       - 'src/features/inventory/views/InventoryUnifiedQuantityWorkspace.tsx'
       - 'src/features/inventory/views/WarehouseReceivingWorkspace.tsx'
+      - 'src/features/inventory/views/StockOverviewBarcodeFinder.tsx'
+      - 'src/features/inventory/views/warehouseStockBarcodeClient.ts'
+      - 'src/features/inventory/views/stockOverviewBarcodeFinder.css'
+      - 'src/features/inventory/views/renderInventoryOverviewPanel.tsx'
+      - 'worker/domains/inventory-read.ts'
+      - 'scripts/test-inventory-complete-cursor-pagination.mjs'
       - 'src/features/inventory/operationBarcodeSelection.ts'
       - 'src/features/inventory/stocktakeCameraScanGate.ts'
       - 'src/features/inventory/stocktakeScanTransport.ts'
@@ -49,6 +55,7 @@ jobs:
           node scripts/test-barcode-unit-label-preparation-20261116.mjs
           node scripts/test-barcode-sku-scanner-ui-20261116.mjs
           node scripts/test-barcode-no-hardware-20261117.mjs
+          node scripts/test-inventory-complete-cursor-pagination.mjs
       - name: Real Code128, conservative camera gate, mobile and shared SKU scanning
         run: |
           node scripts/test-stocktake-code128-camera-safe-20261121.mjs

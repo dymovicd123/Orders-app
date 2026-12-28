@@ -11,6 +11,11 @@ import { enrichWorkshopTaskRowsFromOrderItems, workshopStandaloneReturnOrdersCte
 export async function listInventory(db: D1Database, url: URL) {
   const source = normalizeSourceType(url.searchParams.get('source'));
   const q = cleanText(url.searchParams.get('q'));
+  // Exact barcode lookup must not search by model name or read the entire point.
+  const variantParam = url.searchParams.get('variantId');
+  const variantNumber = Number(variantParam);
+  const exactVariant = variantParam === null ? null :
+    /^\d+$/.test(variantParam) && Number.isSafeInteger(variantNumber) && variantNumber > 0 ? variantNumber : -1;
   const qTokens = q.split(/\s+/).map(token => token.trim()).filter(Boolean).slice(0, 8);
   const limit = Math.min(1000, Math.max(50, toInt(url.searchParams.get('limit'), 300)));
   // Explicit cursor opts into full inventory paging ordered by stable stock ID.
@@ -61,13 +66,13 @@ export async function listInventory(db: D1Database, url: URL) {
          OR (active_variant.is_active = 1 AND active_product.is_active = 1)
          OR COALESCE(s.quantity, 0) <> 0
          OR COALESCE(s.reserved_quantity, 0) <> 0
-       )${searchClauses ? ` AND ${searchClauses}` : ''}${paginated ? ' AND s.id > ?' : ''}
+       )${searchClauses ? ` AND ${searchClauses}` : ''}${exactVariant === -1 ? ' AND 0=1' : exactVariant !== null ? ' AND s.variant_id = ?' : ''}${paginated ? ' AND s.id > ?' : ''}
      ORDER BY ${paginated ? "s.id ASC" : "working_product_name, COALESCE(working_gender, ''), COALESCE(working_color, ''), COALESCE(working_material, ''), COALESCE(working_length, ''), COALESCE(working_size, ''), s.id"}
      LIMIT ?`;
 
   const inventorySearchBindings = qTokens.flatMap(token => [token, token.toUpperCase(), token.toLowerCase()]);
   const rows = await db.prepare(stockSql)
-    .bind(source, ...inventorySearchBindings, ...(paginated ? [cursor] : []), paginated ? limit + 1 : limit)
+    .bind(source, ...inventorySearchBindings, ...(exactVariant !== null && exactVariant > 0 ? [exactVariant] : []), ...(paginated ? [cursor] : []), paginated ? limit + 1 : limit)
     .all<Record<string, unknown>>();
 
   const fetchedItems = rows.results || [];

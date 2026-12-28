@@ -172,6 +172,7 @@ const found = await lookupIndividualUnitBarcode(d1, last.labels[0].token.toLower
 assert.equal(found.ok, true)
 assert.equal(found.barcodeType, 'unit')
 assert.equal(found.variantId, 101)
+assert.equal(found.category, 'adult')
 assert.equal(found.active, true)
 assert.equal(found.verified, false)
 assert.equal(found.status, 'prepared')

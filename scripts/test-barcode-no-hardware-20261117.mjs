@@ -7,6 +7,7 @@ import { retryStocktakeScan, UnknownStocktakeScanOutcome } from '../src/features
 import { OperationBarcodeQueue } from '../src/features/inventory/operationBarcodeQueue.ts'
 import { StocktakeScanJournal, STOCKTAKE_SCAN_LIMIT } from '../src/features/inventory/stocktakeScanJournal.ts'
 import { isUnitBarcode, unitBarcodeFromEntropy } from '../shared/barcode-unit.ts'
+import { loadStockBarcode } from '../src/features/inventory/views/warehouseStockBarcodeClient.ts'
 
 const token = unitBarcodeFromEntropy(new Uint8Array([0,1,2,3,4,5,6,7]))
 assert(isUnitBarcode(token), 'A deterministic individual token must be valid for keyboard simulation')
@@ -118,4 +119,42 @@ const check=readFileSync('src/features/inventory/views/BarcodeScannerCheck.tsx',
 assert(!check.includes('fetch(')&&!check.includes('/api/'),'hardware diagnostic never writes physical stock')
 assert(stocktake.includes('queueRef.current[0]={...attempt, previouslyUnknown:true}')&&
   stocktake.includes('retryStocktakeScan(send, attempt.previouslyUnknown)'),'unknown request keeps original ID')
+// Exact stock lookup must use canonical ID + selected location, read-only,
+// and must not turn missing, truncated or conflicting response data into zero stock.
+const savedFetch=globalThis.fetch
+try{
+  let calls=[],failure='',foundCode=sku
+  globalThis.fetch=async(url,options)=>{
+    const parsed=new URL(url,'https://test.local')
+    assert.equal(options.method,'GET')
+    calls.push(parsed)
+    if(parsed.pathname==='/api/barcodes/lookup'){
+      const code=parsed.searchParams.get('code');assert.equal(code,foundCode)
+      return Response.json({ok:true,active:failure!=='retired',barcode:code,barcodeType:code===sku?'sku':'unit',
+        physicalUnit:code!==sku,productId:7,variantId:101,productName:'ШАПАН',category:'adult',
+        source:code!==sku?'warehouse':undefined,verified:code!==sku})
+    }
+    assert.equal(parsed.pathname,'/api/inventory')
+    assert.equal(parsed.searchParams.get('variantId'),'101')
+    assert.equal(parsed.searchParams.get('includeMovements'),'0')
+    assert.equal(parsed.searchParams.get('source'),'boutique')
+    if(failure==='network')throw new Error('Offline')
+    const items=failure==='zero'?[]:[{inventorySource:failure==='wrong-source'?'warehouse':'boutique',productId:7,variantId:failure==='wrong-id'?102:101,quantity:-2,reservedQuantity:3,availableQuantity:-5}]
+    return Response.json({ok:true,source:'boutique',count:items.length,pageInfo:{cursor:0,hasMore:failure==='partial'},items})
+  }
+  const signal=new AbortController().signal
+  const found=await loadStockBarcode(sku,'boutique',signal)
+  assert.equal(found.physical,-2);assert.equal(found.reserved,3);assert.equal(found.free,-5)
+  assert.equal(calls.length,2)
+  foundCode=token; const unit=await loadStockBarcode(token,'boutique',signal)
+  assert.equal(unit.unitSource,'warehouse');assert.equal(unit.source,'boutique')
+  failure='zero';const zero=await loadStockBarcode(token,'boutique',signal);assert.equal(zero.free,0)
+  for(const f of ['partial','wrong-source','wrong-id','network','retired']){
+    failure=f;await assert.rejects(loadStockBarcode(token,'boutique',signal))
+  }
+  const totalCalls=calls.length
+  await assert.rejects(loadStockBarcode(SCANNER_TEST_CODE,'boutique',signal),/не распознан/)
+  assert.equal(calls.length,totalCalls,'Invalid codes must not reach the API')
+}finally{globalThis.fetch=savedFetch}
+console.log('STOCK_OVERVIEW_BARCODE_PASS: exact variant and point, negative and absent stock, retired, malformed, failure, read-only')
 console.log('BARCODE_NO_HARDWARE_PASS: deterministic label, token checksum, print artwork, copy, manual Enter, no fake movements')
