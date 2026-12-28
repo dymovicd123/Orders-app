@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { skuBarcodeForVariantId } from '../shared/barcode-sku.ts'
 import { StocktakeCameraScanGate } from '../src/features/inventory/stocktakeCameraScanGate.ts'
-import { scanStocktakeSku, scanStocktakeBarcode, listStocktakeUnitScans } from '../worker/domains/stocktake-barcode-scan.ts'
+import { scanStocktakeSku, scanStocktakeBarcode, listStocktakeUnitScans, resolveStocktakeScan } from '../worker/domains/stocktake-barcode-scan.ts'
 import { saveInventoryStocktakeCount } from '../worker/domains/inventory-stocktake.ts'
 
 const sql = new DatabaseSync(':memory:')
@@ -31,6 +31,7 @@ for (const migration of [
   'migrations/0138_barcode_unit_preparation_capacity.sql',
   'migrations/0140_barcode_stocktake_unit_scans.sql',
   'migrations/0142_barcode_stocktake_sku_scans.sql',
+  'migrations/0165_stocktake_scan_resolution.sql',
 ]) sql.exec(readFileSync(migration,'utf8'))
 sql.exec(`
   INSERT INTO inventory_stocktake_sessions(id,inventory_source,status,created_by,started_at,updated_at)
@@ -111,21 +112,57 @@ sql.exec("UPDATE inventory_stocktake_items SET status='recount_required' WHERE i
 await assert.rejects(scanStocktakeSku(db,'REV-FAST',code,id(8),'admin'),/пересчитайте/)
 sql.exec("UPDATE inventory_stocktake_items SET status='counted' WHERE id=77")
 assert.equal((await scanStocktakeSku(db,'REV-FAST',code,id(9),'admin')).countedQuantity,9)
+// Response lost after persistence, then catalog changed or row needs recount.
+sql.exec("UPDATE catalog_variants SET is_active=0 WHERE id=101")
+sql.exec("UPDATE inventory_stocktake_items SET status='recount_required' WHERE id=77")
+const recorded=await resolveStocktakeScan(db,'REV-FAST',code,id(9),'supervisor')
+assert.equal(recorded.resolution,'recorded')
+assert.equal(recorded.addedItem.status,'recount_required','Reconciliation must not fabricate counted state')
+assert.equal(recorded.countedQuantity,9)
+assert.equal(qty(),9,'Resolution never increases count')
+assert.equal(sql.prepare('SELECT count(*) n FROM inventory_stocktake_scan_resolutions').get().n,0)
+assert.throws(()=>sql.prepare("INSERT INTO inventory_stocktake_scan_resolutions VALUES(?,?,?,?,?,?,?)")
+  .run('REV-FAST','sku',id(9),code,id(9),'now','admin'),/STOCKTAKE_SCAN_ALREADY_RECORDED/)
+await assert.rejects(resolveStocktakeScan(db,'REV-FAST',skuBarcodeForVariantId(102),id(9),'admin'),/Идентификатор скана/)
+const discarded=await resolveStocktakeScan(db,'REV-FAST',code,id(11),'supervisor')
+assert.equal(discarded.resolution,'discarded')
+assert.equal((await resolveStocktakeScan(db,'REV-FAST',code,id(11),'supervisor')).resolution,'discarded','Lost resolution response can be replayed')
+await assert.rejects(resolveStocktakeScan(db,'REV-FAST',skuBarcodeForVariantId(102),id(11),'admin'),/подтвердить отмену/)
+sql.exec("UPDATE catalog_variants SET is_active=1 WHERE id=101")
+sql.exec("UPDATE inventory_stocktake_items SET status='counted',counted_quantity=12 WHERE id=77")
+await assert.rejects(scanStocktakeSku(db,'REV-FAST',code,id(11),'admin'),/отменён/,'Late original request must never change a manual recount')
+assert.equal(qty(),12)
+assert.equal((await scanStocktakeSku(db,'REV-FAST',code,id(12),'admin')).countedQuantity,13,'Another physical piece with same shared label remains countable')
+assert.equal(sql.prepare('SELECT count(*) n FROM inventory_stocktake_sku_scans WHERE session_id=? AND request_id=?').get('REV-FAST',id(11)).n,0)
+const absentCode=skuBarcodeForVariantId(103)
+assert.equal((await resolveStocktakeScan(db,'REV-FAST',absentCode,id(14),'admin')).resolution,'discarded')
+sql.exec("UPDATE catalog_variants SET is_active=1 WHERE id=103")
+await assert.rejects(scanStocktakeSku(db,'REV-FAST',absentCode,id(14),'admin'),/отменён/)
+assert.equal(sql.prepare('SELECT count(*) n FROM inventory_stocktake_items WHERE session_id=? AND variant_id=103').get('REV-FAST').n,0,
+ 'Fenced late auto-discovery rolls back the phantom item as well')
+assert.deepEqual(stock(),initialStock)
+assert.throws(()=>sql.exec("DELETE FROM inventory_stocktake_scan_resolutions"),/STOCKTAKE_RESOLUTION_IMMUTABLE/)
 sql.exec("UPDATE inventory_stocktake_sessions SET status='completed' WHERE id='REV-FAST'")
 await assert.rejects(scanStocktakeSku(db,'REV-FAST',code,id(10),'admin'),/завершена/)
+const closed=await resolveStocktakeScan(db,'REV-FAST',code,id(12),'admin')
+assert.equal(closed.resolution,'recorded')
+assert.equal(closed.sessionActive,false)
+assert.equal((await resolveStocktakeScan(db,'REV-FAST',code,id(13),'admin')).resolution,'discarded')
+assert.equal(qty(),13)
+assert.deepEqual(stock(),initialStock)
 assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[])
 
-const gate=new StocktakeCameraScanGate(1900,8)
+const gate=new StocktakeCameraScanGate()
 assert.equal(gate.detected(code,1000),true)
 assert.equal(gate.detected(code,1150),false,'Stationary visible label must not loop')
 gate.missing(1200)
 assert.equal(gate.detected(code,1550),false,'Intermittent frame failures cannot count twice')
 for (let moment=1700;moment<=3300;moment+=200) gate.missing(moment)
-assert.equal(gate.detected(code,3700),true,'Sustained disappearance with many absent frames permits a physically new piece')
+assert.equal(gate.detected(code,3700),false,'Sustained blur is not proof of a new physical piece')
 assert.equal(gate.detected(code,3800),false,'Visible same label cannot count again')
 assert.equal(gate.detected(skuBarcodeForVariantId(102),3830),true,'Different SKU can be read immediately')
-gate.nextPhysicalItem()
-assert.equal(gate.detected(code,3900),true,'Operator may explicitly rearm for another piece of the same shared SKU')
+assert.equal(gate.detected(code,3900),false,'Alternating codes must not re-count a previously seen label')
+assert.equal(gate.confirmRepeat(code,()=>true),true,'Operator may explicitly count another piece of the same shared SKU')
 gate.reset()
 assert.equal(gate.detected(code,4000),true)
 
@@ -136,7 +173,7 @@ const route=readFileSync('worker/index.ts','utf8')
 assert(route.includes('scanStocktakeBarcode(env.DB, sessionId, input.code, input.requestId, actor)'))
 assert(scanner.includes("requestId: crypto.randomUUID()") && scanner.includes('onKeyDown={event =>') &&
   scanner.includes('event.key === \'Enter\'') && scanner.includes('event.key === \'Tab\''))
-assert(scanner.includes('gateRef.current.detected(found, now)') && scanner.includes('processRef.current(found, \'camera\')'))
+assert(scanner.includes('gate={gateRef.current}') && scanner.includes("onRead={found=>enqueue(found,'camera')}"))
 assert(scanner.includes('onScannedRef.current(result)') && scanner.includes("while (queueRef.current.length"),
   'Continuous camera and USB must process without leaving the scan screen')
 assert(!scanner.includes('onSkuFound(') && !scanner.includes("setCameraOpen(false)\n    setBusy"),

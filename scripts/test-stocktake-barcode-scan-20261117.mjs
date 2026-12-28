@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { prepareUnitLabelBatch } from '../worker/domains/barcode-unit-preparation.ts'
-import { listStocktakeUnitScans, scanStocktakeUnit } from '../worker/domains/stocktake-barcode-scan.ts'
+import { listStocktakeUnitScans, scanStocktakeUnit, resolveStocktakeScan } from '../worker/domains/stocktake-barcode-scan.ts'
 
 const sqlite = new DatabaseSync(':memory:')
 sqlite.exec('PRAGMA foreign_keys=ON')
@@ -30,6 +30,7 @@ for(const path of [
   'migrations/0138_barcode_unit_preparation_capacity.sql',
   'migrations/0140_barcode_stocktake_unit_scans.sql',
   'migrations/0142_barcode_stocktake_sku_scans.sql',
+  'migrations/0165_stocktake_scan_resolution.sql',
 ]) sqlite.exec(readFileSync(path,'utf8'))
 sqlite.exec(`
   INSERT INTO inventory_stocktake_sessions
@@ -112,6 +113,33 @@ sqlite.exec("UPDATE inventory_stocktake_items SET status='recount_required' WHER
 assert.equal((await scanStocktakeUnit(db,'REV-SCAN-1',first.labels[0].token,'admin')).duplicate,true)
 sqlite.exec("UPDATE inventory_stocktake_sessions SET status='completed' WHERE id='REV-SCAN-1'")
 await assert.rejects(scanStocktakeUnit(db,'REV-SCAN-1',first.labels[0].token,'admin'),/завершена/)
+const closed=await resolveStocktakeScan(db,'REV-SCAN-1',first.labels[0].token,id(10),'admin')
+assert.equal(closed.resolution,'recorded')
+assert.equal(closed.sessionActive,false)
+assert.equal(closed.addedItem.status,'recount_required')
+assert.equal(closed.countedQuantity,9)
+sqlite.exec(`INSERT INTO inventory_stocktake_sessions(id,inventory_source,status,created_by,started_at,updated_at)
+ VALUES ('REV-SCAN-2','warehouse','active','admin','now','now');
+ INSERT INTO inventory_stocktake_items
+ (id,session_id,inventory_source,stock_id,product_id,variant_id,product_name_snapshot,
+ opening_quantity,opening_reserved_quantity,baseline_quantity,status,counted_quantity,created_at,updated_at)
+ VALUES(177,'REV-SCAN-2','warehouse',1,1,101,'ШАПАН',3,1,3,'counted',3,'now','now');`)
+const label=first.labels[2].token
+const discarded=await resolveStocktakeScan(db,'REV-SCAN-2',label,id(11),'admin')
+assert.equal(discarded.resolution,'discarded')
+assert.equal((await resolveStocktakeScan(db,'REV-SCAN-2',label,id(11),'admin')).resolution,'discarded')
+await assert.rejects(scanStocktakeUnit(db,'REV-SCAN-2',label,'admin'),/отменён/,'Late original individual scan cannot overwrite manually recounted total')
+assert.equal(sqlite.prepare('SELECT counted_quantity n FROM inventory_stocktake_items WHERE id=177').get().n,3)
+const remaining=await scanStocktakeUnit(db,'REV-SCAN-2',first.labels[0].token,'admin')
+assert.equal(remaining.countedQuantity,4,'Fencing one unit does not block other units')
+assert.equal((await listStocktakeUnitScans(db,'REV-SCAN-2')).unitTotal,1)
+assert.equal((await resolveStocktakeScan(db,'REV-SCAN-2',other.labels[0].token,id(12),'admin')).resolution,'discarded')
+await assert.rejects(scanStocktakeUnit(db,'REV-SCAN-2',other.labels[0].token,'admin'),/отменён/)
+assert.equal(sqlite.prepare("SELECT count(*) n FROM inventory_stocktake_items WHERE session_id='REV-SCAN-2' AND variant_id=102").get().n,0)
+sqlite.exec("UPDATE inventory_stocktake_sessions SET status='cancelled' WHERE id='REV-SCAN-2'")
+sqlite.exec("INSERT INTO inventory_stocktake_sessions(id,inventory_source,status,created_by,started_at,updated_at) VALUES ('REV-SCAN-3','warehouse','active','admin','now','now')")
+assert.equal((await scanStocktakeUnit(db,'REV-SCAN-3',label,'admin')).countedQuantity,1,'Fence does not follow the unit to a new revision')
+assert.deepEqual(inventory(),original)
 assert.deepEqual(sqlite.prepare('PRAGMA foreign_key_check').all(),[])
 
 const route=readFileSync('worker/index.ts','utf8')

@@ -319,7 +319,7 @@ export async function lookupIndividualUnitBarcode(db: D1Database, codeInput: str
   const row = await db.prepare(
     `SELECT l.token, l.state AS label_state, u.unit_id, u.unit_status, u.coverage_status,
             u.inventory_source, u.variant_id, v.is_active AS variant_active,
-            v.color, v.gender, v.material, v.length, v.size_label,
+            v.category, v.color, v.gender, v.material, v.length, v.size_label,
             p.id AS product_id, p.name AS product_name, p.is_active AS product_active,
             sp.is_active AS execution_active
      FROM inventory_unit_labels l
@@ -333,7 +333,7 @@ export async function lookupIndividualUnitBarcode(db: D1Database, codeInput: str
     coverage_status: string; inventory_source: string; variant_id: number;
     variant_active: number; product_id: number; product_name: string;
     product_active: number; execution_active: number;
-    color: string | null; gender: string | null; material: string | null;
+    category: string | null; color: string | null; gender: string | null; material: string | null;
     length: string | null; size_label: string | null
   }>()
   if (!row) return { ok: false, code: 'unit_not_found', message: 'Такая индивидуальная метка не зарегистрирована.' }
@@ -352,6 +352,7 @@ export async function lookupIndividualUnitBarcode(db: D1Database, codeInput: str
     variantId: Number(row.variant_id),
     productId: Number(row.product_id),
     productName: row.product_name || '',
+    category: row.category || '',
     color: row.color || '',
     gender: row.gender || '',
     material: row.material || '',

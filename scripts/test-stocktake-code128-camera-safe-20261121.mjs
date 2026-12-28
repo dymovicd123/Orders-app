@@ -8,24 +8,24 @@ import { RGBLuminanceSource, HybridBinarizer, BinaryBitmap, Code128Reader } from
 const sku=skuBarcodeForVariantId(101)
 const other=skuBarcodeForVariantId(102)
 const gate=new StocktakeCameraScanGate()
-assert.equal(gate.detected(sku,100),true)
-for(let t=200;t<2600;t+=125) {
-  gate.missing(t)
-  if(t<1900)assert.equal(gate.detected(sku,t+10),false,'Single blurry frame cannot rearm the same label')
-}
-assert.equal(gate.detected(sku,2600),false,'Successfully detected stationary label resets the absence streak')
-gate.missing(2800)
-assert.equal(gate.detected(sku,3000),false,'A missed frame is insufficient evidence of physical movement')
-assert.equal(gate.detected(other,3100),true,'Different barcode is a different piece without waiting')
-assert.equal(gate.detected(other,3200),false,'No repeated scans of stationary second label')
-for(let t=3300;t<=5500;t+=200)gate.missing(t)
-assert.equal(gate.detected(other,5550),true,'Same SKU may be counted after sustained disappearance and multiple misses')
-assert.equal(gate.detected(other,5600),false,'Immediately repeated frame is blocked')
-gate.nextPhysicalItem()
-assert.equal(gate.detected(other,5650),true,'Operator explicitly rearmed identical SKU for a different physical piece')
+let accepted=0
+const enqueue=()=>{accepted++;return true}
+assert.equal(gate.detected(sku,100,enqueue),true)
+for(let t=200;t<=3200;t+=200) gate.missing(t)
+assert.equal(gate.detected(sku,3400,enqueue),false,'Long blur cannot count the same physical label again')
+assert.equal(gate.detected(other,3500,enqueue),true,'Another code can be accepted immediately')
+assert.equal(gate.detected(sku,3600,enqueue),false,'Alternating two visible labels cannot count them twice')
+assert.equal(gate.confirmRepeat(sku,()=>false),false,'Failed queue attempt cannot increment')
+assert.equal(gate.confirmRepeat(sku,enqueue),true,'An explicit confirmation can count another piece of the same SKU')
+assert.equal(gate.detected(sku,3700,enqueue),false,'Explicit repeat does not rearm automatic scanning')
+assert.equal(accepted,3)
+const rejected=skuBarcodeForVariantId(103)
+assert.equal(gate.detected(rejected,3800,()=>false),false)
+assert.equal(gate.detected(rejected,3900,enqueue),true,'Rejected enqueue must not consume a new code')
+assert.equal(gate.confirmRepeat('unknown',enqueue),false)
 gate.reset()
-assert.equal(gate.detected(sku,5700),true)
-assert.equal(gate.detected('',5850),false)
+assert.equal(gate.detected(sku,4000),true,'Only a new review resets the camera history')
+assert.equal(gate.detected('',4100),false)
 
 for(const code of [sku,other]) {
   const print=encodeCode128B(code),scale=5,height=90,width=print.width*scale
@@ -38,24 +38,27 @@ for(const code of [sku,other]) {
 }
 
 const scanner=readFileSync('src/features/inventory/views/StocktakeBarcodeScanner.tsx','utf8')
+const camera=readFileSync('src/features/inventory/views/WarehouseBarcodeCamera.tsx','utf8')
 const css=readFileSync('src/features/inventory/views/stocktakeBarcodeScanner.css','utf8')
-assert(scanner.includes('BrowserMultiFormatOneDReader'))
-assert(scanner.includes('BarcodeFormat.CODE_128'))
-assert(scanner.includes("facingMode: { ideal: 'environment' }"))
-assert(scanner.includes('getCapabilities?.()')&&scanner.includes("focusMode: 'continuous'")&&
-  scanner.includes("setCameraTrackOption('zoom'")&&scanner.includes("setCameraTrackOption('torch'"),
+assert(camera.includes('BrowserMultiFormatOneDReader'))
+assert(camera.includes('BarcodeFormat.CODE_128'))
+assert(camera.includes("facingMode: { ideal: 'environment' }"))
+assert(camera.includes('getCapabilities?.()')&&camera.includes("focusMode:'continuous'")&&
+  camera.includes("setCameraTrackOption('zoom'")&&camera.includes("setCameraTrackOption('torch'"),
   'Supported hardware may use autofocus, zoom and torch; unsupported hardware stays usable')
-assert(scanner.includes('gateRef.current.detected(found, now)')&&
-  scanner.includes('gateRef.current.missing(now)')&&
-  scanner.includes('gateRef.current.nextPhysicalItem()'))
-assert(!scanner.includes('decodeFromImageUrl')&&!scanner.includes('accept="image/*"')&&
-  !scanner.includes('scanPhoto')&&!scanner.includes('photoBusy'),
+assert(camera.includes('gate.detected(found, now, () => processRef.current(found))')&&
+  camera.includes('gate?.missing(now)')&&camera.includes('gate.confirmRepeat(visible.code'))
+assert(!camera.includes('decodeFromImageUrl')&&!camera.includes('accept="image/*"')&&
+  !camera.includes('scanPhoto')&&!camera.includes('photoBusy'),
   'Do not restore user-rejected photo upload fallback')
-assert(scanner.includes("origin: 'camera' | 'usb' | 'manual'")&&
+assert(!camera.includes('fetch('),'Camera must deliver an input, never issue inventory mutations itself')
+const journal=readFileSync('src/features/inventory/stocktakeScanJournal.ts','utf8')
+assert(journal.includes("origin:'camera'|'usb'|'manual'")&&
+  scanner.includes("submitInput(event.currentTarget.value)")&&
   scanner.includes('requestId: crypto.randomUUID()'),
   'Manual and HID entry remain available and idempotency must not change')
 assert(scanner.includes('onScannedRef.current(result)')&&
-  scanner.includes('countedQuantity')&&scanner.includes('setCameraFeedback'),
+  scanner.includes('countedQuantity')&&scanner.includes('feedback={<'),
   'Server confirmation must determine counts and visual feedback')
 assert(css.includes('.stocktake-camera-controls')&&css.includes('position:fixed;inset:0'))
 console.log('STOCKTAKE_CODE128_CAMERA_SAFE_PASS: printed Code128 decoded; stable camera anti-duplicate; explicit next piece; hardware zoom/torch optional; no photos; HID/manual retained')

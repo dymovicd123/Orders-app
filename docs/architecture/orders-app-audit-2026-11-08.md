@@ -221,3 +221,12 @@
 ## Что этот аудит НЕ доказывает
 
 Размер файлов не равен количеству логических ошибок, а список из 354 тестов сам по себе не означает, что 354 независимых теста реально выполняются. Для массового удаления/переноса нужны граф зависимостей тестов и подтверждение текущих контрактов. Прохождение CI не заменяет выборочное ручное тестирование сложных транзакций в изолированной среде.
+
+### 2026-12-28 — Barcode reliability (PR #1422, Branch2 candidate)
+
+- Scan transport remains isolated from stock mutation: physical and shared SKU receipts own exactly-once count semantics; manual operations are intact. Queue and tab journal have real Chrome/SQLite acceptance (prior SHA f20ae2d9, 26/27 checks; existing security audit red).
+- Follow-up resolves uncertain transport without repeating the count via an explicitly selected atomic server fence, using immutable resolution receipts and guarded SKU/unit scan inserts (migration 0165 candidate). Reconcile actual revision snapshots; do not force a counted status after a conflict. No Main/D1 changes; CI and live Branch2 acceptance pending. Keep explicit release gate: actual equipment, receiving pagination, stock search/labels and full manual workflows plus dependency audit.
+
+- Receiving barcode lookup now uses the existing pending history endpoints with a shared canonical variant SQL predicate and parent-ID cursor. Isolate filtered result state from the manual queues; D1 reads are server-filtered and paginated, no automatic physical receipt. Local query/client tests pass; full CI/actual equipment and live Branch2 acceptance pending.
+
+- 28.12 follow-up: exact-head b83934c passed 30/33 checks, including receiving and stocktake Chromium/SQLite/build. Two release-suite red checks share a stale navigation source assertion following prior wholesale-only navigation changes; newer assertions must retain role, scope, deep-link and first-render protections. Quality audit on old Vite/semver dev dependencies remains an explicit blocker; do not bypass. Follow-up adds optional stock-overview SKU/unit scan (existing exact filtered GET inventory query, same source and variant, no movement, no full catalog read; errors never fabricated as zero), current-location balance, details and existing verified shared label print for admin. Local client/SQLite acceptance passed, full CI/browser & live branch2 pending. Finance allocation request deferred in issue #1423/project context; not implemented here.

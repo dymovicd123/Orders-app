@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
 import './skuBarcodeLabel.css'
 
 export type SkuLookupRecord = {
@@ -28,9 +29,15 @@ export function SkuBarcodeLookup({ onLocate }: { onLocate: (value: SkuLookupReco
   const inputRef = useRef<HTMLInputElement>(null)
   const requestRef = useRef(0)
 
-  const lookup = async () => {
-    const typed = code.trim()
-    if (!typed || busy) return
+  const lookup = async (raw = code) => {
+    if (!raw.trim() || busy) return
+    const typed = normalizeWarehouseBarcodeInput(raw)
+    if (!typed) {
+      setResult(null)
+      setError('Штрихкод не распознан. Повторите скан.')
+      inputRef.current?.select()
+      return
+    }
     const generation = ++requestRef.current
     setBusy(true)
     setResult(null)
@@ -70,6 +77,12 @@ export function SkuBarcodeLookup({ onLocate }: { onLocate: (value: SkuLookupReco
             setCode(event.target.value)
             setResult(null)
             setError('')
+          }} onKeyDown={event => {
+            if (event.key === 'Tab' && !event.nativeEvent.isComposing &&
+                normalizeWarehouseBarcodeInput(event.currentTarget.value)) {
+              event.preventDefault()
+              void lookup(event.currentTarget.value)
+            }
           }}/>
         <button className="secondary compact" type="submit" disabled={busy || !code.trim()}>
           {busy ? 'Ищу…' : 'Найти'}

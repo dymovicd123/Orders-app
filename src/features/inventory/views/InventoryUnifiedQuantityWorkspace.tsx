@@ -1,9 +1,13 @@
+import { WarehouseBarcodeCamera } from './WarehouseBarcodeCamera'
+import { StocktakeCameraScanGate } from '../stocktakeCameraScanGate'
+import { OperationBarcodeQueue, type OperationScanEntry } from '../operationBarcodeQueue'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {usePhone} from '../../../components/mobile/MobileWorkspace'
 import type { ReactNode } from 'react'
 import { displayQuantityInput, previewQuantity, type UnifiedQuantityMode } from '../unifiedOperationMath'
 import { StocktakeProductChoice, StocktakeSizeCountCell } from './StocktakeSharedInputs'
-import { resolveOperationBarcode, nextSharedSkuDraftQuantity, type OperationBarcodeLookup } from '../operationBarcodeSelection'
+import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
+import { resolveOperationBarcode, nextSharedSkuDraftQuantity, nextCountedOperationQuantity, type OperationBarcodeLookup } from '../operationBarcodeSelection'
 import '../../../styles/193-unified-inventory-operations.css'
 
 type Mode = UnifiedQuantityMode | 'transfer'
@@ -104,6 +108,10 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   const observedArrivalCompletion = useRef<string | null>(null)
   const phone=usePhone()
   const [showScanner,setShowScanner]=useState(false)
+  const [cameraOpen,setCameraOpen]=useState(false)
+  const [countScans,setCountScans]=useState(false)
+  const operationGateRef=useRef(new StocktakeCameraScanGate())
+  const correctionUnitsRef=useRef(new Set<string>())
   const [scanCode, setScanCode] = useState('')
   const [matchedSkuId, setMatchedSkuId] = useState<number | null>(null)
   const [skuQuantityDraft, setSkuQuantityDraft] = useState('')
@@ -113,22 +121,50 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   type ScannedUnit = { code: string; unitId: string; variantId: number; name: string }
   const [scannedUnits, setScannedUnits] = useState<ScannedUnit[]>([])
   const [scanBusy, setScanBusy] = useState(false)
+  const [scanPending,setScanPending]=useState(0)
+  const [scanPaused,setScanPaused]=useState(false)
+  const [scanInputError,setScanInputError]=useState('')
+  const scanQueueRef=useRef(new OperationBarcodeQueue())
+  const scanAbortRef=useRef<AbortController|null>(null)
   const [scanError, setScanError] = useState('')
   const [scanNotice, setScanNotice] = useState('')
   const scanRunningRef = useRef(false)
   const scansRef = useRef<ScannedUnit[]>([])
+  const scanEpochRef=useRef(0)
+  const clearQueuedScans = () => {
+    scanEpochRef.current++
+    scanAbortRef.current?.abort();scanAbortRef.current=null
+    scanRunningRef.current=false;scanQueueRef.current.clear()
+    setScanBusy(false);setScanPending(0);setScanPaused(false);setScanInputError('');setScanError('')
+    setCameraOpen(false)
+  }
+  useEffect(()=>{
+    const warn=(event:BeforeUnloadEvent)=>{if(scanQueueRef.current.size){event.preventDefault();event.returnValue=''}}
+    window.addEventListener('beforeunload',warn)
+    return ()=>window.removeEventListener('beforeunload',warn)
+  },[])
   const clearScans = () => {
+    clearQueuedScans()
+    operationGateRef.current.reset();correctionUnitsRef.current.clear();
     scansRef.current=[];setScannedUnits([]);setScanCode('');setScanNotice('');setScanError('')
     setMatchedSkuId(null);setSkuQuantityDraft('')
   }
   scanContextRef.current = mode + ':' + source + ':' + targetSource
-  useEffect(() => { clearScans() }, [mode, source, targetSource])
+  useEffect(() => {
+    clearScans()
+    return ()=>{scanEpochRef.current++;scanAbortRef.current?.abort()}
+  }, [mode, source, targetSource])
   const chosen = useMemo(() => selected.map(key => groups.find(group => group.key === key))
     .filter((g): g is Group => Boolean(g)), [selected, groups])
   const activeGroup = chosen.find(g => g.key === current) || chosen[0] || null
   const draftMap = useMemo(() => new Map(draft.filter(item => item.variantId || item.draftKey)
     .map(item => [String(item.draftKey || item.variantId), item])), [draft])
   const allRows = useMemo(() => new Map(groups.flatMap(g => g.rows.map(r => [String(r.variantId), r] as const))), [groups])
+  const draftMapRef=useRef(draftMap)
+  draftMapRef.current=draftMap
+  const groupsRef=useRef(groups)
+  groupsRef.current=groups
+  const continuousScan=mode==='transfer'||mode==='writeoff'||countScans
   const matchedSkuRow = matchedSkuId ? allRows.get(String(matchedSkuId)) : undefined
   const scannedSkuMin = matchedSkuId ? scansRef.current.filter(unit=>unit.variantId===matchedSkuId).length : 0
   const entries = useMemo(() => draft.filter(item => (item.variantId || item.draftKey) &&
@@ -169,11 +205,13 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   },[stage,busy,changed])
 
   async function toggleProduct(key: string) {
+    if (scanQueueRef.current.size) {setNotice('Завершите или очистите очередь сканов.');return}
     const remove = selected.includes(key)
     if(remove) {
       const g = groups.find(item => item.key === key)
       const filled = (g?.rows || []).filter(row => movementInput(mode,draftMap.get(String(row.variantId))) !== '')
       if(filled.length && !(await p.askActionConfirmation('Убрать товар и очистить ' + filled.length + ' введённых значений?'))) return
+      if(scanQueueRef.current.size) return
       for(const row of filled) p.onQuantity(row,'')
     }
     setSelected(old => remove ? old.filter(k => k !== key) : [...old,key])
@@ -181,13 +219,15 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   }
   async function setSource(next: 'warehouse' | 'boutique') {
     if(next === source)return
+    if (scanQueueRef.current.size) {setNotice('Завершите или очистите очередь сканов.');return}
     if(mode === 'arrival' && extraArrival.rows>0 &&
       !(await p.askActionConfirmation('Есть несохранённые новые варианты прихода. При смене точки они будут очищены. Продолжить?'))) return
+    if(scanQueueRef.current.size) return
     p.onSource(next)
     setNotice('')
   }
   async function reset() {
-    if(changed && !(await p.askActionConfirmation('Очистить все несохранённые количества?')))return
+    if((changed||scanQueueRef.current.size) && !(await p.askActionConfirmation('Очистить все несохранённые количества и сканы?')))return
     p.onClear();setStage('select');setSelected([]);setCurrent('');setProductSearch('');setStartSearch('');setNewVariant(false);setNotice('');clearScans()
   }
   function addInlineVariant(sample:Row) {
@@ -242,40 +282,52 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     setNotice('')
   }
 
-  async function scanOperationUnit() {
-    const code = scanCode.trim().toUpperCase()
-    if (!code || scanRunningRef.current || busy || loading || error || stage==='review') return
-    if (matchedSkuId !== null) {setScanError('Сначала примените количество найденного варианта или отмените выбор.');return}
-    const context = scanContextRef.current
+  async function scanOperationUnit(entry: OperationScanEntry) {
+    if (scanRunningRef.current || busy || loading || error || stage==='review' || stage==='complete' || matchedSkuId!==null) return
+    const code=entry.code
+    const context=scanContextRef.current
+    const epoch=scanEpochRef.current
+    const controller=new AbortController()
+    scanAbortRef.current=controller
+    const timeout=window.setTimeout(()=>controller.abort(),12000)
+    let succeeded=false
     scanRunningRef.current=true;setScanBusy(true);setScanError('');setScanNotice('')
     try {
       const response=await fetch('/api/barcodes/lookup?code='+encodeURIComponent(code),{
-        method:'GET',credentials:'same-origin',cache:'no-store',
+        method:'GET',credentials:'same-origin',cache:'no-store',signal:controller.signal,
       })
       const data=await response.json() as OperationBarcodeLookup
-      if (context !== scanContextRef.current) return
+      if (context !== scanContextRef.current || epoch !== scanEpochRef.current) return
       if (!response.ok) throw new Error(data.message||'Не удалось найти код товара.')
       if (mode==='arrival' && data.barcodeType!=='sku') {
         throw new Error('При приходе сканирование используется только для поиска по общему SKU. Новые вещи приходят без индивидуальных меток; выберите вариант вручную или отсканируйте общий код.')
       }
       const match=resolveOperationBarcode(code,data,source)
-      const group=groups.find(group=>group.rows.some(row=>Number(row.variantId)===match.variantId))
+      const group=groupsRef.current.find(group=>group.rows.some(row=>Number(row.variantId)===match.variantId))
       const row=group?.rows.find(row=>Number(row.variantId)===match.variantId)
       if (!group||!row) throw new Error('Вариант не найден в списке выбранной точки. Обновите остатки или выберите товар вручную.')
+      succeeded=true
       if (match.kind==='sku') {
         if (mode==='writeoff'||mode==='transfer') {
           // One explicit shared SKU scan represents one physical piece only in
           // outbound operations. It edits the draft; no inventory moves until
           // the existing review/confirmation and server-side stock checks.
-          const currentQuantity=int(draftMap.get(String(match.variantId))?.quantity)
+          const currentQuantity=int(draftMapRef.current.get(String(match.variantId))?.quantity)
           const nextQuantity=nextSharedSkuDraftQuantity(mode,currentQuantity)
           if(nextQuantity===null)return
           p.onQuantity(row,String(nextQuantity))
           setMatchedSkuId(null);setSkuQuantityDraft('')
           setSelected(current=>current.includes(group.key)?current:[...current,group.key])
           setCurrent(group.key);setStage('quantities')
-          setScanNotice('Общий SKU: +1 в черновик ('+nextQuantity+' шт.). Для вещей без этикеток количество можно исправить вручную. Остатки изменятся только после итогового подтверждения.')
-          window.requestAnimationFrame(()=>scanInputRef.current?.focus())
+          setScanNotice(row.productName+' · +1 · в операции '+nextQuantity+' шт.')
+          return
+        }
+        if (countScans && (mode==='arrival'||mode==='manual_set')) {
+          const nextQuantity=nextCountedOperationQuantity(mode,draftMapRef.current.get(String(match.variantId)))
+          p.onQuantity(row,String(nextQuantity))
+          setSelected(current=>current.includes(group.key)?current:[...current,group.key])
+          setCurrent(group.key);setStage('quantities')
+          setScanNotice(row.productName+' · +1 · '+nextQuantity+' шт.')
           return
         }
         setMatchedSkuId(match.variantId)
@@ -289,10 +341,22 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           : mode==='arrival'
             ? 'Вариант найден. Укажите, сколько единиц поступило. Скан ничего не добавляет к приходу.'
             : 'Вариант найден. Введите итоговое количество для этой операции — один скан не прибавляет вещь.')
-        window.requestAnimationFrame(()=>skuQuantityRef.current?.focus())
+        if (entry.origin==='camera') window.requestAnimationFrame(()=>skuQuantityRef.current?.focus())
         return
       }
       if (mode==='manual_set') {
+        if (countScans) {
+          if (correctionUnitsRef.current.has(match.unitId)) {
+            setScanNotice('Эта вещь уже учтена.');return
+          }
+          const nextQuantity=nextCountedOperationQuantity(mode,draftMapRef.current.get(String(match.variantId)))
+          p.onQuantity(row,String(nextQuantity))
+          correctionUnitsRef.current.add(match.unitId)
+          setSelected(current=>current.includes(group.key)?current:[...current,group.key])
+          setCurrent(group.key);setStage('quantities')
+          setScanNotice(row.productName+' · +1 · '+nextQuantity+' шт.')
+          return
+        }
         // Individual labels identify a variant here, but only the operator's confirmed
         // final count changes stock. This operation has no physical-unit movement ledger.
         setMatchedSkuId(match.variantId)
@@ -301,7 +365,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         setSelected(current=>current.includes(group.key)?current:[...current,group.key])
         setCurrent(group.key);setStage('quantities')
         setScanNotice('Индивидуальная метка нашла вариант. Укажите весь фактический остаток, включая вещи без этикеток. Скан не прибавляет количество.')
-        window.requestAnimationFrame(()=>skuQuantityRef.current?.focus())
+        if (entry.origin==='camera') window.requestAnimationFrame(()=>skuQuantityRef.current?.focus())
         return
       }
       if (scansRef.current.some(unit=>unit.unitId===match.unitId||unit.code===code)) {
@@ -309,7 +373,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       }
       if (scansRef.current.length>=60) throw new Error('Не больше 60 сканированных вещей за операцию.')
       const scannedQty=scansRef.current.filter(unit=>unit.variantId===match.variantId).length
-      const desired=Math.max(int(draftMap.get(String(match.variantId))?.quantity),scannedQty)+1
+      const desired=Math.max(int(draftMapRef.current.get(String(match.variantId))?.quantity),scannedQty)+1
       p.onQuantity(row,String(desired))
       const next=[...scansRef.current,{code,unitId:match.unitId,variantId:match.variantId,name:match.productName||row.productName}]
       scansRef.current=next;setScannedUnits(next)
@@ -317,9 +381,62 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       setSelected(current=>current.includes(group.key)?current:[...current,group.key])
       setCurrent(group.key);setStage('quantities')
       setScanNotice('Индивидуальная вещь учтена в количестве. Проверьте результат перед подтверждением.')
-      window.requestAnimationFrame(()=>scanInputRef.current?.focus())
-    } catch(cause) { setScanError(cause instanceof Error?cause.message:'Не удалось прочитать код.') }
-    finally { setScanCode('');setScanBusy(false);scanRunningRef.current=false }
+    } catch(cause) {
+      succeeded=false
+      if (context===scanContextRef.current && epoch===scanEpochRef.current)
+        setScanError(controller.signal.aborted?'Нет ответа. Повторите поиск.':cause instanceof Error?cause.message:'Не удалось прочитать код.')
+    } finally {
+      window.clearTimeout(timeout)
+      if (context===scanContextRef.current && epoch===scanEpochRef.current) {
+        scanAbortRef.current=null
+        scanRunningRef.current=false;setScanBusy(false)
+        if (succeeded) {
+          scanQueueRef.current.finish(entry)
+          setScanPending(scanQueueRef.current.size)
+        } else setScanPaused(true)
+      }
+    }
+  }
+
+  function queueScan(raw:string,origin:OperationScanEntry['origin']) {
+    if (busy||loading||error||stage==='review'||stage==='complete') return false
+    if (origin==='camera' && (scanRunningRef.current||scanQueueRef.current.size||matchedSkuId!==null)) return false
+    const result=scanQueueRef.current.add(raw,origin)
+    if (result!=='accepted') {
+      if (result==='invalid') setScanInputError('Штрихкод не распознан.')
+      if (result==='full') setScanInputError('Очередь заполнена. Дождитесь обработки и повторите последний скан.')
+      return false
+    }
+    setScanInputError('')
+    setScanPending(scanQueueRef.current.size)
+    return true
+  }
+  function submitScanInput(raw:string) {
+    if (queueScan(raw,'input')) {
+      // Clear at capture, NOT after the asynchronous lookup. CR+LF or Enter+Tab
+      // from a scanner cannot consume the previous value a second time.
+      if (scanInputRef.current) scanInputRef.current.value=''
+      setScanCode('')
+    } else if (raw.trim()) scanInputRef.current?.select()
+  }
+  function scanFromCamera(found: string) {
+    return queueScan(found,'camera')
+  }
+  useEffect(()=>{
+    if (scanBusy||scanPaused||busy||loading||error||matchedSkuId!==null||stage==='review'||stage==='complete') return
+    const entry=scanQueueRef.current.first()
+    if (entry) void scanOperationUnit(entry)
+  },[scanPending,scanBusy,scanPaused,busy,loading,error,matchedSkuId,stage,mode,source,targetSource])
+  function skipFailedScan() {
+    if (scanRunningRef.current||!scanPaused) return
+    const entry=scanQueueRef.current.first()
+    if (entry) scanQueueRef.current.finish(entry)
+    setScanPending(scanQueueRef.current.size);setScanPaused(false);setScanError('')
+  }
+  async function cancelScanQueue() {
+    if (scanQueueRef.current.size && !(await p.askActionConfirmation('Очистить только необработанные сканы? Уже введённые количества сохранятся.'))) return
+    clearQueuedScans()
+    setScanCode('')
   }
 
   function applySkuQuantity() {
@@ -346,6 +463,8 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   }
 
   function review() {
+    if (scanQueueRef.current.size || scanRunningRef.current) {setNotice('Завершите или очистите очередь сканов.');return}
+    setCameraOpen(false)
     if (mode === 'arrival' && extraArrival.validationError) {setNotice(extraArrival.validationError);return}
     if (matchedSkuId !== null) {setNotice('Сначала примените количество найденного SKU или нажмите «Отмена».');return}
     const mismatch=scannedUnits.find(unit=>int(draftMap.get(String(unit.variantId))?.quantity) <
@@ -412,30 +531,53 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           ['manual_set','Корректировка','Установить фактический остаток'],['transfer','Перемещение','Между точками']] as const)
           .filter(([key]) => key !== 'arrival' || isAdmin).map(([key,label,hint]) =>
             <button type="button" key={key} className={'stocktake-start-mode '+(mode === key?'is-active':'')}
-              disabled={busy} onClick={async () => {
+              disabled={busy||scanPending>0} onClick={async () => {
                 if(key === mode)return
+                if(scanQueueRef.current.size){setNotice('Завершите или очистите очередь сканов.');return}
                 if(changed && !(await p.askActionConfirmation('Сменить операцию? Неотправленные данные этого режима будут очищены.')))return
+                if(scanQueueRef.current.size) return
                 p.onMode(key)
               }}><strong>{label}</strong><span>{hint}</span></button>)}
       </div>
     </div>
 
     {(mode==='transfer'||mode==='writeoff'||mode==='manual_set'||mode==='arrival') && stage!=='review' && stage!=='complete' && <>
-    {phone&&<button className="secondary operation-scan-toggle" type="button" aria-expanded={showScanner} disabled={scanBusy||busy} onClick={()=>setShowScanner(v=>!v)}><strong>Сканировать или ввести код{scannedUnits.length?' · '+scannedUnits.length:''}</strong><span aria-hidden="true">{showScanner?'−':'+'}</span></button>}
+    {phone&&<button className="secondary operation-scan-toggle" type="button" aria-expanded={showScanner} disabled={scanPending>0||scanBusy||busy} onClick={()=>{setShowScanner(v=>!v);setCameraOpen(false)}}><strong>Сканирование{scannedUnits.length?' · '+scannedUnits.length:''}</strong><span aria-hidden="true">{showScanner?'−':'+'}</span></button>}
     {(!phone||showScanner)&&<section className="operation-barcode-area" aria-label="Поиск товара по штрихкоду">
       <div className="operation-barcode-head"><strong>Найти товар по штрихкоду</strong><span>Источник: {sourceName(source)}{mode==='manual_set'||mode==='arrival'?'':` · индивидуальных вещей: ${scannedUnits.length}`}</span></div>
+      {(mode==='arrival'||mode==='manual_set')?<div className="operation-scan-modes" role="group" aria-label="Режим сканирования">
+        <button type="button" className={countScans?'secondary compact':'primary compact'} aria-pressed={!countScans} disabled={scanPending>0||scanBusy||busy||matchedSkuId!==null} onClick={()=>{setCameraOpen(false);setCountScans(false)}}>Найти товар</button>
+        <button type="button" className={countScans?'primary compact':'secondary compact'} aria-pressed={countScans} disabled={scanPending>0||scanBusy||busy||matchedSkuId!==null} onClick={()=>{setCameraOpen(false);setCountScans(true)}}>Считать поштучно</button>
+      </div>:null}
       <details className="operation-help"><summary>Как учитывается сканирование</summary><p className="operation-barcode-explain">{mode==='arrival'
-        ? 'Необязательный поиск по общему SKU для уже маркированных вариантов. Введите количество поступивших вещей самостоятельно. Товары без этикеток выбирайте в обычном списке.'
+        ? 'Поиск находит товар; подсчёт добавляет +1 к количеству прихода. Вещи без этикеток добавляйте вручную.'
         : mode==='manual_set'
-          ? 'Общий SKU и индивидуальная метка только находят вариант. Укажите полный фактический остаток вручную, включая вещи без этикеток. Скан не меняет количество.'
+          ? 'Поиск находит вариант; подсчёт начинает фактическое количество с нуля. Уже введённое фактическое количество можно продолжить считать или исправить вручную.'
           : 'Каждый скан общего SKU добавит +1 только в черновик. Индивидуальная метка также учтёт одну вещь без повтора. Количество всегда можно исправить вручную. Остатки изменятся лишь после подтверждения.'}</p></details>
-      <form className="operation-barcode-form" onSubmit={event=>{event.preventDefault();void scanOperationUnit()}}>
+      <form className="operation-barcode-form" onSubmit={event=>{event.preventDefault();submitScanInput(scanInputRef.current?.value??scanCode)}}>
         <input ref={scanInputRef} aria-label={mode==='arrival'?'Общий штрихкод SKU для прихода':'Штрихкод товара — общий SKU или индивидуальный'} value={scanCode} onChange={event=>setScanCode(event.target.value)}
-          autoComplete="off" spellCheck={false} placeholder="Отсканируйте или введите код и нажмите Enter" disabled={scanBusy||busy||loading||matchedSkuId!==null}/>
-        <button type="submit" className="secondary compact" disabled={scanBusy||busy||loading||matchedSkuId!==null||!scanCode.trim()}>
-          {scanBusy?'Ищу…':'Найти по коду'}
+          onKeyDown={event=>{
+            if (event.key==='Enter'&&event.repeat) {event.preventDefault();return}
+            if ((event.key==='Enter'||event.key==='Tab')&&!event.nativeEvent.isComposing&&normalizeWarehouseBarcodeInput(event.currentTarget.value)){
+              event.preventDefault();submitScanInput(event.currentTarget.value)
+            }
+          }}
+          autoComplete="off" spellCheck={false} placeholder="Штрихкод" disabled={busy||loading||!!error}/>
+        <button type="submit" className="secondary compact" disabled={busy||loading||!!error||!scanCode.trim()}>
+          {continuousScan?'Учесть код':'Найти по коду'}
         </button>
+        <button type="button" className="secondary compact warehouse-scan-camera-action" disabled={scanPending>0||scanBusy||busy||loading||!!error||matchedSkuId!==null} onClick={()=>setCameraOpen(true)}>Камера</button>
       </form>
+      {scanPending>0&&<div className="operation-scan-queue" role="status">
+        <strong>В очереди: {scanPending}</strong>
+        {scanPaused?<small>Проверка остановлена: {scanQueueRef.current.first()?.code}</small>:<small>{matchedSkuId!==null?'Ожидает ввода количества':scanBusy?'Обрабатываю…':'Ожидает обработки'}</small>}
+        <div className="operation-scan-queue-actions">
+          {scanPaused&&<><button type="button" className="secondary compact" onClick={()=>{setScanPaused(false);setScanError('')}}>Повторить</button><button type="button" className="secondary compact" onClick={skipFailedScan}>Пропустить код</button></>}
+          <button type="button" className="secondary compact" onClick={()=>void cancelScanQueue()}>Очистить очередь</button>
+        </div>
+      </div>}
+      {scanInputError&&<div className="stocktake-barcode-error" role="alert">{scanInputError}</div>}
+      {cameraOpen?<WarehouseBarcodeCamera key={mode+':'+source+':'+targetSource} gate={continuousScan?operationGateRef.current:undefined} busy={scanPending>0||scanBusy||busy||loading||!!error} onRead={scanFromCamera} onClose={()=>setCameraOpen(false)} feedback={<>{scanNotice?<div className="stocktake-barcode-notice" role="status">{scanNotice}</div>:null}{scanError?<div className="stocktake-barcode-error" role="alert">{scanError}</div>:null}{scanPaused?<button type="button" className="secondary compact" onClick={()=>setCameraOpen(false)}>Проверить очередь</button>:null}</>}/>:null}
       {matchedSkuId !== null && <div className="operation-sku-match" role="group" aria-label="Количество найденного варианта">
         {matchedSkuRow ? <>
           <div className="operation-sku-match-info">
@@ -474,9 +616,9 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           }}>Убрать</button>
         </div>)}</div>}
       <small className="operation-tip">{mode==='arrival'
-        ? 'Скан общего SKU только находит вариант. Он не создаёт приход и не добавляет количество. После сохранения можно распечатать этикетки.'
+        ? 'Приход сохраняется только после подтверждения.'
         : mode==='manual_set'
-          ? 'Код используется только для поиска. Не забудьте посчитать вещи без этикеток. Корректировка не создаёт физический учёт меток.'
+          ? 'Фактическое количество включает и вещи без этикеток.'
           : 'Сканированные вещи входят в указанное количество. Остальные можно указать вручную. Никаких изменений остатков до подтверждения.'}</small>
       {scanError&&<div className="stocktake-barcode-error" role="alert">{scanError}</div>}
       {scanNotice&&<div className="stocktake-barcode-notice" role="status">{scanNotice}</div>}
@@ -486,11 +628,12 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         <small>{mode==='transfer'?'Числа будут вычтены из первой точки и добавлены во вторую.':'Можно вернуться к другой точке без потери уже введённых чисел.'}</small></div>
       <div className="stocktake-source-switch stocktake-source-switch-v5" role="tablist" aria-label={mode==='transfer'?'Откуда перемещаем':'Место операции'}>
         {(['warehouse','boutique'] as const).map(key => <button type="button" role="tab" key={key}
-          aria-selected={source === key} className={source === key?'is-active':''} disabled={busy}
+          aria-selected={source === key} className={source === key?'is-active':''} disabled={busy||scanPending>0}
           onClick={async () => {
-             if (key === source) return
+             if (key === source || scanQueueRef.current.size) return
              if (mode === 'transfer') {
                if (changed && !(await p.askActionConfirmation('Сменить направление? Введённые количества перемещения будут очищены.'))) return
+               if(scanQueueRef.current.size) return
                p.onSwap()
              } else await setSource(key)
            }}>{sourceName(key)}</button>)}
@@ -498,7 +641,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       {mode==='transfer' && <div className="w7-transfer-target">
         <span aria-hidden="true">→</span>
         <strong>{sourceName(targetSource)}</strong>
-        <button type="button" className="secondary compact" disabled={busy} onClick={async()=>{if(changed&&!(await p.askActionConfirmation('Сменить направление? Введённые количества перемещения будут очищены.')))return;p.onSwap()}}>⇄ Поменять направление</button>
+        <button type="button" className="secondary compact" disabled={busy||scanPending>0} onClick={async()=>{if(changed&&!(await p.askActionConfirmation('Сменить направление? Введённые количества перемещения будут очищены.')))return;if(scanQueueRef.current.size)return;p.onSwap()}}>⇄ Поменять направление</button>
       </div>}
     </div>
     {mode==='transfer'&&blockedTransferSource&&<div className="w8-transfer-stocktake-lock" role="alert">
@@ -529,8 +672,10 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           {!!chosen.length && <div className="stocktake-selective-queue">
             <div className="stocktake-selective-queue-head"><div><strong>Вы будете изменять</strong>
               <span>Товаров · {chosen.length}</span></div>
-              <button className="ghost compact" type="button" onClick={async () => {
+              <button className="ghost compact" type="button" disabled={scanPending>0} onClick={async () => {
+                if(scanQueueRef.current.size)return
                 if(changed && !(await p.askActionConfirmation('Очистить выбранные товары и числа?')))return
+                if(scanQueueRef.current.size)return
                 for(const g of chosen) for(const row of g.rows) if(movementInput(mode,draftMap.get(String(row.variantId)))!=='')p.onQuantity(row,'')
                 setSelected([]);setCurrent('')
               }}>Очистить</button>
@@ -589,7 +734,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         </div>
         <div className="stocktake-sticky-progress-bar"><i style={{width:
           (chosen.reduce((n,g)=>n+g.rows.length,0) ? Math.round(entries.length/chosen.reduce((n,g)=>n+g.rows.length,0)*100) : 0)+'%'}}/></div>
-        <button className="primary compact stocktake-review-button" type="button" disabled={!changed||busy}
+        <button className="primary compact stocktake-review-button" type="button" disabled={!changed||busy||scanPending>0}
           onClick={review}>Проверить результат</button>
       </div>
       {mode==='manual_set'&&<div className="w8-correction-hint">
@@ -688,7 +833,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
                           const shortage=Math.max(0,int(row.reservedQuantity)-after)
                           return <StocktakeSizeCountCell key={String(row.variantId)} cellId={row.variantId}
                             size={row.size||'—'} currentQuantity={currentQuantity} value={value}
-                            disabled={busy}
+                            disabled={busy||scanBusy}
                             ariaLabel={activeGroup.productName+' '+color+' '+(row.size||'')+': '+names[mode].input}
                             onChange={raw=>{if(raw!==''&&!/^\d{1,6}$/.test(raw))return;p.onQuantity(row,raw)}}
                             onClear={()=>p.onQuantity(row,'')}>
@@ -767,7 +912,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       {notice&&<div className="stocktake-inline-notice w6-notice-error" role="alert">{notice}</div>}
       <div className="stocktake-e-footer stocktake-e-footer-v4">
         <span>{changed ? 'Введено вариантов · '+changed : 'Пока нет изменений'}</span>
-        <button className="primary compact stocktake-review-button" type="button" disabled={!changed||busy}
+        <button className="primary compact stocktake-review-button" type="button" disabled={!changed||busy||scanPending>0}
           onClick={review}>Проверить результат</button>
       </div>
     </> : <>

@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
+import { WarehouseBarcodeCamera } from './WarehouseBarcodeCamera'
 import { UnitBarcodePreparation } from './UnitBarcodePreparation'
 import type { ExchangeHistoryEntry, ReturnHistoryEntry } from '../../../app/types'
-import { pendingReturnPhysicalItems, pendingExchangePhysicalItems, matchingReceivingItems, type ReceivingBarcodeIdentity, type PendingPhysicalItem, type ReceivingInbox, type ReceivingKind, type ReceivingDestination, type ReceivePhysicalItem } from './warehouseReceivingModel'
-import { lookupReceivingBarcode } from './warehouseReceivingBarcodeClient'
+import { pendingReturnPhysicalItems, pendingExchangePhysicalItems, type ReceivingBarcodeIdentity, type PendingPhysicalItem, type ReceivingInbox, type ReceivingKind, type ReceivingDestination, type ReceivePhysicalItem } from './warehouseReceivingModel'
+import { lookupReceivingBarcode, loadReceivingBarcodePage, appendReceivingBarcodePage, emptyReceivingBarcodePage, type ReceivingBarcodePage } from './warehouseReceivingBarcodeClient'
 import './warehouseReceiving.css'
 
 type Props = {
@@ -22,10 +24,20 @@ export function WarehouseReceivingWorkspace({
   const [receivingKey, setReceivingKey] = useState<string | null>(null)
   const [feedback, setFeedback] = useState('')
   const [barcodeInput, setBarcodeInput] = useState('')
+  const [cameraOpen,setCameraOpen] = useState(false)
   const [barcodeMatch, setBarcodeMatch] = useState<ReceivingBarcodeIdentity | null>(null)
   const [barcodeError, setBarcodeError] = useState('')
   const [barcodeBusy, setBarcodeBusy] = useState(false)
   const barcodeBusyRef = useRef(false)
+  const barcodeAbortRef=useRef<AbortController|null>(null)
+  const barcodeEpochRef=useRef(0)
+  const lastBarcodeRef=useRef('')
+  const modeRef=useRef(mode)
+  modeRef.current=mode
+  const [barcodePages,setBarcodePages]=useState<Record<ReceivingKind,ReceivingBarcodePage>>({
+    return:emptyReceivingBarcodePage(),exchange:emptyReceivingBarcodePage(),
+  })
+  useEffect(()=>()=>{barcodeEpochRef.current++;barcodeAbortRef.current?.abort()},[])
   const [receivedForLabels, setReceivedForLabels] = useState<{
     key: string; variantId: number; productName: string; variantLabel: string;
     source: 'warehouse' | 'boutique'; quantity: number
@@ -35,10 +47,10 @@ export function WarehouseReceivingWorkspace({
   const returnItems = pendingReturnPhysicalItems(returnInbox.rows)
   const exchangeItems = pendingExchangePhysicalItems(exchangeInbox.rows)
   const allItems = mode === 'return' ? returnItems : exchangeItems
-  const returnMatches = barcodeMatch ? matchingReceivingItems(returnItems,barcodeMatch) : returnItems
-  const exchangeMatches = barcodeMatch ? matchingReceivingItems(exchangeItems,barcodeMatch) : exchangeItems
+  const returnMatches = barcodeMatch ? barcodePages.return.items : returnItems
+  const exchangeMatches = barcodeMatch ? barcodePages.exchange.items : exchangeItems
   const visibleItems = mode === 'return' ? returnMatches : exchangeMatches
-  const loadedQuantity = allItems.reduce((sum, item) => sum + Math.max(0, item.quantity), 0)
+  const activeBarcodePage=barcodePages[mode]
   const total = Math.max(0, Number(returnInbox.pendingQuantity || 0))
     + Math.max(0, Number(exchangeInbox.pendingQuantity || 0))
   const isRefreshing = returnInbox.busy || exchangeInbox.busy
@@ -46,30 +58,70 @@ export function WarehouseReceivingWorkspace({
   const refreshAll = async () => {
     await Promise.allSettled([loadReturns(false), loadExchanges(false)])
   }
-  const scan = async () => {
-    if (barcodeBusyRef.current || receivingKey || !barcodeInput.trim()) return
-    barcodeBusyRef.current=true
-    setBarcodeBusy(true)
-    setBarcodeError('')
-    setBarcodeMatch(null)
-    try {
-      const match=await lookupReceivingBarcode(barcodeInput)
-      setBarcodeMatch(match)
-      setBarcodeInput('')
-    } catch (error) {
-      setBarcodeError(error instanceof Error ? error.message : 'Код не распознан.')
-    } finally {
-      barcodeBusyRef.current=false
-      setBarcodeBusy(false)
+  const beginBarcodeRequest=()=>{
+    const epoch=++barcodeEpochRef.current
+    barcodeAbortRef.current?.abort()
+    const controller=new AbortController()
+    barcodeAbortRef.current=controller
+    const timer=window.setTimeout(()=>controller.abort(),15000)
+    barcodeBusyRef.current=true;setBarcodeBusy(true)
+    return {epoch,controller,timer}
+  }
+  const finishBarcodeRequest=(epoch:number,timer:number)=>{
+    window.clearTimeout(timer)
+    if(epoch===barcodeEpochRef.current){
+      barcodeAbortRef.current=null;barcodeBusyRef.current=false;setBarcodeBusy(false)
     }
   }
+  const scan = async (raw = barcodeInput) => {
+    if (barcodeBusyRef.current || receivingKey || !raw.trim()) return
+    const {epoch,controller,timer}=beginBarcodeRequest()
+    setBarcodeError('');setBarcodeMatch(null)
+    setBarcodePages({return:emptyReceivingBarcodePage(),exchange:emptyReceivingBarcodePage()})
+    try {
+      const match=await lookupReceivingBarcode(raw,controller.signal)
+      const results=await Promise.allSettled([
+        loadReceivingBarcodePage('return',match,0,controller.signal),
+        loadReceivingBarcodePage('exchange',match,0,controller.signal),
+      ])
+      if(epoch!==barcodeEpochRef.current)return
+      const page=(result:PromiseSettledResult<ReceivingBarcodePage>):ReceivingBarcodePage=>result.status==='fulfilled'?result.value:
+        {...emptyReceivingBarcodePage(),error:'Не удалось проверить очередь. Повторите поиск.'}
+      const pages={return:page(results[0]),exchange:page(results[1])}
+      setBarcodePages(pages);setBarcodeMatch(match);setBarcodeInput('');lastBarcodeRef.current=raw
+      const current=modeRef.current,other=current==='return'?'exchange':'return'
+      if(!pages[current].items.length&&!pages[current].error&&!pages[current].hasMore&&pages[other].items.length)onModeChange(other)
+    } catch (error) {
+      if(epoch===barcodeEpochRef.current)setBarcodeError(controller.signal.aborted?'Не удалось завершить поиск. Повторите.':error instanceof Error ? error.message : 'Код не распознан.')
+    } finally {
+      finishBarcodeRequest(epoch,timer)
+    }
+  }
+  const searchMore=async(kind:ReceivingKind)=>{
+    if(!barcodeMatch||barcodeBusyRef.current||receivingKey)return
+    const previous=barcodePages[kind]
+    const {epoch,controller,timer}=beginBarcodeRequest()
+    try{
+      const next=await loadReceivingBarcodePage(kind,barcodeMatch,previous.after,controller.signal)
+      if(epoch===barcodeEpochRef.current)setBarcodePages(current=>({...current,[kind]:appendReceivingBarcodePage(previous,next)}))
+    }catch{
+      if(epoch===barcodeEpochRef.current)setBarcodePages(current=>({...current,[kind]:{...previous,error:'Не удалось загрузить результаты. Повторите поиск.'}}))
+    }finally{finishBarcodeRequest(epoch,timer)}
+  }
+  const scanFromCamera = (found: string) => {
+    if (barcodeBusyRef.current || receivingKey) return false
+    void scan(found)
+    return true
+  }
   const clearBarcodeSearch = () => {
-    setBarcodeMatch(null)
-    setBarcodeError('')
-    setBarcodeInput('')
+    barcodeEpochRef.current++;barcodeAbortRef.current?.abort();barcodeAbortRef.current=null
+    barcodeBusyRef.current=false;setBarcodeBusy(false)
+    setBarcodeMatch(null);setBarcodeError('');setBarcodeInput('')
+    lastBarcodeRef.current=''
+    setBarcodePages({return:emptyReceivingBarcodePage(),exchange:emptyReceivingBarcodePage()})
   }
   const receive = async (item: PendingPhysicalItem) => {
-    if (receivingKey || !item.operationItemId || item.quantity <= 0) return
+    if (receivingKey || barcodeBusyRef.current || !item.operationItemId || item.quantity <= 0) return
     setFeedback('')
     setReceivedForLabels(null)
     setReceivingKey(item.key)
@@ -120,8 +172,8 @@ export function WarehouseReceivingWorkspace({
           className={mode === 'exchange' ? 'is-active' : ''} onClick={() => { setFeedback(''); setReceivedForLabels(null); onModeChange('exchange') }}>
           Обмены {exchangeInbox.pendingQuantity > 0 ? <b>{exchangeInbox.pendingQuantity}</b> : null}
         </button>
-        <button type="button" className="warehouse-receiving-refresh secondary compact" onClick={() => void refreshAll()}
-          disabled={isRefreshing || receivingKey !== null}>
+        <button type="button" className="warehouse-receiving-refresh secondary compact" onClick={() => {if(barcodeMatch&&lastBarcodeRef.current)void scan(lastBarcodeRef.current);else void refreshAll()}}
+          disabled={isRefreshing || barcodeBusy || receivingKey !== null}>
           {isRefreshing ? 'Обновляю…' : 'Обновить очередь'}
         </button>
       </div>
@@ -130,32 +182,38 @@ export function WarehouseReceivingWorkspace({
           <strong>{mode === 'return' ? 'Приёмка возвратов' : 'Приёмка вещей по обменам'}</strong>
           <p>Подтверждайте только полученные вещи. Остаток изменится после приёмки.</p>
         </div>
-        <details className="phone-list-summary" open={!window.matchMedia('(max-width:820px)').matches}><summary>Найти по штрихкоду</summary><section className="warehouse-receiving-barcode" aria-label="Поиск ожидающей приёмки по штрихкоду">
+        <details className="phone-list-summary" open={typeof window === 'undefined' || !window.matchMedia('(max-width:820px)').matches}><summary>Найти по штрихкоду</summary><section className="warehouse-receiving-barcode" aria-label="Поиск ожидающей приёмки по штрихкоду">
           <div className="warehouse-receiving-barcode-intro">
             <strong>Найти ожидающий товар по штрихкоду</strong>
             <p>Можно сканировать общий SKU или индивидуальную метку выбывшей вещи. Без штрихкода выбирайте приёмку в списке ниже.</p>
           </div>
           <form className="warehouse-receiving-barcode-form" onSubmit={event=>{event.preventDefault();void scan()}}>
             <input aria-label="Штрихкод ожидаемого товара" autoComplete="off" spellCheck={false}
-              placeholder="Сканируйте или введите код и нажмите Enter"
+              placeholder="Штрихкод"
               value={barcodeInput} onChange={event=>setBarcodeInput(event.target.value)}
+              onKeyDown={event=>{
+                if(event.key==='Tab'&&!event.nativeEvent.isComposing&&normalizeWarehouseBarcodeInput(event.currentTarget.value)){
+                  event.preventDefault();event.currentTarget.form?.requestSubmit()
+                }
+              }}
               disabled={barcodeBusy || receivingKey !== null}/>
             <button type="submit" className="secondary compact" disabled={barcodeBusy || receivingKey !== null || !barcodeInput.trim()}>
               {barcodeBusy ? 'Ищу…' : 'Найти'}
             </button>
-            {barcodeMatch || barcodeError ? <button type="button" className="secondary compact" onClick={clearBarcodeSearch}
-              disabled={barcodeBusy || receivingKey !== null}>Показать все</button> : null}
+            <button type="button" className="secondary compact warehouse-scan-camera-action" disabled={barcodeBusy||receivingKey!==null} onClick={()=>setCameraOpen(true)}>Камера</button>
+            {barcodeMatch || barcodeError || barcodeBusy ? <button type="button" className="secondary compact" onClick={clearBarcodeSearch}
+              disabled={receivingKey !== null}>Показать все</button> : null}
           </form>
+          {cameraOpen?<WarehouseBarcodeCamera onRead={scanFromCamera} onClose={()=>setCameraOpen(false)}/>:null}
           {barcodeError ? <p className="warehouse-receiving-error" role="alert">{barcodeError}</p> : null}
           {barcodeMatch ? <div className="warehouse-receiving-barcode-result" role="status">
-            <strong>{barcodeMatch.productName} · {barcodeMatch.kind==='sku'?'общий SKU':'индивидуальная метка'} · вариант №{barcodeMatch.variantId}</strong>
-            <span>Совпадений среди загруженных: возвратов {returnMatches.length}, обменов {exchangeMatches.length}.</span>
+            <strong>{[barcodeMatch.productName,barcodeMatch.color,barcodeMatch.size].filter(Boolean).join(' · ')}</strong>
             <div className="warehouse-receiving-barcode-switches">
-              <button type="button" className={mode==='return'?'is-active':''} onClick={()=>onModeChange('return')}>Возвраты · {returnMatches.length}</button>
-              <button type="button" className={mode==='exchange'?'is-active':''} onClick={()=>onModeChange('exchange')}>Обмены · {exchangeMatches.length}</button>
+              <button type="button" className={mode==='return'?'is-active':''} onClick={()=>onModeChange('return')}>Возвраты · {returnMatches.length}{barcodePages.return.hasMore?'+':''}</button>
+              <button type="button" className={mode==='exchange'?'is-active':''} onClick={()=>onModeChange('exchange')}>Обмены · {exchangeMatches.length}{barcodePages.exchange.hasMore?'+':''}</button>
             </div>
-            <small>Это только поиск возможных позиций. Штрихкод не подтверждает принадлежность вещи к заказу и не регистрирует физическую метку в новом остатке. Сверьте номер заказа, клиента, характеристики и количество перед приёмкой.</small>
-            {(returnInbox.hasMore || exchangeInbox.hasMore) ? <small>Очередь загружена не полностью: при отсутствии результата загрузите следующие позиции или найдите заказ вручную.</small> : null}
+            <small>Сверьте номер заказа, клиента, характеристики и количество перед приёмкой.</small>
+            {activeBarcodePage.error?<small role="alert">{activeBarcodePage.error}</small>:null}
           </div> : null}
         </section></details>
         {feedback ? <p className="warehouse-receiving-feedback" role="status">{feedback}</p> : null}
@@ -181,7 +239,7 @@ export function WarehouseReceivingWorkspace({
         {visibleItems.length ? <div className="warehouse-receiving-list">
           {visibleItems.map(item => {
             const destination = destinations[item.key] || item.defaultDestination
-            const busy = receivingKey !== null || returnInbox.busy || exchangeInbox.busy
+            const busy = receivingKey !== null || barcodeBusy || returnInbox.busy || exchangeInbox.busy
             return <article key={item.key} className="warehouse-receiving-card">
               <div className="warehouse-receiving-card-main">
                 <div className="warehouse-receiving-product-line">
@@ -218,13 +276,14 @@ export function WarehouseReceivingWorkspace({
             </article>
           })}
         </div> : barcodeMatch
-          ? <div className="warehouse-receiving-empty">Среди загруженных позиций {mode==='return'?'возвратов':'обменов'} нет подтверждённого совпадения SKU и характеристик. Проверьте другую вкладку, загрузите следующую страницу или выберите товар вручную.</div>
+          ? <div className="warehouse-receiving-empty">{activeBarcodePage.error?'Поиск не завершён. Можно повторить или показать все товары.':activeBarcodePage.hasMore?'На этой странице совпадений нет. Проверьте следующие результаты.':'Нет совпадений в ожидающей приёмке. Проверьте другую вкладку или выберите товар вручную.'}</div>
           : !inbox.busy && !inbox.error && inbox.pendingQuantity === 0
           ? <div className="warehouse-receiving-empty">Сейчас нет вещей, ожидающих приёмки по {mode === 'return' ? 'возвратам' : 'обменам'}.</div>
           : null}
         {!allItems.length && !barcodeMatch && !inbox.busy && !inbox.error && inbox.pendingQuantity > 0
           ? <div className="warehouse-receiving-empty">Позиции есть в очереди. Загрузите следующую страницу.</div> : null}
-        {inbox.hasMore && loadedQuantity < Number(inbox.pendingQuantity || 0)
+        {barcodeMatch&&(activeBarcodePage.hasMore||activeBarcodePage.error)?<button type="button" className="secondary warehouse-receiving-more" disabled={barcodeBusy||receivingKey!==null} onClick={()=>void searchMore(mode)}>{barcodeBusy?'Ищу…':activeBarcodePage.error?'Повторить поиск':'Найти ещё'}</button>:null}
+        {!barcodeMatch&&inbox.hasMore
           ? <button type="button" className="secondary warehouse-receiving-more"
               disabled={inbox.busy || receivingKey !== null}
               onClick={() => void (mode === 'return' ? loadReturns(true) : loadExchanges(true))}>

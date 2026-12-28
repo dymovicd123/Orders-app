@@ -6,6 +6,8 @@ import '../../../styles/w13-stock-catalog-browse.css'
 import '../../../styles/w14-simple-stock-controls.css'
 import '../../../styles/w16-stock-source-attention.css'
 import { StockBrowseDetail } from './StockBrowseDetail'
+import { StockOverviewBarcodeFinder } from './StockOverviewBarcodeFinder'
+import { SkuBarcodeButton } from './SkuBarcodeButton'
 import { stockRowHasBalance } from '../stockBrowseLayout'
 
 type PanelContext = Pick<InventoryRenderContext,
@@ -56,6 +58,7 @@ type PanelContext = Pick<InventoryRenderContext,
   | 'submitRoutineCycleCount'
 > & {
   stockB?: boolean
+  barcodeFinderVisible?: boolean
   focusModel?: boolean
   stockReturn?: ReturnType<typeof useStockReturn>
   simpleStockSearch: string
@@ -186,6 +189,16 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                               onChange={(event) => setSimpleStockSearch(event.target.value)} />
                             {simpleStockSearch ? <button type="button" onClick={() => setSimpleStockSearch('')} aria-label="Очистить поиск">×</button> : null}
                           </div>
+                          {ctx.barcodeFinderVisible ? <StockOverviewBarcodeFinder key={simpleStockSource} source={simpleStockSource}
+                            onDetails={match => {
+                              const warehouse=match.source==='warehouse'
+                              void openSimpleStockRowsDetail([{
+                                productId:match.productId,variantId:match.variantId,productName:match.productName,
+                                category:match.category,gender:match.gender,color:match.color,material:match.material,length:match.length,size:match.size,
+                                warehouseQuantity:warehouse?match.physical:0,warehouseReserved:warehouse?match.reserved:0,warehouseAvailable:warehouse?match.free:0,
+                                boutiqueQuantity:warehouse?0:match.physical,boutiqueReserved:warehouse?0:match.reserved,boutiqueAvailable:warehouse?0:match.free,
+                              }],{source:match.source,label:[match.color,match.size].filter(Boolean).join(' · ')||'Вариант'})
+                            }}/> : null}
                           <div className={stockB?'b-filter':'stock-v14-simple-filters'} role="group" aria-label="Какие модели показывать">
                             <button type="button" className={simpleStockAvailabilityFilter === 'withStock' ? 'is-active' : ''}
                               aria-pressed={simpleStockAvailabilityFilter === 'withStock'}
@@ -329,7 +342,7 @@ export function renderInventoryOverviewPanel(ctx: PanelContext) {
                                 }}>Сверить количество</button>
                               </section>
                             ) : null}
-                            <div className="inventory-calm-detail-actions">{simpleStockDetail.aggregate ? <span className="inventory-quick-stocktake-hint">Для сверки откройте конкретный вариант товара.</span> : null}{!simpleStockDetail.aggregate ? <button className="secondary" type="button" onClick={() => openSimpleStockHistory(simpleStockDetail)}>История позиции</button> : null}</div>
+                            <div className="inventory-calm-detail-actions">{simpleStockDetail.aggregate ? <span className="inventory-quick-stocktake-hint">Для сверки откройте конкретный вариант товара.</span> : null}{!simpleStockDetail.aggregate ? <button className="secondary" type="button" onClick={() => openSimpleStockHistory(simpleStockDetail)}>История позиции</button> : null}{ctx.isAdmin && !simpleStockDetail.aggregate && Number(simpleStockDetail.variantId)>0 ? <SkuBarcodeButton key={Number(simpleStockDetail.variantId)} variantId={Number(simpleStockDetail.variantId)} /> : null}</div>
                           </>)}
                         </aside>
                       </div>

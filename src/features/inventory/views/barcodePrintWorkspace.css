@@ -161,3 +161,15 @@
  .barcode-arrival-quantity{grid-area:input}
  .barcode-arrival-quantity input{width:88px}
 }
+
+
+.barcode-scanner-check{border:1px solid var(--border,#d8dce2);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.barcode-scanner-check summary{cursor:pointer;font-size:14px;font-weight:600}
+.barcode-scanner-check-body{display:grid;gap:10px;margin-top:12px;max-width:600px}
+.barcode-scanner-check-body p{margin:0;font-size:13px}
+.barcode-scanner-check-label{background:#fff;color:#111;max-width:320px;padding:12px;border-radius:6px;text-align:center}
+.barcode-scanner-check-label svg{width:100%;height:64px;display:block}
+.barcode-scanner-check-label small{font-family:monospace}
+.barcode-scanner-check-body form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.barcode-scanner-check-body input{flex:1 1 210px;min-width:0}
+.barcode-scanner-check-ok{font-weight:600;color:#20805a}

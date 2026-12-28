@@ -66,3 +66,15 @@ export function nextSharedSkuDraftQuantity(
     throw new Error('Для одного варианта допустимо не больше 999999 шт.')
   return quantity+1
 }
+
+/** Explicit count mode for arrival/correction. Never seed a correction with
+ * the physical stock shown by the system: an untouched draft means zero counted. */
+export function nextCountedOperationQuantity(
+  mode:'arrival'|'manual_set',
+  draft: { quantity?: number; touched?: boolean } | undefined,
+):number {
+  const counted = mode === 'manual_set' && !draft?.touched ? 0 : (draft?.quantity ?? 0)
+  if (!Number.isSafeInteger(counted) || counted < 0 || counted >= 999999)
+    throw new Error('Для одного варианта допустимо не больше 999999 шт.')
+  return counted + 1
+}

@@ -42,12 +42,14 @@ assert(ui.includes("if (mode==='writeoff'||mode==='transfer')")&&
 assert(ui.includes("mode==='manual_set'")&&ui.includes("mode==='arrival'")&&
  ui.includes('Укажите фактический остаток')&&
  ui.includes('Укажите, сколько единиц поступило'),
- 'Stock correction/arrival keep lookup-only and an explicit total')
+ 'Default stock correction/arrival lookup still supports an explicit total')
 assert(ui.includes('scansRef.current.some(unit=>unit.unitId===match.unitId||unit.code===code)')&&
  ui.includes('p.onSave(scannedUnits.map(unit=>unit.code))'),
  'Individual unit de-duplication and atomic backend tracking must stay untouched')
+const scanFunction=ui.slice(ui.indexOf('async function scanOperationUnit('),ui.indexOf('function scanFromCamera('))
 assert(ui.includes("stage==='review'")&&ui.includes("names[mode].action")&&
- ui.includes('Остатки изменятся только после итогового подтверждения'),
+ scanFunction.includes("method:'GET'")&&!scanFunction.includes('p.onSave(')&&
+ ui.includes('p.onSave(scannedUnits.map(unit=>unit.code))'),
  'Scan must only update draft; review and final confirmation are unchanged')
 assert(outbound.includes('prepareOutboundBarcodeStatements')&&
  outbound.includes('row.inventory_source !== fromSource')&&

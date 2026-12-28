@@ -137,3 +137,7 @@ Do not treat secondary readback/history failures as proof that a completed criti
 - CLIENT-ZAMMLER uses the existing Orders/Workshop model and is not roadmap Stage04.
 - Resolver R11/R12/R13 is considered stable; change only for a concrete defect.
 - Full Stage03 Production promotion requires explicit user authorization and fresh reconciliation from current main.
+
+## Отложено: управленческий ОПиУ и распределение расходов (28.12.2026)
+
+Зафиксирован запрос клиента в [issue #1423](https://github.com/dymovicd123/Orders-app/issues/1423). **Не переключаться на реализацию до завершения штрихкодов.** Сохранить дату фактической оплаты и движение ДДС; отдельно выбирать месяц признания расхода или распределять сумму между несколькими месяцами для ОПиУ/чистой прибыли. Пример: оплата упаковки 300 000 ₸ в декабре 2026, по 100 000 ₸ в ОПиУ за декабрь, январь и февраль; выплаченная в декабре зарплата за ноябрь признаётся в ноябре. Все категории/статьи, прежнее поведение по умолчанию, точное суммирование, история изменения распределения, отмена без двойного учёта, детализация/выгрузка. В issue указаны открытые вопросы и текущие точки кода. Реализация не начата.

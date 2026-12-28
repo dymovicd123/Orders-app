@@ -422,6 +422,7 @@ export function renderInventoryStocktakePanel(ctx: PanelContext) {
                         {stocktakeNotice ? <div className="stocktake-inline-notice">{stocktakeNotice}</div> : null}
     
                         {!stocktakeReviewMode ? <StocktakeBarcodeScanner
+                          key={stocktakeSession.id}
                           sessionId={stocktakeSession.id}
                           source={stocktakeSession.source}
                           disabled={stocktakeBusy || stocktakeSavingIds.length > 0 || stocktakeUnsavedCount > 0}

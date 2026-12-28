@@ -5,6 +5,11 @@ on:
     paths:
       - 'src/features/inventory/views/WarehouseReceivingWorkspace.tsx'
       - 'src/features/inventory/views/warehouseReceivingModel.ts'
+      - 'src/features/inventory/views/warehouseReceivingBarcodeClient.ts'
+      - 'worker/domains/pending-receiving-variant.ts'
+      - 'worker/domains/activity.ts'
+      - 'worker/domains/order-exchange-list.ts'
+      - 'scripts/test-warehouse-receiving-barcode-finder-20261117.mjs'
       - 'src/features/inventory/views/warehouseReceiving.css'
       - 'src/features/sections/InventorySection.tsx'
       - 'src/features/sections/OrderReturnsSection.tsx'
@@ -30,6 +35,7 @@ jobs:
       - name: Unified warehouse receiving queue and badge regression
         run: |
           node scripts/test-warehouse-return-exchange-receiving-20261117.mjs
+          node scripts/test-warehouse-receiving-barcode-finder-20261117.mjs
           node scripts/test-return-exchange-physical-receipt-r1.mjs
           node scripts/test-return-v2-immediate-intake-20261114.mjs
           node scripts/test-stage02-post-review-resolver-return-ux.mjs

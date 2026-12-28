@@ -1191,8 +1191,8 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   }
 
   async function onStocktakeBarcodeScan(result: {
-    itemId?: number; variantId?: number; countedQuantity?: number; productName?: string
-    addedItem?: any
+    itemId?: number; variantId?: number; countedQuantity?: number | null; productName?: string
+    addedItem?: any; duplicate?: boolean; resolution?: 'recorded' | 'discarded'
   }) {
     const sessionId = stocktakeSessionIdRef.current
     const itemId = Number(result.itemId)
@@ -1209,6 +1209,22 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
       setStocktakeNotice('Скан сохранён. Эта позиция редактировалась вручную одновременно — проверьте итоговое число перед завершением.')
       return
     }
+    if(result.resolution==='recorded'&&result.addedItem&&Number(result.addedItem.id)===itemId) {
+      const snapshot=result.addedItem
+      if(snapshot.sessionId!==sessionId)throw new Error('Скан относится к другой ревизии.')
+      const value=snapshot.countedQuantity===null?'':String(snapshot.countedQuantity)
+      stocktakeLastPersistedValues.current.set(itemId,value)
+      setStocktakeFacts(current=>({...current,[String(itemId)]:value}))
+      setStocktakeSession(current=>{
+        if(current?.id!==sessionId)return current
+        const rows=current.items||[]
+        const next=rows.some(row=>Number(row.id)===itemId)?rows.map(row=>Number(row.id)===itemId?snapshot:row):[...rows,snapshot]
+        return {...current,items:next,totalItems:next.length,
+          countedCount:next.filter(row=>row.countedQuantity!==null&&row.countedQuantity!==undefined&&row.status!=='pending').length,
+          recountCount:next.filter(row=>row.status==='recount_required').length}
+      })
+      return
+    }
     // The POST is already an atomic persisted count. Patch just one cell;
     // reloading/reordering the whole stocktake on every scan was unnecessarily slow.
     stocktakeLastPersistedValues.current.set(itemId, String(counted))
@@ -1222,7 +1238,9 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
       // counts, unverified blanks and any unsaved manual fields.
       const nextItems = [
         ...prior.map((item: any) => Number(item.id) === itemId
-          ? { ...item, countedQuantity: counted, status: 'counted', countedAt: new Date().toISOString() }
+          ? { ...item, countedQuantity: counted,
+            status: result.duplicate && item.status === 'recount_required' ? 'recount_required' : 'counted',
+            countedAt: result.duplicate ? item.countedAt : new Date().toISOString() }
           : item),
         ...(!exists && result.addedItem && Number(result.addedItem.id) === itemId
           ? [{ ...result.addedItem, countedQuantity: counted, status: 'counted' }]
@@ -2516,6 +2534,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     
               {simpleStockSnapshotReady ? renderInventoryOverviewPanel({
         stockB, stockReturn, focusModel,
+        barcodeFinderVisible: inventoryModuleVisible && activeSector==='inventory' && inventoryPanel==='overview' && !focusModel,
         SmartPickerInput,
         applyQuickStocktake,
         cycleCountBusy,

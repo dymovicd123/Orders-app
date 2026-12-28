@@ -4,6 +4,7 @@ import type { CatalogResponse, CatalogVariantRecord, InventoryResponse } from '.
 import { skuBarcodeForVariantId } from '../../../../shared/barcode-sku.ts'
 import { encodeCode128B } from '../../../../shared/barcode-code128.ts'
 import { paginateBarcodeLabels, MAX_BARCODE_PRINT_LABELS, A4_LABELS_PER_PAGE, type BarcodePrintMode } from './barcodePrintPages'
+import { BarcodeScannerCheck } from './BarcodeScannerCheck'
 import './barcodePrintWorkspace.css'
 
 type Source = 'warehouse' | 'boutique'
@@ -360,6 +361,7 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
         </button>
       </div>
     </div>
+    {!receipt ? <BarcodeScannerCheck/> : null}
     <p className="barcode-workflow-note">
       {receipt
         ? 'Напечатать общие коды можно сейчас или позднее во вкладке «Штрихкоды». Этикетки не изменяют остаток.'
