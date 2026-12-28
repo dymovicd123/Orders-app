@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { DdsDirectoryPanel } from './DdsDirectoryPanel'
+import { DdsExpenseDetails } from './DdsExpenseDetails'
 import { ddsDateLabel, ddsKindLabel, ddsMoney, ddsMonthLabel, ddsSignedAmount, type DdsEntry, type DdsReport } from './ddsTypes'
 import './dds.css'
 
@@ -93,6 +94,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
   const [view,setView]=useState<View>('expenses')
   const [month,setMonth]=useState(()=>currentDay().slice(0,7))
   const [data,setData]=useState<DdsReport|null>(null)
+  const [reportRevision,setReportRevision]=useState(0)
   const [loading,setLoading]=useState(false)
   const [saving,setSaving]=useState(false)
   const [exporting,setExporting]=useState(false)
@@ -126,7 +128,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
       const response=await apiFetch('/api/dds?month='+encodeURIComponent(forMonth))
       const payload=await response.json() as DdsReport & {message?:string}
       if(!response.ok||!payload.ok)throw new Error(payload.message||'Не удалось загрузить ДДС.')
-      if(token===readToken.current){setData(payload);setError('')}
+      if(token===readToken.current){setData(payload);setReportRevision(value=>value+1);setError('')}
     }catch(failure){
       if(token===readToken.current)setError(failure instanceof Error?failure.message:'Не удалось загрузить ДДС.')
     }finally{if(token===readToken.current)setLoading(false)}
@@ -210,7 +212,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
   const insufficientFunds=Boolean(accurate&&integerAmount(expense.amount)&&Number(expense.amount)>accurate.currentBalance)
   const canSaveExpense=Boolean(accurate&&!insufficientFunds&&expense.date&&integerAmount(expense.amount)&&category&&
     category.articles.some(article=>article.active&&article.name===expense.article)&&(!needsComment||expense.comment.trim()))
-  const shownCategories=useMemo(()=>accurate?.categories.filter(group=>group.total!==0)||[],[accurate])
+  const shownCategories=useMemo(()=>accurate?.categories.filter(group=>group.articles.length>0)||[],[accurate])
   const maxCategory=Math.max(1,...shownCategories.map(x=>Math.abs(x.total)))
 
   async function post(path:string,payload:Record<string,unknown>) {
@@ -452,7 +454,7 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
         </div>
 
         <section className="dds-section">
-          <div className="dds-section-title"><div><h3>На что потратили деньги</h3><p>Нажмите категорию, чтобы увидеть отдельные статьи.</p></div>
+          <div className="dds-section-title"><div><h3>На что потратили деньги</h3><p>Раскройте категорию и нажмите «Подробно», чтобы увидеть расходы.</p></div>
             <strong className="dds-report-total">{accurate?ddsMoney(accurate.monthSpent):'—'}</strong></div>
           {!shownCategories.length?<div className="dds-empty"><strong>Расходов пока нет</strong>
             <span>Категории появятся после внесения расходов.</span></div>:
@@ -462,8 +464,11 @@ export function DdsWorkspace({apiFetch,isAdmin}:Props) {
                   <span style={{width:Math.min(100,Math.abs(group.total)/maxCategory*100)+'%'}}/></span></span>
                 <strong className="dds-category-money">{ddsMoney(group.total)}</strong>
                 <span className="dds-category-arrow" aria-hidden="true">⌄</span></summary>
-              <div className="dds-category-articles">{group.articles.map(article=><div key={article.name}>
-                <span>{article.name}</span><strong>{ddsMoney(article.amount)}</strong></div>)}</div>
+              <div className="dds-category-articles">
+                {group.articles.map(article=><DdsExpenseDetails key={reportRevision+':article:'+article.name}
+                  apiFetch={apiFetch} month={month} category={group.name} article={article.name} total={article.amount}/>)}
+                <DdsExpenseDetails key={reportRevision+':all'} apiFetch={apiFetch} month={month} category={group.name} total={group.total}/>
+              </div>
             </details>)}</div>}
           {accurate&&accurate.monthSpent>0&&accurate.categories.some(g=>g.name==='Прочее'&&g.total>accurate.monthSpent*.05)&&
             <p className="dds-warning">На категорию «Прочее» приходится больше 5% расходов. Рекомендуемый ориентир — до 3–5%.</p>}
