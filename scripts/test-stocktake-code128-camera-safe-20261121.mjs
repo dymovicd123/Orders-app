@@ -52,7 +52,9 @@ assert(!camera.includes('decodeFromImageUrl')&&!camera.includes('accept="image/*
   !camera.includes('scanPhoto')&&!camera.includes('photoBusy'),
   'Do not restore user-rejected photo upload fallback')
 assert(!camera.includes('fetch('),'Camera must deliver an input, never issue inventory mutations itself')
-assert(scanner.includes("origin: 'camera' | 'usb' | 'manual'")&&
+const journal=readFileSync('src/features/inventory/stocktakeScanJournal.ts','utf8')
+assert(journal.includes("origin:'camera'|'usb'|'manual'")&&
+  scanner.includes("submitInput(event.currentTarget.value)")&&
   scanner.includes('requestId: crypto.randomUUID()'),
   'Manual and HID entry remain available and idempotency must not change')
 assert(scanner.includes('onScannedRef.current(result)')&&

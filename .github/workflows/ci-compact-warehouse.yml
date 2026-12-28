@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/App.tsx'
       - 'src/styles/197-compact-workspace.css'
+      - 'src/styles/198-mobile-app.css'
       - 'src/features/inventory/views/StockBrowseDetail.tsx'
       - 'src/features/inventory/views/renderInventoryOverviewPanel.tsx'
       - 'src/features/sections/InventorySection.tsx'
