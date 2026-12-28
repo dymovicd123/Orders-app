@@ -139,6 +139,7 @@ try{
     assert.equal(parsed.searchParams.get('includeMovements'),'0')
     assert.equal(parsed.searchParams.get('source'),'boutique')
     if(failure==='network')throw new Error('Offline')
+    if(failure==='invalid-json')return new Response('<html>Gateway error</html>',{status:502})
     const items=failure==='zero'?[]:[{inventorySource:failure==='wrong-source'?'warehouse':'boutique',productId:7,variantId:failure==='wrong-id'?102:101,quantity:-2,reservedQuantity:3,availableQuantity:-5}]
     return Response.json({ok:true,source:'boutique',count:items.length,pageInfo:{cursor:0,hasMore:failure==='partial'},items})
   }
@@ -149,9 +150,11 @@ try{
   foundCode=token; const unit=await loadStockBarcode(token,'boutique',signal)
   assert.equal(unit.unitSource,'warehouse');assert.equal(unit.source,'boutique')
   failure='zero';const zero=await loadStockBarcode(token,'boutique',signal);assert.equal(zero.free,0)
-  for(const f of ['partial','wrong-source','wrong-id','network','retired']){
+  for(const f of ['partial','wrong-source','wrong-id','retired']){
     failure=f;await assert.rejects(loadStockBarcode(token,'boutique',signal))
   }
+  failure='network';await assert.rejects(loadStockBarcode(token,'boutique',signal),/Нет связи с системой/)
+  failure='invalid-json';await assert.rejects(loadStockBarcode(token,'boutique',signal),/Не удалось получить данные/)
   const totalCalls=calls.length
   await assert.rejects(loadStockBarcode(SCANNER_TEST_CODE,'boutique',signal),/не распознан/)
   assert.equal(calls.length,totalCalls,'Invalid codes must not reach the API')

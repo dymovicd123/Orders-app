@@ -23,9 +23,19 @@ function positiveId(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 async function getJson(url: string, signal: AbortSignal) {
-  const response = await fetch(url, { method:'GET', credentials:'same-origin', cache:'no-store', signal })
-  const data = await response.json()
-  if (!response.ok || data?.ok !== true) throw new Error(data?.message || 'Не удалось проверить остаток. Повторите поиск.')
+  let response: Response
+  try {
+    response=await fetch(url, { method:'GET', credentials:'same-origin', cache:'no-store', signal })
+  } catch (cause) {
+    if(signal.aborted)throw cause
+    throw new Error('Нет связи с системой. Повторите поиск.')
+  }
+  let data
+  try { data=await response.json() } catch {
+    throw new Error('Не удалось получить данные. Повторите поиск.')
+  }
+  if (!response.ok || data?.ok !== true) throw new Error(typeof data?.message==='string' && data.message
+    ? data.message : 'Не удалось проверить остаток. Повторите поиск.')
   return data
 }
 
