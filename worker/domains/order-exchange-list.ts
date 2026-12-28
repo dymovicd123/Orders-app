@@ -1,3 +1,4 @@
+import { pendingReceivingVariantFilter } from './pending-receiving-variant.ts'
 import { cleanText, normalizeDate, toInt, upperText } from '../core/text.ts'
 
 export async function listExchanges(db: D1Database, url: URL) {
@@ -9,6 +10,8 @@ export async function listExchanges(db: D1Database, url: URL) {
   const dateTo = cleanText(url.searchParams.get('dateTo'));
   const status = cleanText(url.searchParams.get('status')).toLowerCase();
   const pendingOnly = url.searchParams.get('pendingOnly') === '1';
+  const pendingBarcode=pendingReceivingVariantFilter('exchange',url);
+  if(pendingBarcode){where.push(pendingBarcode.sql);bindings.push(...pendingBarcode.bindings);}
   const where: string[] = [];
   if(url.searchParams.get('salesChannel')==='retail')where.push("o.sales_channel='retail'");
   if(url.searchParams.get('salesChannel')==='wholesale')where.push("o.sales_channel='wholesale'");
@@ -103,8 +106,8 @@ export async function listExchanges(db: D1Database, url: URL) {
      LEFT JOIN inventory_lifecycle_events old_lifecycle ON old_lifecycle.id = (SELECT le.id FROM inventory_lifecycle_events le WHERE le.operation_type = 'exchange' AND le.operation_id = e.id AND le.event_type = 'exchange_old_in' ORDER BY le.id DESC LIMIT 1)
      LEFT JOIN inventory_lifecycle_events new_lifecycle ON new_lifecycle.id = (SELECT le.id FROM inventory_lifecycle_events le WHERE le.operation_type = 'exchange' AND le.operation_id = e.id AND le.event_type = 'exchange_new_out' ORDER BY le.id DESC LIMIT 1)
      ${whereSql}
-     ORDER BY e.exchange_date ${pendingOnly ? 'ASC' : 'DESC'}, e.id ${pendingOnly ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?`
-  ).bind(...bindings, limit, offset).all<Record<string, unknown>>();
+     ORDER BY ${pendingBarcode ? 'e.id ASC' : `e.exchange_date ${pendingOnly ? 'ASC' : 'DESC'}, e.id ${pendingOnly ? 'ASC' : 'DESC'}`} LIMIT ? OFFSET ?`
+  ).bind(...bindings, limit, pendingBarcode ? 0 : offset).all<Record<string, unknown>>();
   const baseRows = result.results || [];
   const pageExchangeIds = baseRows.map((row) => toInt(row.id, 0)).filter(Boolean);
   const exchangeItems = pageExchangeIds.length
@@ -191,6 +194,6 @@ export async function listExchanges(db: D1Database, url: URL) {
     };
   });
   const totalCount = Math.max(0, toInt(summary?.total_count, 0));
-  return { ok: true, count: totalCount, offset, limit, hasMore: offset + rows.length < totalCount,
+  return { ok: true, count: totalCount, offset, limit, hasMore: (pendingBarcode ? 0 : offset) + rows.length < totalCount,
     summary: { activeCount: Math.max(0, toInt(summary?.active_count, 0)), cancelledCount: Math.max(0, toInt(summary?.cancelled_count, 0)), pendingPhysicalQuantity: Math.max(0, toInt(summary?.pending_physical_quantity, 0)) }, exchanges: rows };
 }

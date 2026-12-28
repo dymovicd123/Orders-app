@@ -1,3 +1,4 @@
+import { pendingReceivingVariantFilter } from './pending-receiving-variant.ts'
 // Step 190.6A: structural module extracted from worker/index.ts.
 // Business behavior is intentionally unchanged.
 import { readFinanceChannel } from './finance-channel.ts'
@@ -143,6 +144,8 @@ export async function listReturnHistory(db: D1Database, url: URL) {
   if(url.searchParams.get('salesChannel')==='retail')where.push("o.sales_channel='retail'");
   if(url.searchParams.get('salesChannel')==='wholesale')where.push("o.sales_channel='wholesale'");
   const pendingOnly = url.searchParams.get('pendingOnly') === '1';
+  const pendingBarcode=pendingReceivingVariantFilter('return',url);
+  if(pendingBarcode){where.push(pendingBarcode.sql);bindings.push(...pendingBarcode.bindings);}
   if (pendingOnly) where.push(`COALESCE(r.status,'completed') <> 'cancelled'
     AND EXISTS (SELECT 1 FROM return_items pending_ri WHERE pending_ri.return_id = r.id
       AND pending_ri.physical_tracking = 1 AND pending_ri.physical_received_at IS NULL)
@@ -192,7 +195,7 @@ export async function listReturnHistory(db: D1Database, url: URL) {
        LEFT JOIN managers m ON m.id = COALESCE(r.manager_id, o.manager_id)
        LEFT JOIN customers c ON c.id = o.customer_id
        ${whereSql}
-       ORDER BY r.return_date ${pendingOnly ? 'ASC' : 'DESC'}, r.id ${pendingOnly ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?
+       ORDER BY ${pendingBarcode ? 'r.id ASC' : `r.return_date ${pendingOnly ? 'ASC' : 'DESC'}, r.id ${pendingOnly ? 'ASC' : 'DESC'}`} LIMIT ? OFFSET ?
      )
      SELECT r.id, r.order_id, o.external_id, o.order_date, o.sales_channel, r.return_date, r.amount, r.payment_method, r.status,
             COALESCE(r.comment, '') AS comment, r.cancelled_at, COALESCE(r.cancellation_comment, '') AS cancellation_comment,
@@ -239,7 +242,7 @@ export async function listReturnHistory(db: D1Database, url: URL) {
        SELECT e.id FROM inventory_lifecycle_events e WHERE e.operation_type = 'return' AND e.operation_id = r.id AND e.operation_item_id = ri.id ORDER BY e.id DESC LIMIT 1
      )
      ORDER BY r.return_date DESC, r.id DESC, ri.id ASC`
-  ).bind(...bindings, limit, offset).all<any>();
+  ).bind(...bindings, limit, pendingBarcode ? 0 : offset).all<any>();
 
   const rowsById = new Map<number, any>();
   for (const row of mapSqlRows(result)) {
@@ -310,7 +313,7 @@ export async function listReturnHistory(db: D1Database, url: URL) {
   const rows = Array.from(rowsById.values());
   const totalCount = Math.max(0, toInt(summary?.total_count, 0));
   return {
-    ok: true, count: totalCount, offset, limit, hasMore: offset + rows.length < totalCount,
+    ok: true, count: totalCount, offset, limit, hasMore: (pendingBarcode ? 0 : offset) + rows.length < totalCount,
     summary: { activeCount: Math.max(0, toInt(summary?.active_count, 0)), cancelledCount: Math.max(0, toInt(summary?.cancelled_count, 0)), activeAmount: Number(summary?.active_amount || 0), pendingPhysicalQuantity: Math.max(0, toInt(summary?.pending_physical_quantity, 0)) },
     returns: rows,
   };

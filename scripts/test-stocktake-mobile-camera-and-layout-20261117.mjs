@@ -65,6 +65,7 @@ import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
 import {InventoryUnifiedQuantityWorkspace} from './src/features/inventory/views/InventoryUnifiedQuantityWorkspace'
 import {StocktakeBarcodeScanner} from './src/features/inventory/views/StocktakeBarcodeScanner'
+import {WarehouseReceivingWorkspace} from './src/features/inventory/views/WarehouseReceivingWorkspace'
 import {WarehouseBarcodeCamera} from './src/features/inventory/views/WarehouseBarcodeCamera'
 import {StocktakeCameraScanGate} from './src/features/inventory/stocktakeCameraScanGate'
 import {skuBarcodeForVariantId} from './shared/barcode-sku'
@@ -231,6 +232,48 @@ async function exerciseQueues(){
     await until(()=>document.body.textContent.includes('не учтён и отменён')&&!button('Повторить проверку'),'Resolution did not release pending scan')
     check(saved.size===1&&requests.length===4&&decisions[1]===rejectedId&&decisions[2]===rejectedId,'Fenced scan repeated with a new identity')
     check(!sessionStorage.getItem('orders:stocktake-scan:v1:REV-RESOLVE:warehouse'),'Confirmed resolution journal not cleared')
+    stop()
+    await until(()=>!document.querySelector('.stocktake-barcode-form'),'Resolution fixture did not unmount')
+    // The manual queue deliberately lacks this barcode. The filtered server
+    // response contains orders outside the first page and another tab.
+    const requestLog=[]
+    let received=0
+    const waiting={id:7,operationType:'order_return',status:'completed',externalId:'MANUAL-ONLY',
+      items:[{id:71,productName:'ДРУГОЙ ТОВАР',quantity:1,physicalTracking:true,sourceType:'warehouse',currentVariantId:102}]}
+    const late={id:80,operationType:'order_return',status:'completed',externalId:'OUTSIDE-FIRST-PAGE',
+      items:[{id:801,productName:'ШАПАН',quantity:1,physicalTracking:true,sourceType:'warehouse',currentVariantId:101}]}
+    window.fetch=async(url,options)=>{
+      const u=new URL(url,location.origin);requestLog.push(u)
+      check(options.method==='GET','Barcode receiving attempted a mutation')
+      if(u.pathname==='/api/barcodes/lookup')return json({ok:true,active:true,barcodeType:'sku',barcode:first,physicalUnit:false,variantId:101,productName:'ШАПАН'})
+      check(u.searchParams.get('pendingVariantId')==='101','Receiving search did not send canonical variant filter')
+      if(u.pathname==='/api/returns'){
+        const after=Number(u.searchParams.get('pendingAfterId'))
+        return json({ok:true,hasMore:after===0,returns:after===0?[late]:[{...late,id:90,externalId:'NEXT-MATCH',items:[{...late.items[0],id:901}]}]})
+      }
+      if(u.pathname==='/api/exchanges')return json({ok:true,hasMore:false,exchanges:[]})
+      throw Error('Unexpected receiving route')
+    }
+    function ReceivingFixture(){
+      const [mode,setMode]=useState('return')
+      return React.createElement(WarehouseReceivingWorkspace,{mode,onModeChange:setMode,
+        returnInbox:{rows:[waiting],pendingQuantity:76,hasMore:true,busy:false,error:''},
+        exchangeInbox:{rows:[],pendingQuantity:0,hasMore:false,busy:false,error:''},
+        loadReturns:async()=>{},loadExchanges:async()=>{},receiveItem:async()=>{received++;return true}})
+    }
+    root.render(React.createElement(ReceivingFixture))
+    await until(()=>document.body.textContent.includes('MANUAL-ONLY'),'Manual receiving list not available')
+    const details=document.querySelector('.warehouse-receiving .phone-list-summary');details.open=true
+    const field=document.querySelector('.warehouse-receiving-barcode-form input')
+    typeScan(field,first,'Tab')
+    await until(()=>document.body.textContent.includes('OUTSIDE-FIRST-PAGE'),'SKU search did not reach server-filtered pending candidate')
+    check(!document.body.textContent.includes('MANUAL-ONLY')&&received===0,'Search results polluted the manual list or confirmed receipt')
+    button('Найти ещё').click()
+    await until(()=>document.body.textContent.includes('NEXT-MATCH'),'Cursor page not loaded')
+    check(requestLog.some(u=>u.searchParams.get('pendingAfterId')==='80'),'Second page did not use stable parent cursor')
+    button('Показать все').click()
+    await until(()=>document.body.textContent.includes('MANUAL-ONLY')&&!document.body.textContent.includes('NEXT-MATCH'),'Clearing search did not restore manual queue')
+    check(received===0,'Read-only receiving search performed a physical receipt')
     stop()
   }finally{window.fetch=realFetch}
 }
