@@ -1,10 +1,12 @@
+import { WarehouseBarcodeCamera } from './WarehouseBarcodeCamera'
+import { StocktakeCameraScanGate } from '../stocktakeCameraScanGate'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {usePhone} from '../../../components/mobile/MobileWorkspace'
 import type { ReactNode } from 'react'
 import { displayQuantityInput, previewQuantity, type UnifiedQuantityMode } from '../unifiedOperationMath'
 import { StocktakeProductChoice, StocktakeSizeCountCell } from './StocktakeSharedInputs'
 import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
-import { resolveOperationBarcode, nextSharedSkuDraftQuantity, type OperationBarcodeLookup } from '../operationBarcodeSelection'
+import { resolveOperationBarcode, nextSharedSkuDraftQuantity, nextCountedOperationQuantity, type OperationBarcodeLookup } from '../operationBarcodeSelection'
 import '../../../styles/193-unified-inventory-operations.css'
 
 type Mode = UnifiedQuantityMode | 'transfer'
@@ -105,6 +107,10 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   const observedArrivalCompletion = useRef<string | null>(null)
   const phone=usePhone()
   const [showScanner,setShowScanner]=useState(false)
+  const [cameraOpen,setCameraOpen]=useState(false)
+  const [countScans,setCountScans]=useState(false)
+  const operationGateRef=useRef(new StocktakeCameraScanGate())
+  const correctionUnitsRef=useRef(new Set<string>())
   const [scanCode, setScanCode] = useState('')
   const [matchedSkuId, setMatchedSkuId] = useState<number | null>(null)
   const [skuQuantityDraft, setSkuQuantityDraft] = useState('')
@@ -118,7 +124,11 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   const [scanNotice, setScanNotice] = useState('')
   const scanRunningRef = useRef(false)
   const scansRef = useRef<ScannedUnit[]>([])
+  const scanEpochRef=useRef(0)
   const clearScans = () => {
+    scanEpochRef.current++
+    setCameraOpen(false)
+    operationGateRef.current.reset();correctionUnitsRef.current.clear();
     scansRef.current=[];setScannedUnits([]);setScanCode('');setScanNotice('');setScanError('')
     setMatchedSkuId(null);setSkuQuantityDraft('')
   }
@@ -130,6 +140,9 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   const draftMap = useMemo(() => new Map(draft.filter(item => item.variantId || item.draftKey)
     .map(item => [String(item.draftKey || item.variantId), item])), [draft])
   const allRows = useMemo(() => new Map(groups.flatMap(g => g.rows.map(r => [String(r.variantId), r] as const))), [groups])
+  const draftMapRef=useRef(draftMap)
+  draftMapRef.current=draftMap
+  const continuousScan=mode==='transfer'||mode==='writeoff'||countScans
   const matchedSkuRow = matchedSkuId ? allRows.get(String(matchedSkuId)) : undefined
   const scannedSkuMin = matchedSkuId ? scansRef.current.filter(unit=>unit.variantId===matchedSkuId).length : 0
   const entries = useMemo(() => draft.filter(item => (item.variantId || item.draftKey) &&
@@ -243,20 +256,21 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     setNotice('')
   }
 
-  async function scanOperationUnit() {
-    const raw = scanInputRef.current?.value ?? scanCode
-    if (!raw.trim() || scanRunningRef.current || busy || loading || error || stage==='review') return
+  async function scanOperationUnit(rawOverride?: string) {
+    const raw = rawOverride ?? scanInputRef.current?.value ?? scanCode
+    if (!raw.trim() || scanRunningRef.current || busy || loading || error || stage==='review' || stage==='complete') return
     const code = normalizeWarehouseBarcodeInput(raw)
     if (!code) {setScanError('Штрихкод не распознан. Повторите скан.');scanInputRef.current?.select();return}
     if (matchedSkuId !== null) {setScanError('Сначала примените количество найденного варианта или отмените выбор.');return}
     const context = scanContextRef.current
+    const epoch = scanEpochRef.current
     scanRunningRef.current=true;setScanBusy(true);setScanError('');setScanNotice('')
     try {
       const response=await fetch('/api/barcodes/lookup?code='+encodeURIComponent(code),{
         method:'GET',credentials:'same-origin',cache:'no-store',
       })
       const data=await response.json() as OperationBarcodeLookup
-      if (context !== scanContextRef.current) return
+      if (context !== scanContextRef.current || epoch !== scanEpochRef.current) return
       if (!response.ok) throw new Error(data.message||'Не удалось найти код товара.')
       if (mode==='arrival' && data.barcodeType!=='sku') {
         throw new Error('При приходе сканирование используется только для поиска по общему SKU. Новые вещи приходят без индивидуальных меток; выберите вариант вручную или отсканируйте общий код.')
@@ -270,15 +284,23 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           // One explicit shared SKU scan represents one physical piece only in
           // outbound operations. It edits the draft; no inventory moves until
           // the existing review/confirmation and server-side stock checks.
-          const currentQuantity=int(draftMap.get(String(match.variantId))?.quantity)
+          const currentQuantity=int(draftMapRef.current.get(String(match.variantId))?.quantity)
           const nextQuantity=nextSharedSkuDraftQuantity(mode,currentQuantity)
           if(nextQuantity===null)return
           p.onQuantity(row,String(nextQuantity))
           setMatchedSkuId(null);setSkuQuantityDraft('')
           setSelected(current=>current.includes(group.key)?current:[...current,group.key])
           setCurrent(group.key);setStage('quantities')
-          setScanNotice('Общий SKU: +1 в черновик ('+nextQuantity+' шт.). Для вещей без этикеток количество можно исправить вручную. Остатки изменятся только после итогового подтверждения.')
-          window.requestAnimationFrame(()=>scanInputRef.current?.focus())
+          setScanNotice(row.productName+' · +1 · в операции '+nextQuantity+' шт.')
+          if (rawOverride===undefined) window.requestAnimationFrame(()=>scanInputRef.current?.focus())
+          return
+        }
+        if (countScans && (mode==='arrival'||mode==='manual_set')) {
+          const nextQuantity=nextCountedOperationQuantity(mode,draftMapRef.current.get(String(match.variantId)))
+          p.onQuantity(row,String(nextQuantity))
+          setSelected(current=>current.includes(group.key)?current:[...current,group.key])
+          setCurrent(group.key);setStage('quantities')
+          setScanNotice(row.productName+' · +1 · '+nextQuantity+' шт.')
           return
         }
         setMatchedSkuId(match.variantId)
@@ -296,6 +318,18 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         return
       }
       if (mode==='manual_set') {
+        if (countScans) {
+          if (correctionUnitsRef.current.has(match.unitId)) {
+            setScanNotice('Эта вещь уже учтена.');return
+          }
+          const nextQuantity=nextCountedOperationQuantity(mode,draftMapRef.current.get(String(match.variantId)))
+          p.onQuantity(row,String(nextQuantity))
+          correctionUnitsRef.current.add(match.unitId)
+          setSelected(current=>current.includes(group.key)?current:[...current,group.key])
+          setCurrent(group.key);setStage('quantities')
+          setScanNotice(row.productName+' · +1 · '+nextQuantity+' шт.')
+          return
+        }
         // Individual labels identify a variant here, but only the operator's confirmed
         // final count changes stock. This operation has no physical-unit movement ledger.
         setMatchedSkuId(match.variantId)
@@ -312,7 +346,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       }
       if (scansRef.current.length>=60) throw new Error('Не больше 60 сканированных вещей за операцию.')
       const scannedQty=scansRef.current.filter(unit=>unit.variantId===match.variantId).length
-      const desired=Math.max(int(draftMap.get(String(match.variantId))?.quantity),scannedQty)+1
+      const desired=Math.max(int(draftMapRef.current.get(String(match.variantId))?.quantity),scannedQty)+1
       p.onQuantity(row,String(desired))
       const next=[...scansRef.current,{code,unitId:match.unitId,variantId:match.variantId,name:match.productName||row.productName}]
       scansRef.current=next;setScannedUnits(next)
@@ -320,9 +354,15 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       setSelected(current=>current.includes(group.key)?current:[...current,group.key])
       setCurrent(group.key);setStage('quantities')
       setScanNotice('Индивидуальная вещь учтена в количестве. Проверьте результат перед подтверждением.')
-      window.requestAnimationFrame(()=>scanInputRef.current?.focus())
+      if (rawOverride===undefined) window.requestAnimationFrame(()=>scanInputRef.current?.focus())
     } catch(cause) { setScanError(cause instanceof Error?cause.message:'Не удалось прочитать код.') }
     finally { setScanCode('');setScanBusy(false);scanRunningRef.current=false }
+  }
+
+  function scanFromCamera(found: string) {
+    if (scanRunningRef.current || busy || loading || error || matchedSkuId!==null || stage==='review' || stage==='complete') return false
+    void scanOperationUnit(found)
+    return true
   }
 
   function applySkuQuantity() {
@@ -349,6 +389,8 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   }
 
   function review() {
+    if (scanRunningRef.current) {setNotice('Дождитесь обработки штрихкода.');return}
+    setCameraOpen(false)
     if (mode === 'arrival' && extraArrival.validationError) {setNotice(extraArrival.validationError);return}
     if (matchedSkuId !== null) {setNotice('Сначала примените количество найденного SKU или нажмите «Отмена».');return}
     const mismatch=scannedUnits.find(unit=>int(draftMap.get(String(unit.variantId))?.quantity) <
@@ -424,13 +466,17 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     </div>
 
     {(mode==='transfer'||mode==='writeoff'||mode==='manual_set'||mode==='arrival') && stage!=='review' && stage!=='complete' && <>
-    {phone&&<button className="secondary operation-scan-toggle" type="button" aria-expanded={showScanner} disabled={scanBusy||busy} onClick={()=>setShowScanner(v=>!v)}><strong>Сканировать или ввести код{scannedUnits.length?' · '+scannedUnits.length:''}</strong><span aria-hidden="true">{showScanner?'−':'+'}</span></button>}
+    {phone&&<button className="secondary operation-scan-toggle" type="button" aria-expanded={showScanner} disabled={scanBusy||busy} onClick={()=>{setShowScanner(v=>!v);setCameraOpen(false)}}><strong>Сканирование{scannedUnits.length?' · '+scannedUnits.length:''}</strong><span aria-hidden="true">{showScanner?'−':'+'}</span></button>}
     {(!phone||showScanner)&&<section className="operation-barcode-area" aria-label="Поиск товара по штрихкоду">
       <div className="operation-barcode-head"><strong>Найти товар по штрихкоду</strong><span>Источник: {sourceName(source)}{mode==='manual_set'||mode==='arrival'?'':` · индивидуальных вещей: ${scannedUnits.length}`}</span></div>
+      {(mode==='arrival'||mode==='manual_set')?<div className="operation-scan-modes" role="group" aria-label="Режим сканирования">
+        <button type="button" className={countScans?'secondary compact':'primary compact'} aria-pressed={!countScans} disabled={scanBusy||busy||matchedSkuId!==null} onClick={()=>{setCameraOpen(false);setCountScans(false)}}>Найти товар</button>
+        <button type="button" className={countScans?'primary compact':'secondary compact'} aria-pressed={countScans} disabled={scanBusy||busy||matchedSkuId!==null} onClick={()=>{setCameraOpen(false);setCountScans(true)}}>Считать поштучно</button>
+      </div>:null}
       <details className="operation-help"><summary>Как учитывается сканирование</summary><p className="operation-barcode-explain">{mode==='arrival'
-        ? 'Необязательный поиск по общему SKU для уже маркированных вариантов. Введите количество поступивших вещей самостоятельно. Товары без этикеток выбирайте в обычном списке.'
+        ? 'Поиск находит товар; подсчёт добавляет +1 к количеству прихода. Вещи без этикеток добавляйте вручную.'
         : mode==='manual_set'
-          ? 'Общий SKU и индивидуальная метка только находят вариант. Укажите полный фактический остаток вручную, включая вещи без этикеток. Скан не меняет количество.'
+          ? 'Поиск находит вариант; подсчёт начинает фактическое количество с нуля. Уже введённое фактическое количество можно продолжить считать или исправить вручную.'
           : 'Каждый скан общего SKU добавит +1 только в черновик. Индивидуальная метка также учтёт одну вещь без повтора. Количество всегда можно исправить вручную. Остатки изменятся лишь после подтверждения.'}</p></details>
       <form className="operation-barcode-form" onSubmit={event=>{event.preventDefault();void scanOperationUnit()}}>
         <input ref={scanInputRef} aria-label={mode==='arrival'?'Общий штрихкод SKU для прихода':'Штрихкод товара — общий SKU или индивидуальный'} value={scanCode} onChange={event=>setScanCode(event.target.value)}
@@ -439,11 +485,13 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
               event.preventDefault();void scanOperationUnit()
             }
           }}
-          autoComplete="off" spellCheck={false} placeholder="Отсканируйте или введите код и нажмите Enter" disabled={scanBusy||busy||loading||matchedSkuId!==null}/>
+          autoComplete="off" spellCheck={false} placeholder="Штрихкод" disabled={scanBusy||busy||loading||matchedSkuId!==null}/>
         <button type="submit" className="secondary compact" disabled={scanBusy||busy||loading||matchedSkuId!==null||!scanCode.trim()}>
           {scanBusy?'Ищу…':'Найти по коду'}
         </button>
+        <button type="button" className="secondary compact warehouse-scan-camera-action" disabled={scanBusy||busy||loading||!!error||matchedSkuId!==null} onClick={()=>setCameraOpen(true)}>Камера</button>
       </form>
+      {cameraOpen?<WarehouseBarcodeCamera key={mode+':'+source+':'+targetSource} gate={continuousScan?operationGateRef.current:undefined} busy={scanBusy||busy||loading||!!error} onRead={scanFromCamera} onClose={()=>setCameraOpen(false)} feedback={<>{scanNotice?<div className="stocktake-barcode-notice" role="status">{scanNotice}</div>:null}{scanError?<div className="stocktake-barcode-error" role="alert">{scanError}</div>:null}</>}/>:null}
       {matchedSkuId !== null && <div className="operation-sku-match" role="group" aria-label="Количество найденного варианта">
         {matchedSkuRow ? <>
           <div className="operation-sku-match-info">
@@ -482,9 +530,9 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           }}>Убрать</button>
         </div>)}</div>}
       <small className="operation-tip">{mode==='arrival'
-        ? 'Скан общего SKU только находит вариант. Он не создаёт приход и не добавляет количество. После сохранения можно распечатать этикетки.'
+        ? 'Приход сохраняется только после подтверждения.'
         : mode==='manual_set'
-          ? 'Код используется только для поиска. Не забудьте посчитать вещи без этикеток. Корректировка не создаёт физический учёт меток.'
+          ? 'Фактическое количество включает и вещи без этикеток.'
           : 'Сканированные вещи входят в указанное количество. Остальные можно указать вручную. Никаких изменений остатков до подтверждения.'}</small>
       {scanError&&<div className="stocktake-barcode-error" role="alert">{scanError}</div>}
       {scanNotice&&<div className="stocktake-barcode-notice" role="status">{scanNotice}</div>}
@@ -696,7 +744,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
                           const shortage=Math.max(0,int(row.reservedQuantity)-after)
                           return <StocktakeSizeCountCell key={String(row.variantId)} cellId={row.variantId}
                             size={row.size||'—'} currentQuantity={currentQuantity} value={value}
-                            disabled={busy}
+                            disabled={busy||scanBusy}
                             ariaLabel={activeGroup.productName+' '+color+' '+(row.size||'')+': '+names[mode].input}
                             onChange={raw=>{if(raw!==''&&!/^\d{1,6}$/.test(raw))return;p.onQuantity(row,raw)}}
                             onClear={()=>p.onQuantity(row,'')}>

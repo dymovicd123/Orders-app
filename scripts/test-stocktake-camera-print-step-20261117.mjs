@@ -5,6 +5,7 @@ import { stocktakeFoundSkuPrintReceipt } from '../src/features/inventory/stockta
 const section=readFileSync('src/features/sections/InventorySection.tsx','utf8')
 const panel=readFileSync('src/features/inventory/views/renderInventoryStocktakePanel.tsx','utf8')
 const scanner=readFileSync('src/features/inventory/views/StocktakeBarcodeScanner.tsx','utf8')
+const camera=readFileSync('src/features/inventory/views/WarehouseBarcodeCamera.tsx','utf8')
 const printer=readFileSync('src/features/inventory/views/BarcodePrintWorkspace.tsx','utf8')
 const css=readFileSync('src/styles/w5-checking-ux.css','utf8')
 const cameraCss=readFileSync('src/features/inventory/views/stocktakeBarcodeScanner.css','utf8')
@@ -43,22 +44,20 @@ assert(section.includes('setStocktakePrintSessionId(null)')&&section.includes('s
   'Skipping must clear the print prompt and leave existing confirmed stock untouched')
 assert(css.includes('.stocktake-postcheck-choice')&&css.includes('@media(max-width:600px)'))
 
-assert(scanner.includes("import('@zxing/browser')")&&scanner.includes('BrowserMultiFormatOneDReader'))
-assert(scanner.includes('decodeFromConstraints(')&&scanner.includes("facingMode: { ideal: 'environment' }"))
-assert(scanner.includes('videoRef')&&scanner.includes('playsInline autoPlay muted'))
-assert(scanner.includes("processRef.current(found, 'camera')")&&
-  scanner.includes('gateRef.current.detected(found, now)'),
-  'Camera counts automatically while remaining open and rejects stationary repeated frames')
-const cameraCapture=scanner.slice(scanner.indexOf('const controls = await reader.decodeFromConstraints('),
-  scanner.indexOf('if (cancelled) controls.stop()'))
-assert(!cameraCapture.includes("fetch(")&&!cameraCapture.includes('onScanned(')&&
-  !cameraCapture.includes('onSkuFound(')&&!cameraCapture.includes("method: 'POST'"),
-  'Decoding camera frames must never automatically count an item or change server state')
-assert(scanner.includes('gateRef.current.missing(now)')&&scanner.includes('cameraStopRef.current?.()') &&
-  scanner.includes('stream.getTracks().forEach(track => track.stop())'),
+assert(camera.includes("import('@zxing/browser')")&&camera.includes('BrowserMultiFormatOneDReader'))
+assert(camera.includes('decodeFromConstraints(')&&camera.includes("facingMode: { ideal: 'environment' }"))
+assert(camera.includes('videoRef')&&camera.includes('playsInline autoPlay muted'))
+assert(scanner.includes("onRead={found=>enqueue(found,'camera')}")&&
+  camera.includes('gate.detected(found, now, () => processRef.current(found))'),
+  'Camera uses queued count path and rejects repeated frames')
+assert(!camera.includes("fetch(")&&!camera.includes('onScanned(')&&
+  !camera.includes('onSkuFound(')&&!camera.includes("method: 'POST'"),
+  'Camera is an input adapter, not an independent inventory writer')
+assert(camera.includes('gate?.missing(now)')&&camera.includes('cameraStopRef.current?.()') &&
+  camera.includes('stream.getTracks().forEach(track => track.stop())'),
   'Stationary frames must not be double counted and hardware camera must stop on close')
-assert(scanner.includes("reason === 'NotAllowedError'")&&scanner.includes('откройте систему по HTTPS')&&
-  scanner.includes('Непрерывная камера'),
+assert(camera.includes("reason === 'NotAllowedError'")&&camera.includes('Откройте систему по HTTPS')&&
+  scanner.includes('Открыть камеру'),
   'Permissions, secure context, optional camera and manual fallback must remain explicit')
 assert(scanner.includes("method: 'POST'") && scanner.includes('result.duplicate') &&
   scanner.includes('requestId: attempt.requestId'),

@@ -51,14 +51,14 @@ assert(ui.includes("const match=resolveOperationBarcode(code,data,source)") &&
   'One barcode input must resolve verified shared SKU and individual unit metadata')
 const skuPart=ui.slice(ui.indexOf("if (match.kind==='sku')"),ui.indexOf("if (scansRef.current.some",ui.indexOf("if (match.kind==='sku')")))
 const outbound=skuPart.slice(skuPart.indexOf("if (mode==='writeoff'||mode==='transfer')"),skuPart.indexOf('setMatchedSkuId(match.variantId)'))
-const other=skuPart.slice(skuPart.indexOf('setMatchedSkuId(match.variantId)'))
+const other=skuPart.slice(skuPart.indexOf('setMatchedSkuId(match.variantId)'),skuPart.indexOf("if (mode==='manual_set') {"))
 assert(outbound.includes('nextSharedSkuDraftQuantity(mode,currentQuantity)') &&
   outbound.includes('p.onQuantity(row,String(nextQuantity))') &&
   outbound.includes("setStage('quantities')") && !outbound.includes('setScannedUnits('),
   'Outbound shared SKU increments draft only, without inventing a physical unit')
 assert(other.includes('setMatchedSkuId(match.variantId)') && other.includes("setStage('quantities')") &&
   !other.includes('p.onQuantity(') && !other.includes('setScannedUnits('),
-  'Arrival and correction shared SKU scan only selects the variant')
+  'Arrival and correction default lookup only selects the variant; opt-in counting is tested separately')
 assert(ui.includes('function applySkuQuantity()') &&
   ui.includes('p.onQuantity(matchedSkuRow,String(quantity))') &&
   ui.includes('onSubmit={event=>{event.preventDefault();applySkuQuantity()}}') &&
@@ -79,7 +79,7 @@ assert(ui.includes('stocktake-selective-picker') &&
 assert(ui.includes('role="group" aria-label="Количество найденного варианта"') &&
   ui.includes('По системе в {sourceName(source)') &&
   ui.includes('Каждый скан общего SKU добавит +1 только в черновик') &&
-  ui.includes('Общий SKU и индивидуальная метка только находят вариант') &&
+  ui.includes('Считать поштучно') && ui.includes('Поиск находит вариант; подсчёт начинает фактическое количество с нуля') &&
   ui.includes('Найти по коду'),
   'Scanning must show clear choice, stock and requested quantity in the normal workflow')
 assert(css.includes('.operation-sku-match') && css.includes('@media(max-width:650px)'),

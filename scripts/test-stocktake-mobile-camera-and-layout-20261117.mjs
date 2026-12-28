@@ -24,22 +24,22 @@ for (const code of examples) {
   assert.equal(reader.decode(image).getText(),code,'Actual ZXing must decode the label we print: '+code)
 }
 const scanner=readFileSync('src/features/inventory/views/StocktakeBarcodeScanner.tsx','utf8')
+const camera=readFileSync('src/features/inventory/views/WarehouseBarcodeCamera.tsx','utf8')
 const cameraCss=readFileSync('src/features/inventory/views/stocktakeBarcodeScanner.css','utf8')
 const mobileCss=readFileSync('src/styles/196-mobile-warehouse-20261117.css','utf8')
 const section=readFileSync('src/features/sections/InventorySection.tsx','utf8')
 
-assert(scanner.includes("width: { ideal: 1920 }")&&scanner.includes("height: { ideal: 1080 }"),
+assert(camera.includes("width: { ideal: 1920 }")&&camera.includes("height: { ideal: 1080 }"),
   'Camera should request HD input to decode dense 1D bars from printed paper and displays')
-assert(!scanner.includes('decodeFromImageUrl(url)')&&!scanner.includes('accept="image/*"'),
+assert(!camera.includes('decodeFromImageUrl(url)')&&!camera.includes('accept="image/*"'),
   'User-rejected photo import must not return to the stocktake scanner')
-assert(scanner.includes("processRef.current(found, 'camera')") &&
-  scanner.includes('nextPhysicalItem()')&&scanner.includes("getCapabilities"),
-  'Decoded live camera frames must enter the queued path with deliberate duplicate protection and optional zoom')
-assert(scanner.includes('gateRef.current.detected(found, now)'),
-  'Continuous stationary camera frames cannot count one label twice')
-assert(scanner.includes('cameraStopRef.current?.()')&&scanner.includes('track.stop()'))
-assert(scanner.includes('Камера работает в режиме непрерывного подсчёта')&&scanner.includes('setCameraFeedback'),
-  'Scanner must clearly show continuous camera status')
+assert(scanner.includes("onRead={found=>enqueue(found,'camera')}") &&
+  camera.includes('gate.confirmRepeat(visible.code')&&camera.includes("getCapabilities"),
+  'Decoded live camera frames enter the queued path with deliberate duplicate protection and optional zoom')
+assert(camera.includes('gate.detected(found, now, () => processRef.current(found))'))
+assert(camera.includes('cameraStopRef.current?.()')&&camera.includes('track.stop()'))
+assert(camera.includes('Наведите')&&camera.includes('setCameraFeedback'),
+  'Scanner must clearly show camera status')
 assert(cameraCss.includes('position:fixed;inset:0')&&cameraCss.includes('object-fit:contain'),
   'On phones scanning must get a full-screen uncropped and closable preview')
 assert(mobileCss.includes('.warehouse-w2-primary')&&mobileCss.includes('overflow-x:auto!important')&&

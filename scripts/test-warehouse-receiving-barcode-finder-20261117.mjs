@@ -61,9 +61,10 @@ const ui=readFileSync('src/features/inventory/views/WarehouseReceivingWorkspace.
 const client=readFileSync('src/features/inventory/views/warehouseReceivingBarcodeClient.ts','utf8')
 const unitDomain=readFileSync('worker/domains/barcode-unit-preparation.ts','utf8')
 const types=readFileSync('src/app/types.ts','utf8')
-assert(ui.includes('lookupReceivingBarcode(barcodeInput)') &&
+assert(ui.includes('lookupReceivingBarcode(raw)') &&
   ui.includes('matchingReceivingItems(returnItems,barcodeMatch)') &&
   ui.includes('matchingReceivingItems(exchangeItems,barcodeMatch)'))
+assert(ui.includes('onRead={scanFromCamera}') && ui.includes('void scan(found)'), 'Camera uses the same read-only receiving lookup as manual input')
 assert(client.includes("method:'GET'") && client.includes('/api/barcodes/lookup?code='))
 assert(!client.includes("method:'POST'") && !ui.includes("fetch("),
   'Scanning is GET-only and cannot bypass canonical idempotent receiving action')

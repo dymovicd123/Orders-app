@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
+import { WarehouseBarcodeCamera } from './WarehouseBarcodeCamera'
 import { UnitBarcodePreparation } from './UnitBarcodePreparation'
 import type { ExchangeHistoryEntry, ReturnHistoryEntry } from '../../../app/types'
 import { pendingReturnPhysicalItems, pendingExchangePhysicalItems, matchingReceivingItems, type ReceivingBarcodeIdentity, type PendingPhysicalItem, type ReceivingInbox, type ReceivingKind, type ReceivingDestination, type ReceivePhysicalItem } from './warehouseReceivingModel'
@@ -23,6 +24,7 @@ export function WarehouseReceivingWorkspace({
   const [receivingKey, setReceivingKey] = useState<string | null>(null)
   const [feedback, setFeedback] = useState('')
   const [barcodeInput, setBarcodeInput] = useState('')
+  const [cameraOpen,setCameraOpen] = useState(false)
   const [barcodeMatch, setBarcodeMatch] = useState<ReceivingBarcodeIdentity | null>(null)
   const [barcodeError, setBarcodeError] = useState('')
   const [barcodeBusy, setBarcodeBusy] = useState(false)
@@ -47,14 +49,14 @@ export function WarehouseReceivingWorkspace({
   const refreshAll = async () => {
     await Promise.allSettled([loadReturns(false), loadExchanges(false)])
   }
-  const scan = async () => {
-    if (barcodeBusyRef.current || receivingKey || !barcodeInput.trim()) return
+  const scan = async (raw = barcodeInput) => {
+    if (barcodeBusyRef.current || receivingKey || !raw.trim()) return
     barcodeBusyRef.current=true
     setBarcodeBusy(true)
     setBarcodeError('')
     setBarcodeMatch(null)
     try {
-      const match=await lookupReceivingBarcode(barcodeInput)
+      const match=await lookupReceivingBarcode(raw)
       setBarcodeMatch(match)
       setBarcodeInput('')
     } catch (error) {
@@ -63,6 +65,11 @@ export function WarehouseReceivingWorkspace({
       barcodeBusyRef.current=false
       setBarcodeBusy(false)
     }
+  }
+  const scanFromCamera = (found: string) => {
+    if (barcodeBusyRef.current || receivingKey) return false
+    void scan(found)
+    return true
   }
   const clearBarcodeSearch = () => {
     setBarcodeMatch(null)
@@ -138,7 +145,7 @@ export function WarehouseReceivingWorkspace({
           </div>
           <form className="warehouse-receiving-barcode-form" onSubmit={event=>{event.preventDefault();void scan()}}>
             <input aria-label="Штрихкод ожидаемого товара" autoComplete="off" spellCheck={false}
-              placeholder="Сканируйте или введите код и нажмите Enter"
+              placeholder="Штрихкод"
               value={barcodeInput} onChange={event=>setBarcodeInput(event.target.value)}
               onKeyDown={event=>{
                 if(event.key==='Tab'&&!event.nativeEvent.isComposing&&normalizeWarehouseBarcodeInput(event.currentTarget.value)){
@@ -149,9 +156,11 @@ export function WarehouseReceivingWorkspace({
             <button type="submit" className="secondary compact" disabled={barcodeBusy || receivingKey !== null || !barcodeInput.trim()}>
               {barcodeBusy ? 'Ищу…' : 'Найти'}
             </button>
+            <button type="button" className="secondary compact warehouse-scan-camera-action" disabled={barcodeBusy||receivingKey!==null} onClick={()=>setCameraOpen(true)}>Камера</button>
             {barcodeMatch || barcodeError ? <button type="button" className="secondary compact" onClick={clearBarcodeSearch}
               disabled={barcodeBusy || receivingKey !== null}>Показать все</button> : null}
           </form>
+          {cameraOpen?<WarehouseBarcodeCamera onRead={scanFromCamera} onClose={()=>setCameraOpen(false)}/>:null}
           {barcodeError ? <p className="warehouse-receiving-error" role="alert">{barcodeError}</p> : null}
           {barcodeMatch ? <div className="warehouse-receiving-barcode-result" role="status">
             <strong>{barcodeMatch.productName} · {barcodeMatch.kind==='sku'?'общий SKU':'индивидуальная метка'} · вариант №{barcodeMatch.variantId}</strong>

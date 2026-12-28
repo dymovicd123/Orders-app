@@ -115,17 +115,17 @@ sql.exec("UPDATE inventory_stocktake_sessions SET status='completed' WHERE id='R
 await assert.rejects(scanStocktakeSku(db,'REV-FAST',code,id(10),'admin'),/завершена/)
 assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[])
 
-const gate=new StocktakeCameraScanGate(1900,8)
+const gate=new StocktakeCameraScanGate()
 assert.equal(gate.detected(code,1000),true)
 assert.equal(gate.detected(code,1150),false,'Stationary visible label must not loop')
 gate.missing(1200)
 assert.equal(gate.detected(code,1550),false,'Intermittent frame failures cannot count twice')
 for (let moment=1700;moment<=3300;moment+=200) gate.missing(moment)
-assert.equal(gate.detected(code,3700),true,'Sustained disappearance with many absent frames permits a physically new piece')
+assert.equal(gate.detected(code,3700),false,'Sustained blur is not proof of a new physical piece')
 assert.equal(gate.detected(code,3800),false,'Visible same label cannot count again')
 assert.equal(gate.detected(skuBarcodeForVariantId(102),3830),true,'Different SKU can be read immediately')
-gate.nextPhysicalItem()
-assert.equal(gate.detected(code,3900),true,'Operator may explicitly rearm for another piece of the same shared SKU')
+assert.equal(gate.detected(code,3900),false,'Alternating codes must not re-count a previously seen label')
+assert.equal(gate.confirmRepeat(code,()=>true),true,'Operator may explicitly count another piece of the same shared SKU')
 gate.reset()
 assert.equal(gate.detected(code,4000),true)
 
@@ -136,7 +136,7 @@ const route=readFileSync('worker/index.ts','utf8')
 assert(route.includes('scanStocktakeBarcode(env.DB, sessionId, input.code, input.requestId, actor)'))
 assert(scanner.includes("requestId: crypto.randomUUID()") && scanner.includes('onKeyDown={event =>') &&
   scanner.includes('event.key === \'Enter\'') && scanner.includes('event.key === \'Tab\''))
-assert(scanner.includes('gateRef.current.detected(found, now)') && scanner.includes('processRef.current(found, \'camera\')'))
+assert(scanner.includes('gate={gateRef.current}') && scanner.includes("onRead={found=>enqueue(found,'camera')}"))
 assert(scanner.includes('onScannedRef.current(result)') && scanner.includes("while (queueRef.current.length"),
   'Continuous camera and USB must process without leaving the scan screen')
 assert(!scanner.includes('onSkuFound(') && !scanner.includes("setCameraOpen(false)\n    setBusy"),
