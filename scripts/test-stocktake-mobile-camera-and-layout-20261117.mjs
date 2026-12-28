@@ -49,3 +49,147 @@ assert(section.includes("import '../../styles/196-mobile-warehouse-20261117.css'
 assert(section.includes('stocktakeFoundSkuPrintReceipt(stocktakeSession)'),
   'Mobile changes must not alter already tested post-stocktake label choices')
 console.log('STOCKTAKE_PHONE_SCAN_PASS: photographed canonical SKU, real ZXing decoded printed Code128, 1080p live camera, no photo import, no automatic writes, touch layout')
+
+// Real browser camera acceptance without any equipment or stock endpoint.
+// Canvas.captureStream supplies real live frames; the component still opens a
+// MediaStream through its normal getUserMedia + ZXing Browser reader path.
+const { build } = await import('esbuild')
+const { spawn } = await import('node:child_process')
+const { createServer } = await import('node:http')
+const { mkdtemp, readFile, rm } = await import('node:fs/promises')
+const { tmpdir } = await import('node:os')
+const { join } = await import('node:path')
+const entry = String.raw`
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {WarehouseBarcodeCamera} from './src/features/inventory/views/WarehouseBarcodeCamera'
+import {StocktakeCameraScanGate} from './src/features/inventory/stocktakeCameraScanGate'
+import {skuBarcodeForVariantId} from './shared/barcode-sku'
+import {encodeCode128B} from './shared/barcode-code128'
+
+const root=createRoot(document.getElementById('mount'))
+const gate=new StocktakeCameraScanGate()
+const accepted=[]
+const streams=[]
+const first=skuBarcodeForVariantId(101), second=skuBarcodeForVariantId(102)
+const canvas=document.createElement('canvas')
+canvas.width=1280;canvas.height=720
+const ctx=canvas.getContext('2d')
+let showing=first
+function draw(){
+  ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height)
+  if(!showing)return
+  const label=encodeCode128B(showing),scale=Math.min(6,Math.floor(1100/label.width))
+  const left=Math.floor((canvas.width-label.width*scale)/2)
+  ctx.fillStyle='black'
+  for(const bar of label.bars)ctx.fillRect(left+bar.x*scale,210,bar.width*scale,300)
+}
+const clock=setInterval(draw,70)
+draw()
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function until(check,message,timeout=10000){
+  const end=performance.now()+timeout
+  while(performance.now()<end){if(check())return;await sleep(70)}
+  throw Error(message)
+}
+function check(value,message){if(!value)throw Error(message)}
+function button(text){return [...document.querySelectorAll('button')].find(el=>el.textContent===text)}
+function stop(){root.render(null)}
+let deny=false
+Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>{
+  if(deny)throw new DOMException('Mock permission denied','NotAllowedError')
+  const stream=canvas.captureStream(15);streams.push(stream);return stream
+}})
+const mount=continuous=>root.render(React.createElement(WarehouseBarcodeCamera,{
+  gate:continuous?gate:undefined,onRead:code=>{accepted.push(code);return true},onClose:stop
+}))
+;(async()=>{
+ try {
+  mount(true)
+  await until(()=>accepted.length===1,'First live Code128 frame not decoded')
+  await sleep(500)
+  check(accepted[0]===first&&accepted.length===1,'Stationary label counted twice')
+  const panel=document.querySelector('.stocktake-camera-panel')
+  check(panel&&panel.getBoundingClientRect().width<=innerWidth+1,'Camera panel overflows mobile viewport')
+  showing=null;await sleep(2500);showing=first;await sleep(850)
+  check(accepted.length===1,'Blurred label was counted again')
+  showing=second;await until(()=>accepted.length===2,'Different live label not accepted')
+  showing=first;await until(()=>button('Учесть ещё 1'),'Explicit repeat action not shown')
+  await sleep(350)
+  check(accepted.length===2,'Alternating two previously seen labels counted twice')
+  button('Учесть ещё 1').click()
+  await until(()=>accepted.length===3,'Explicit repeat did not accept the current code')
+  check(accepted[2]===first,'Repeat accepted the wrong visible code')
+  button('Закрыть').click()
+  await until(()=>streams[0]?.getTracks().every(track=>track.readyState==='ended'),'Camera not released on close')
+  showing=second;mount(false)
+  await until(()=>accepted.length===4,'Single-shot camera did not deliver code')
+  await until(()=>streams[1]?.getTracks().every(track=>track.readyState==='ended'),'Single-shot camera did not close')
+  check(accepted[3]===second,'Single-shot code mismatch')
+  deny=true;mount(false)
+  await until(()=>document.body.textContent.includes('Разрешите доступ к камере'),'Camera denial did not show manual fallback')
+  button('Закрыть').click()
+  await until(()=>!document.querySelector('video'),'Camera denial could not be dismissed')
+  window.__warehouseCameraResult={ok:true}
+ } catch(error){window.__warehouseCameraResult={ok:false,message:String(error?.message||error)}}
+ finally{clearInterval(clock);stop();streams.forEach(s=>s.getTracks().forEach(t=>t.stop()))}
+})()
+`
+const bundle=await build({stdin:{contents:entry,resolveDir:process.cwd(),sourcefile:'warehouse-camera-browser.tsx',loader:'tsx'},
+  bundle:true,platform:'browser',jsx:'automatic',format:'iife',write:false,outdir:'camera-fixture'})
+const script=bundle.outputFiles.find(file=>file.path.endsWith('.js'))?.text
+const css=bundle.outputFiles.find(file=>file.path.endsWith('.css'))?.text||''
+assert(script,'Browser bundle must contain camera component')
+const server=createServer((request,response)=>{
+  if(request.url==='/camera.js'){response.setHeader('Content-Type','text/javascript');response.end(script);return}
+  response.setHeader('Content-Type','text/html; charset=utf-8')
+  response.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style><div id="mount"></div><script src="/camera.js"></script>')
+})
+const profile=await mkdtemp(join(tmpdir(),'warehouse-camera-chrome-'))
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+const chrome=process.env.CHROME_BIN||'/usr/bin/google-chrome'
+const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu',
+  '--disable-background-timer-throttling','--disable-renderer-backgrounding','--remote-debugging-port=0',
+  '--user-data-dir='+profile,'--window-size=390,844','http://127.0.0.1:'+server.address().port],{stdio:'ignore'})
+let chromeError
+child.on('error',error=>{chromeError=error})
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+let socket
+try{
+  let port,tab
+  for(let i=0;i<100&&!port;i++){
+    if(chromeError)throw chromeError
+    try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0])}catch{}
+    if(!port)await sleep(100)
+  }
+  assert(port,'Chrome DevTools port unavailable')
+  for(let i=0;i<100&&!tab;i++){
+    const tabs=await fetch('http://127.0.0.1:'+port+'/json/list').then(response=>response.json())
+    tab=tabs.find(item=>item.type==='page'&&item.url.includes('127.0.0.1:'+server.address().port))
+    if(!tab)await sleep(100)
+  }
+  assert(tab,'Camera test browser page unavailable')
+  socket=new WebSocket(tab.webSocketDebuggerUrl)
+  await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true})})
+  let id=0
+  const pending=new Map()
+  socket.addEventListener('message',event=>{
+    const result=JSON.parse(event.data)
+    const handler=pending.get(result.id)
+    if(handler){pending.delete(result.id);handler(result)}
+  })
+  const send=(method,params)=>new Promise(resolve=>{const request=++id;pending.set(request,resolve);socket.send(JSON.stringify({id:request,method,params}))})
+  let result
+  for(let i=0;i<240&&!result;i++){
+    const response=await send('Runtime.evaluate',{expression:'window.__warehouseCameraResult||null',returnByValue:true})
+    result=response.result?.result?.value
+    if(!result)await sleep(200)
+  }
+  assert(result?.ok,'Virtual live camera failed: '+(result?.message||'No acceptance result'))
+  console.log('WAREHOUSE_VIRTUAL_CAMERA_PASS: actual browser media stream + ZXing, blur, alternating codes, explicit repeat, one-shot closure, permission denial')
+}finally{
+  socket?.close()
+  child.kill()
+  server.close()
+  await rm(profile,{recursive:true,force:true}).catch(()=>{})
+}
