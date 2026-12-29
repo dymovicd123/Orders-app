@@ -1,3 +1,4 @@
+import { CountedItems } from './CountedItems'
 import { WarehouseBarcodeCamera } from './WarehouseBarcodeCamera'
 import { StocktakeCameraScanGate } from '../stocktakeCameraScanGate'
 import { OperationBarcodeQueue, type OperationScanEntry } from '../operationBarcodeQueue'
@@ -304,10 +305,11 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       setSelected(current=>current.includes(group.key)?current:[...current,group.key])
       setCurrent(group.key);setStage('quantities')
       succeeded=true
+      if(entry.origin==='camera') {try {navigator.vibrate?.(35)} catch { /* The count already succeeded. */ }}
     } catch(cause) {
       succeeded=false
       if (context===scanContextRef.current && epoch===scanEpochRef.current)
-        setScanError(controller.signal.aborted?'Нет ответа. Повторите поиск.':cause instanceof Error?cause.message:'Не удалось прочитать код.')
+        setScanError(controller.signal.aborted||cause instanceof TypeError?'Нет связи. Повторите проверку без нового скана.':cause instanceof Error?cause.message:'Не удалось прочитать код.')
     } finally {
       window.clearTimeout(timeout)
       if (context===scanContextRef.current && epoch===scanEpochRef.current) {
@@ -331,7 +333,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       if (result==='full') setScanInputError('Очередь заполнена. Дождитесь обработки и повторите последний скан.')
       return false
     }
-    setLastScan(null);setScanInputError('')
+    setLastScan(null);setScanInputError('');setScanNotice('')
     setScanPending(scanQueueRef.current.size)
     return true
   }
@@ -356,10 +358,13 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     const entry=scanQueueRef.current.first()
     if (entry) scanQueueRef.current.finish(entry)
     setScanPending(scanQueueRef.current.size);setScanPaused(false);setScanError('')
+    if (entry) setScanNotice('Пропущен код '+entry.code+'. Количество не изменилось.')
   }
   async function cancelScanQueue() {
     if (scanQueueRef.current.size && !(await p.askActionConfirmation('Очистить только необработанные сканы? Уже введённые количества сохранятся.'))) return
+    const removed=scanQueueRef.current.size
     clearQueuedScans()
+    setScanNotice('Удалено из очереди — '+removed+'. Учтённые позиции сохранены в списке.')
     setScanCode('')
   }
 
@@ -382,7 +387,29 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     setLastScan(null)
     setScanNotice('Последний скан отменён.')
   }
-  const resultLine=last&&!scanPaused&&!scanInputError&&!scanBusy
+  const undoButton=<button className="count-link" type="button" disabled={busy||!!scanPending} onClick={undoScan}>Отменить +1</button>
+  const countRows=entries.map(({row,quantity})=>{
+    const before=int(row.quantity)
+    const outgoing=mode==='transfer'||mode==='writeoff'
+    const shortage=int(row.reservedQuantity)-(outgoing?before-quantity:quantity)
+    const warning=outgoing && quantity>before ? 'Больше остатка на '+(quantity-before)+' шт.'
+      : mode!=='arrival' && shortage>0 ? 'Не хватит для резерва · '+shortage+' шт.' : undefined
+    return {id:String(row.variantId),name:row.productName,quantity,warning,
+      details:[row.color,row.size&&'Размер '+row.size,row.audienceType==='child'&&'Детский',
+        row.gender,row.material,row.length].filter(x=>x&&x!=='СТАНДАРТ').join(' · ')}
+  })
+  const batch = (expanded=false) => changed ? <CountedItems
+    key={scanContextRef.current} rows={countRows} expanded={expanded}
+    extra={mode==='arrival'?extraArrival.rows:0} absolute={mode==='manual_set'}
+    disabled={busy||!!scanPending||scanBusy||loading||!!error}
+    recentId={last ? String(last.row.variantId) : undefined} undo={undoButton}
+    onChange={(id,value)=>{
+      const row=allRows.get(id)
+      if (!row || scanRunningRef.current || scanQueueRef.current.size || busy) return
+      setLastScan(null);setScanNotice('')
+      p.onQuantity(row,value)
+    }}/> : null
+  const resultLine=cameraOpen&&last&&!scanPaused&&!scanInputError&&!scanBusy
     ? <div className="wh-result" role="status">
         <div><strong>{[last.row.productName,last.row.color,last.row.size&&'Размер '+last.row.size].filter(Boolean).join(' · ')}</strong>
         <small>{positionLabel(last.row)} · +1 · {names[mode].input} {last.quantity} шт.</small></div>
@@ -498,24 +525,30 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           }}
           autoComplete="off" spellCheck={false} placeholder="Сканер или ввод кода" disabled={busy||loading||!!error}/>
         {scanCode.trim()&&<button type="submit" className="secondary compact" disabled={busy||loading||!!error}>Добавить +1</button>}
-        <button type="button" className="secondary compact warehouse-scan-camera-action" disabled={scanPending>0||scanBusy||busy||loading||!!error} onClick={()=>{setLastScan(null);setScanNotice('');setScanInputError('');setCameraOpen(true)}}>Камера</button>
+        <button type="button" className="secondary compact warehouse-scan-camera-action" disabled={scanPending>0||scanBusy||busy||loading||!!error} onClick={()=>{setScanNotice('');setScanInputError('');setCameraOpen(true)}}>Камера</button>
       </form>
       <small>{mode==='manual_set'?'Первый скан — 1 шт. Каждый следующий прибавляет 1 к введённому количеству.':'Один скан — 1 шт. Количество можно изменить вручную.'}</small>
-      {scanPending>0&&<div className="operation-scan-queue" role="status">
-        <strong>В очереди: {scanPending}</strong>
-        {scanPaused?<small>Проверка остановлена: {scanQueueRef.current.first()?.code}</small>:<small>{scanBusy?'Обрабатываю…':'Ожидает обработки'}</small>}
+      {scanPending>0&&!cameraOpen&&<div className="operation-scan-queue" role={scanPaused?'alert':'status'}>
+        <strong>{scanPaused?'Скан не учтён':'Обрабатываю сканы'} · в очереди {scanPending}</strong>
+        {scanPaused && <span>{scanQueueRef.current.first()?.code} · {scanError}</span>}
         <div className="operation-scan-queue-actions">
           {scanPaused&&<><button type="button" className="secondary compact" onClick={()=>{setScanPaused(false);setScanError('')}}>Повторить</button><button type="button" className="secondary compact" onClick={skipFailedScan}>Пропустить код</button></>}
           <button type="button" className="secondary compact" onClick={()=>void cancelScanQueue()}>Очистить очередь</button>
         </div>
       </div>}
-      {scanInputError&&<div className="stocktake-barcode-error" role="alert">{scanInputError}</div>}
+      {!cameraOpen&&scanInputError&&<div className="stocktake-barcode-error" role="alert">{scanInputError}</div>}
       {cameraOpen?<WarehouseBarcodeCamera key={mode+':'+source+':'+targetSource} gate={operationGateRef.current} busy={scanPending>0||scanBusy||busy||loading||!!error} onRead={scanFromCamera} onClose={()=>setCameraOpen(false)}
-          title={names[mode].title+' · '+unitTotal+' шт.'}
-          feedback={<>{resultLine}{scanNotice&&<div role="status">{scanNotice}</div>}{(scanError||scanInputError)&&<div className="stocktake-barcode-error" role="alert">{scanError||scanInputError}</div>}{scanPaused?<button type="button" className="secondary compact" onClick={()=>setCameraOpen(false)}>Проверить очередь</button>:null}</>}/>:null}
-      {!cameraOpen&&resultLine}
-      {scanError&&<div className="stocktake-barcode-error" role="alert">{scanError}</div>}
-      {scanNotice&&<div className="stocktake-barcode-notice" role="status">{scanNotice}</div>}
+          title={names[mode].title+' · '+unitTotal+' шт.'} batch={batch(true)} paused={scanPaused}
+          feedback={<>{resultLine}
+            {scanNotice&&<div role="status">{scanNotice}</div>}
+            {(scanError||scanInputError)&&<div className="stocktake-barcode-error" role="alert">{scanError||scanInputError}</div>}
+            {scanPaused&&<div className="operation-scan-queue-actions">
+              <button type="button" className="primary compact" onClick={()=>{setScanPaused(false);setScanError('')}}>Повторить</button>
+              <button type="button" className="secondary compact" onClick={skipFailedScan}>Пропустить код</button>
+            </div>}
+          </>}/>:null}
+      {!cameraOpen&&scanNotice&&<div className="stocktake-barcode-notice" role="status">{scanNotice}</div>}
+      {!cameraOpen&&batch()}
     </section>}
     {!loading && !error && (stage === 'select' ? <>
       <section className="stocktake-e-start stocktake-e-start-v5">
@@ -668,7 +701,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
                           const shortage=Math.max(0,int(row.reservedQuantity)-after)
                           return <StocktakeSizeCountCell key={String(row.variantId)} cellId={row.variantId}
                             size={row.size||'—'} currentQuantity={currentQuantity} value={value}
-                            disabled={busy||scanBusy}
+                            disabled={busy||scanBusy||!!scanPending}
                             ariaLabel={activeGroup.productName+' '+color+' '+(row.size||'')+': '+names[mode].input+' · '+names[mode].detail}
                             onChange={raw=>{
                               if(raw!==''&&!/^\d{1,6}$/.test(raw))return

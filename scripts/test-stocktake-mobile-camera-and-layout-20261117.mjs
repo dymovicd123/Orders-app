@@ -153,6 +153,19 @@ async function exerciseQueues(){
     stop()
     await until(()=>!document.querySelector('.operation-barcode-form'),'Operation fixture did not unmount')
 
+    showing=first;fail=true
+    root.render(React.createElement(OperationFixture))
+    await until(()=>button('Камера'),'Camera action missing')
+    button('Камера').click()
+    await until(()=>document.querySelector('.stocktake-camera-panel [role="alert"]')&&button('Повторить'),'Camera failure hidden behind busy state')
+    check(!observedQuantity,'Failed camera lookup affected total')
+    button('Повторить').click()
+    await until(()=>observedQuantity===1,'Retry in camera did not count exactly once')
+    button('Закрыть').click()
+    await until(()=>!document.querySelector('video'),'Camera not released')
+    stop()
+    await until(()=>!document.querySelector('.operation-barcode-form'),'Camera fixture did not close')
+
     // Real components, two sizes, no forced focus back to the barcode input.
     window.fetch=async(url,opts)=>{
       check(opts.method==='GET'&&url.startsWith('/api/barcodes/lookup?code='),'Unexpected write')
@@ -187,9 +200,39 @@ async function exerciseQueues(){
       await until(()=>sizes[0].value==='4','Scan did not extend manual count')
       button('Отменить +1').click()
       await until(()=>sizes[0].value==='3','Undo must restore handwritten total')
-      check(saves===0,'Scanning or undo committed stock')
+      button('Показать позиции')?.click()
+      const step=(size,sign)=>document.querySelector('.count-adjust button[aria-label^="'+sign+'"][aria-label*="Размер '+size+'"]')
+      await until(()=>step('50','Минус'),'Missing batch adjustment')
+      step('50','Минус').click()
+      await until(()=>sizes[1].value===(mode==='manual_set'?'0':''),'Wrong zero handling: '+mode)
+      if(mode==='manual_set'){
+        button('Снять отметку').click()
+        await until(()=>sizes[1].value==='','Clear should leave stock untouched')
+      }
+      step('48','Плюс').click()
+      await until(()=>sizes[0].value==='4','Adjustment must update manual grid')
+      check(saves===0,'Scanning, adjustment or undo committed stock')
       stop();await until(()=>!document.querySelector('.operation-barcode-form'),'Operation did not close')
     }
+
+    window.fetch=async()=>json({ok:true,total:0})
+    function RevisionFacts(){
+      const [facts,change]=useState({'1':'1','2':''})
+      return React.createElement(StocktakeBarcodeScanner,{
+        sessionId:'REV-BATCH',source:'warehouse',disabled:false,items:[{...row,id:1,status:'counted'},{...row,id:2,size:'50'}],
+        facts,correct:(id,v)=>change(old=>({...old,[id]:v})),onScanned:noop
+      })
+    }
+    root.render(React.createElement(RevisionFacts))
+    await until(()=>button('Показать позиции'),'Manual revision count missing')
+    button('Показать позиции').click()
+    await until(()=>document.querySelector('.count-adjust button'),'Revision adjustment missing')
+    document.querySelector('.count-adjust button').click()
+    await until(()=>button('Снять отметку')&&document.querySelector('.wh-line').innerText.includes('0 шт.'),'Revision zero not retained')
+    button('Снять отметку').click()
+    await until(()=>!document.querySelector('.count-batch'),'Cleared revision row retained')
+    stop()
+    await until(()=>!document.querySelector('.stocktake-barcode-form'),'Revision facts still mounted')
 
     const sent=[];const recorded=new Set();let unblock,reflected=0
     window.fetch=async(url,options)=>{
@@ -399,6 +442,7 @@ function slide(input,value){
   flushSync(()=>{set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))})
 }
 const mount=continuous=>root.render(React.createElement(WarehouseBarcodeCamera,{
+  batch:continuous?React.createElement('div',{},'Позиции'):null,title:'Проверка',
   gate:continuous?gate:undefined,onRead:code=>{accepted.push(code);return true},onClose:stop
 }))
 ;(async()=>{
@@ -428,7 +472,12 @@ const mount=continuous=>root.render(React.createElement(WarehouseBarcodeCamera,{
   check(panel&&panel.getBoundingClientRect().width<=innerWidth+1,'Camera panel overflows mobile viewport')
   showing=null;await sleep(2500);showing=first;await sleep(850)
   check(accepted.length===1,'Blurred label was counted again')
-  showing=second;await until(()=>accepted.length===2,'Different live label not accepted')
+  button('Показать позиции').click()
+  await until(()=>document.querySelector('.count-dialog[open]'),'Review dialog missing')
+  showing=second;await sleep(850)
+  check(accepted.length===1,'Camera counted a label behind the review dialog')
+  button('Продолжить сканирование').click()
+  await until(()=>accepted.length===2,'Different live label not accepted')
   showing=first;await sleep(850);await until(()=>button('Учесть ещё 1'),'Explicit repeat action not shown')
   check(accepted.length===2,'Alternating two previously seen labels counted twice')
   button('Учесть ещё 1').click()
@@ -462,6 +511,7 @@ const mount=continuous=>root.render(React.createElement(WarehouseBarcodeCamera,{
   await until(()=>document.body.textContent.includes('Разрешите доступ к камере'),'Camera denial did not show manual fallback')
   button('Закрыть').click()
   await until(()=>!document.querySelector('video'),'Camera denial could not be dismissed')
+  deny=false
   await exerciseQueues()
   window.__warehouseCameraResult={ok:true}
  } catch(error){window.__warehouseCameraResult={ok:false,message:String(error?.message||error)}}

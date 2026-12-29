@@ -74,7 +74,7 @@ export function StockOverviewBarcodeFinder({source,onDetails}: Props) {
 
   useWarehouseScanner(area,!camera,raw=>{setOpen(true);search(raw)},source)
   return <section ref={area} className="stock-overview-barcode"  aria-label="Поиск остатка по штрихкоду">
-    <div className="stock-overview-scan-actions"><button type="button" className="secondary compact stock-overview-scan-toggle" aria-expanded={open} onClick={toggle}>
+    <div className="stock-overview-scan-actions"><strong>Проверить остаток</strong><button type="button" className="secondary compact stock-overview-scan-toggle" aria-expanded={open} onClick={toggle}>
       {open?'Закрыть сканирование':'Сканировать штрихкод'}
     </button>
     {!open&&<button className="secondary compact" type="button" onClick={()=>{setOpen(true);setCamera(true)}}>Камера</button>}</div>

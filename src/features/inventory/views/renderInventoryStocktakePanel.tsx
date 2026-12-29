@@ -407,13 +407,13 @@ export function renderInventoryStocktakePanel(ctx: PanelContext) {
                             <p>Начата {formatStocktakeMoment(stocktakeSession.startedAt)}</p>
                           </div>
                           <div className="stocktake-e-save-state">
-                            <strong>{stocktakeSavingIds.length ? 'Сохраняю изменения…' : stocktakeUnsavedCount ? `Ждут сохранения: ${stocktakeUnsavedCount}` : 'Всё сохранено ✓'}</strong>
-                            <span>{stocktakeSavingIds.length || stocktakeUnsavedCount ? 'Дождитесь сохранения перед проверкой результата или выходом.' : 'Можно выйти и вернуться позже — прогресс не потеряется.'}</span>
+                            <strong>{stocktakeScannerBusy ? 'Проверяю сканы…' : stocktakeSavingIds.length ? 'Сохраняю изменения…' : stocktakeUnsavedCount ? `Ждут сохранения: ${stocktakeUnsavedCount}` : 'Всё сохранено ✓'}</strong>
+                            <span>{stocktakeScannerBusy || stocktakeSavingIds.length || stocktakeUnsavedCount ? 'Дождитесь сохранения перед проверкой результата или выходом.' : 'Можно выйти и вернуться позже — прогресс не потеряется.'}</span>
                           </div>
                           <div className="stocktake-e-head-actions-wrap">
                             <div className="stocktake-e-head-actions">
                               <button className="secondary compact" type="button" onClick={printInventoryStocktakePdf}>Печатный лист</button>
-                              <button className="secondary compact danger stocktake-cancel-button" type="button" disabled={stocktakeBusy} onClick={() => void discardStocktake()}>Отменить проверку</button>
+                              <button className="secondary compact danger stocktake-cancel-button" type="button" disabled={stocktakeBusy || stocktakeScannerBusy} onClick={() => void discardStocktake()}>Отменить проверку</button>
                             </div>
                             <small>Отмена закроет эту проверку без изменения остатков. Чтобы продолжить позже, просто выйдите из раздела.</small>
                           </div>
@@ -521,7 +521,7 @@ export function renderInventoryStocktakePanel(ctx: PanelContext) {
                                                           return (
                                                             <StocktakeSizeCountCell stocktakeField cellId={row.id} size={row.size || '—'}
                                                               currentQuantity={Number(row.currentQuantity ?? row.baselineQuantity ?? 0)} value={raw}
-                                                              stateClass={`${saving ? 'is-saving' : ''} ${recount ? 'needs-recount' : ''}`}
+                                                              disabled={stocktakeScannerBusy} stateClass={`${saving ? 'is-saving' : ''} ${recount ? 'needs-recount' : ''}`}
                                                               ariaLabel={`${currentStocktakeGroup.productName} ${color} ${row.size || ''}: фактическое количество`}
                                                               onChange={(value) => setStocktakeFact(Number(row.id), value)}
                                                               onClear={() => setStocktakeFact(Number(row.id), '')}
@@ -676,7 +676,7 @@ export function renderInventoryStocktakePanel(ctx: PanelContext) {
                             ) : <div className="stocktake-review-empty">Фактическое количество совпало с учётом по всем позициям.</div>}
     
                             <div className="stocktake-e-review-actions">
-                              <div><strong>{stocktakeSourceTitle(stocktakeSession.source)} · вручную введено {stocktakeProgress.filled} из {stocktakeProgress.total}</strong><span>Введённые факты будут применены только если остаток не изменился после подсчёта. Пустые позиции возьмут актуальное системное количество на момент завершения; частичного применения не будет.</span></div>
+                              <div><strong>{stocktakeSourceTitle(stocktakeSession.source)} · заполнено {stocktakeProgress.filled} из {stocktakeProgress.total}</strong><span>Введённые факты будут применены только если остаток не изменился после подсчёта. Пустые позиции возьмут актуальное системное количество на момент завершения; частичного применения не будет.</span></div>
                               <button className="primary stocktake-finish-button" type="button" disabled={stocktakeBusy || stocktakeSavingIds.length > 0 || stocktakeUnsavedCount > 0} onClick={() => void applyStocktake()}>{stocktakeBusy ? 'Проверяю и сохраняю…' : stocktakeProgress.differences ? `Сохранить изменения и завершить · ${stocktakeProgress.differences}` : 'Завершить проверку'}</button>
                             </div>
                           </section>

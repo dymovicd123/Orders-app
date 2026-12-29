@@ -10,14 +10,20 @@ import './stocktakeBarcodeScanner.css'
 type Props = {
   onRead: (code: string) => boolean
   onClose: () => void
-  /** Only stocktakes use continuous scanning; other operations use one explicit camera opening per selection. */
+  /** A gate enables continuous counting. Searches close after one read. */
   gate?: StocktakeCameraScanGate
   busy?: boolean
   title?: string
   feedback?: ReactNode
+  batch?: ReactNode
+  paused?: boolean
 }
 
-export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, feedback, title }: Props) {
+export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, feedback, title, batch, paused = false }: Props) {
+  const [reviewing,setReviewing] = useState(false)
+  const reviewRef = useRef<HTMLDialogElement>(null)
+  const pausedRef = useRef(paused)
+  pausedRef.current = paused
   const videoRef = useRef<HTMLVideoElement>(null)
   const cameraStopRef = useRef<(() => void) | null>(null)
   const cameraTrackRef = useRef<WarehouseCameraTrack | null>(null)
@@ -135,6 +141,7 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
           (result,decodeError) => {
             if (cancelled || singleReadRef.current) return
             if (document.hidden || !video.getClientRects().length) { closeRef.current(); return }
+            if (reviewRef.current?.open || pausedRef.current) return
             const now = performance.now()
             const found = result ? normalizeWarehouseBarcodeInput(result.getText()) : null
             if (!found) {
@@ -281,7 +288,7 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
 
   function confirmRepeat() {
     const visible = lastVisibleRef.current
-    if (!gate || busyRef.current || !visible || visible.code !== repeatCode || performance.now()-visible.at>900) {
+    if (!gate || reviewRef.current?.open || pausedRef.current || busyRef.current || !visible || visible.code !== repeatCode || performance.now()-visible.at>900) {
       setCameraFeedback('Наведите камеру на следующую вещь с таким же кодом.')
       return
     }
@@ -300,12 +307,27 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
         onClick={()=>void refocus()}/>
       <div className="stocktake-camera-guide" style={guideWidth?{width:guideWidth}:undefined} aria-hidden="true"/>
     </div>
-    {!cameraError?<div className="stocktake-camera-feedback" role="status">{cameraStarting?'Запускаю камеру…':busy?'Обрабатываю…':repeatCode?(variantIdFromSkuBarcode(repeatCode)!==null?'Этот код уже сканировали. Ещё одна вещь?':'Эту метку уже сканировали. Повтор не увеличит количество.'):cameraFeedback}</div>:null}
-    {busy?null:feedback}
+    {!cameraError&&!paused?<div className="stocktake-camera-feedback" role="status">{cameraStarting?'Запускаю камеру…':busy?'Обрабатываю…':repeatCode?(variantIdFromSkuBarcode(repeatCode)!==null?'Этот код уже сканировали. Ещё одна вещь?':'Эту метку уже сканировали. Повтор не увеличит количество.'):cameraFeedback}</div>:null}
+    {busy && !paused ? null : feedback}
+    {gate && <>
+      {batch && !paused && <button type="button" className="secondary compact count-view" disabled={busy} onClick={()=>{
+        lastVisibleRef.current=null
+        setRepeatCode('')
+        setCameraFeedback('Наведите камеру на этикетку')
+        setReviewing(true)
+        reviewRef.current?.showModal()
+      }}>Показать позиции</button>}
+      <dialog className="count-dialog" ref={reviewRef} onClose={()=>setReviewing(false)} aria-label="Список подсчёта">
+        <strong>{title}</strong>
+        <small> · Сканирование на паузе</small>
+        {reviewing && (batch || <p>Список пуст</p>)}
+        <button type="button" className="primary" onClick={()=>reviewRef.current?.close()}>Продолжить сканирование</button>
+      </dialog>
+    </>}
     {focusMessage?<small className="stocktake-camera-hint" role="status">{focusMessage}</small>:null}
     {cameraError?<div className="stocktake-barcode-error" role="alert">{cameraError}</div>:null}
     <div className="stocktake-camera-controls">
-      {gate && repeatCode && !busy?<button className="primary compact" type="button" onClick={confirmRepeat}>{variantIdFromSkuBarcode(repeatCode)!==null?'Учесть ещё 1':'Проверить снова'}</button>:null}
+      {gate && repeatCode && !busy && !paused?<button className="primary compact" type="button" onClick={confirmRepeat}>{variantIdFromSkuBarcode(repeatCode)!==null?'Учесть ещё 1':'Проверить снова'}</button>:null}
       <div className="stocktake-camera-actions">
         {focusModes.some(mode=>mode==='continuous'||mode==='single-shot')?<button className="secondary compact" type="button"
           disabled={cameraStarting||focusBusy} onClick={()=>void refocus()}>{focusBusy?'Фокусировка…':'Навести резкость'}</button>:null}

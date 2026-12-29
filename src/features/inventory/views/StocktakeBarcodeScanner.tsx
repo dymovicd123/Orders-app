@@ -1,3 +1,4 @@
+import { CountedItems } from './CountedItems'
 import { isOldLabel, replaceLabel, useWarehouseScanner } from '../useWarehouseScanner'
 import './warehouseScan.css'
 import { useEffect, useRef, useState } from 'react'
@@ -355,12 +356,30 @@ export function StocktakeBarcodeScanner({
   const undo=recent&&correct&&!disabled&&!pendingCount&&!busy&&!retryPending&&facts?.[String(recent.id)]===String(recent.count)
     ? <button type="button" className="secondary compact" onClick={()=>{
         if(queueRef.current.length||busyRef.current||disabledRef.current)return
-        setCameraOpen(false);setRecent(null);setNotice('Последний скан отменён в подсчёте.')
+        setRecent(null);setNotice('Последний скан отменён в подсчёте.')
         correct(recent.id,recent.previous)
       }}>Отменить +1</button> : null
+  const rows = (items || []).flatMap(row=>{
+    const value=facts?.[String(row.id)]
+    if (value===undefined || value==='') return []
+    const locked=row.status==='recount_required'
+    return [{id:String(row.id),name:row.productName,quantity:Number(value),locked,
+      details:[row.color,row.size&&'Размер '+row.size,row.category==='child'&&'Детский',row.gender,
+        row.material,row.length].filter(v=>v&&v!=='СТАНДАРТ').join(' · '),
+      warning:locked?'Нужен повторный подсчёт':undefined}]
+  })
+  const pieces=rows.reduce((sum,item)=>sum+item.quantity,0)
+  const batch = (expanded=false) => rows.length ? <CountedItems rows={rows} absolute expanded={expanded}
+    recentId={recent && recentCount===String(recent.count)?String(recent.id):undefined} undo={undo}
+    disabled={disabled||busy||retryPending||!!pendingCount||!correct}
+    onChange={(id,value)=>{
+      if(queueRef.current.length||busyRef.current||disabledRef.current||!correct)return
+      setRecent(null);setNotice('')
+      correct(Number(id),value)
+    }}/> : null
   return <section ref={area} className="stocktake-barcode-scanner wh-scan" aria-label="Подсчёт по штрихкоду">
     <div className="wh-line"><strong>Считать по штрихкоду</strong>
-      <span>{facts?'Учтено · '+Object.values(facts).reduce((sum,v)=>sum+(Number(v)||0),0)+' шт.':total===null?'':'Сканов: '+total}</span>
+      <span>{facts?'Учтено · '+pieces+' шт.':total===null?'':'Сканов: '+total}</span>
     </div>
     <form onSubmit={event => { event.preventDefault(); submitInput(inputRef.current?.value ?? code) }}
       className="stocktake-barcode-form wh-entry">
@@ -380,7 +399,7 @@ export function StocktakeBarcodeScanner({
       {code.trim()&&<button type="submit" className="secondary compact" disabled={disabled || retryPending}>Учесть +1</button>}
       <button type="button" className="secondary compact stocktake-camera-toggle"
         disabled={disabled || retryPending} aria-expanded={cameraOpen}
-        onClick={() => {if(!cameraOpen){setRecent(null);setNotice('');setError('')}setCameraOpen(open => !open)}}>
+        onClick={() => {if(!cameraOpen){setError('')}setCameraOpen(open => !open)}}>
         {cameraOpen ? 'Закрыть камеру' : 'Открыть камеру'}
       </button>
     </form>
@@ -405,16 +424,19 @@ export function StocktakeBarcodeScanner({
       </> : <button type="button" className="secondary compact" disabled={busy||disabled} onClick={()=>setConfirmResolution(true)}>Разрешить без повторного скана</button>}
     </div>:null}
     {retryPending && queueRef.current.some(attempt=>!attempt.previouslyUnknown) ? <button type="button" className="secondary compact" disabled={busy} onClick={discardUnsent}>Удалить неотправленные сканы</button>:null}
-    {cameraOpen && !disabled ? <WarehouseBarcodeCamera gate={gateRef.current} onRead={found=>enqueue(found,'camera')}
-      onClose={()=>setCameraOpen(false)} busy={busy}
+    {cameraOpen ? <WarehouseBarcodeCamera gate={gateRef.current} onRead={found=>enqueue(found,'camera')}
+      onClose={()=>setCameraOpen(false)} busy={busy||disabled} paused={disabled}
+      title={'Ревизия · '+pieces+' шт.'} batch={batch(true)}
       feedback={<>
+        {disabled && <div role="status">Сохраняю количество…</div>}
         {notice ? <div className="wh-result" role="status"><strong>{notice}</strong>{undo}</div> : null}
         {error ? <div className="stocktake-barcode-error" role="alert">{error}</div> : null}
       </>}/> : null}
     <small>Один скан — 1 шт. Вручную укажите итог вместе с вещами без этикеток.</small>
-    {disabled ? <small>Пока сохраняется ручной ввод, новые сканы приостановлены.</small> : null}
+    {disabled && !cameraOpen ? <small>Пока сохраняется ручной ввод, новые сканы приостановлены.</small> : null}
     {busy && !cameraOpen ? <small>Обрабатываю сканы…</small> : null}
-    {(!cameraOpen || disabled) && notice ? <div className="wh-result" role="status"><strong>{notice}</strong>{undo}</div> : null}
-    {(!cameraOpen || disabled) && error ? <div className="stocktake-barcode-error" role="alert">{error}</div> : null}
+    {!cameraOpen && notice && (!recent || !rows.length) ? <div className="wh-result" role="status"><strong>{notice}</strong>{undo}</div> : null}
+    {!cameraOpen && batch()}
+    {!cameraOpen && error ? <div className="stocktake-barcode-error" role="alert">{error}</div> : null}
   </section>
 }

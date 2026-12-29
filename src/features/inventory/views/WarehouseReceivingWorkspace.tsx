@@ -189,7 +189,7 @@ export function WarehouseReceivingWorkspace({
           <p>Подтверждайте только полученные вещи. Остаток изменится после приёмки.</p>
         </div>
         <section ref={area} className="wh-scan" aria-label="Поиск ожидающей приёмки по штрихкоду">
-          <div className="wh-line"><strong>Найти по штрихкоду</strong></div>
+          <div className="wh-line"><strong>{mode==='return'?'Найти возврат по штрихкоду':'Найти обмен по штрихкоду'}</strong></div>
           <form className="warehouse-receiving-barcode-form wh-entry" onSubmit={event=>{event.preventDefault();void scan()}}>
             <input aria-label="Штрихкод ожидаемого товара" autoComplete="off" spellCheck={false}
               placeholder="Сканер или ввод кода"
@@ -207,7 +207,7 @@ export function WarehouseReceivingWorkspace({
             {barcodeMatch || barcodeError || barcodeBusy ? <button type="button" className="secondary compact" onClick={clearBarcodeSearch}
               disabled={receivingKey !== null}>Показать все</button> : null}
           </form>
-          <small>Скан найдёт заказ. Для приёмки выберите его в списке.</small>
+          <small>Скан покажет подходящие заказы. Приёмку подтвердите отдельно.</small>
           {cameraOpen?<WarehouseBarcodeCamera title="Найти возврат или обмен" onRead={scanFromCamera} onClose={()=>setCameraOpen(false)}/>:null}
           {barcodeError ? <p className="warehouse-receiving-error" role="alert">{barcodeError}</p> : null}
           {barcodeMatch ? <div className="warehouse-receiving-barcode-result" role="status">
