@@ -1,0 +1,40 @@
+name: Publish branch2
+on:
+  push:
+    branches: [branch2]
+  pull_request:
+    branches: [branch2]
+    paths: ['.github/workflows/publish-branch2.yml', '.github/release*.py']
+permissions:
+  contents: read
+concurrency:
+  group: orders-release-branch2-${{ github.event.pull_request.number || 'live' }}
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'dymovicd123/Orders-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test release policy and lock the target
+        run: |
+          python3 -I .github/release_test.py >/dev/null
+          python3 -I .github/release.py branch2 config
+      - run: npm ci --no-audit --no-fund
+      - run: npm run release:check
+      - run: npm run build
+      - name: Validate built bindings and run offline packaging
+        run: python3 -I .github/release.py branch2 dry
+      - name: Upload, verify version bindings and promote on branch2 only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/branch2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 -I .github/release.py branch2 publish
