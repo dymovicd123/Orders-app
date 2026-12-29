@@ -39,8 +39,8 @@ assert(operations.includes('Завершить без печати') &&
   printer.includes('receipt.source') &&
   printer.includes('Поступило <strong>{received} шт.</strong>'),
   'Arrival print offer must show stock source and receipt quantities with a clear skip action')
-assert(printer.includes('setPrintMode(\'a4\')') && printer.includes('setPrintMode(\'thermal\')') &&
-  printer.includes('renderPrintSheet(target, verified, printMode)'),
+assert(printer.includes('<PrintSettings') && printer.includes('usePrintFormat()') &&
+  printer.includes('renderPrintSheet(target, verified, format)'),
   'Arrival print must reuse the same A4 and thermal preview, not duplicate print logic')
 assert(printer.includes("await fetch('/api/barcodes/sku/'") &&
   printer.includes('record.physicalUnit !== false') &&

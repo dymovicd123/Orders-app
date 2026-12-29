@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { encodeCode128B } from '../../../../shared/barcode-code128.ts'
+import { PrintSettings, usePrintFormat } from './PrintSettings'
+import { renderPrintSheet } from './barcodePrintSheet'
 import './skuBarcodeLabel.css'
 
 type SkuBarcodeRecord = {
@@ -16,15 +18,6 @@ type SkuBarcodeRecord = {
   message?: string
 }
 
-function clean(value: unknown): string {
-  return String(value || '').trim()
-}
-
-function htmlEscape(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-}
-
 function Code128Svg({ code }: { code: string }) {
   const barcode = encodeCode128B(code)
   return <svg className="sku-barcode-graphic" viewBox={'0 0 ' + barcode.width + ' 64'}
@@ -36,48 +29,8 @@ function Code128Svg({ code }: { code: string }) {
   </svg>
 }
 
-function printableBarcodeSvg(code: string): string {
-  const encoded = encodeCode128B(code)
-  const bars = encoded.bars.map(bar => '<rect x="' + bar.x + '" y="3" width="' +
-    bar.width + '" height="58" fill="#111"/>').join('')
-  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + encoded.width +
-    ' 64" preserveAspectRatio="none" aria-label="Code 128" class="bars">' +
-    '<rect width="' + encoded.width + '" height="64" fill="#fff"/>' + bars + '</svg>'
-}
-
-function printSkuLabel(record: SkuBarcodeRecord, printWindow: Window): boolean {
-  if (!record.barcode || !record.active) return false
-  const title = htmlEscape(clean(record.productName))
-  const description = [record.color, record.size, record.gender].map(clean).filter(Boolean).join(' · ')
-  const execution = [record.material, record.length].map(clean).filter(x => x && x !== 'СТАНДАРТ').join(' · ')
-  const markup = '<!doctype html><html lang="ru"><head><meta charset="utf-8"/>' +
-    '<title>Штрихкод товара</title><style>' +
-    '@page{size:58mm 35mm;margin:0}' +
-    'body{margin:0;font-family:Arial,sans-serif;color:#111;background:#fff}' +
-    '.label{box-sizing:border-box;width:58mm;height:35mm;padding:2mm;overflow:hidden;display:flex;flex-direction:column;gap:1mm}' +
-    '.title{font-weight:700;font-size:10pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-    '.details{font-size:8pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-    '.bars{width:100%;height:14mm;display:block}' +
-    '.code{text-align:center;font-size:9pt;font-weight:700;letter-spacing:.4px}' +
-    '.note{text-align:center;font-size:6.5pt}' +
-    '.controls{margin:12px;font:14px Arial,sans-serif}' +
-    '@media print{.controls{display:none}}' +
-    '</style></head><body><div class="label"><div class="title">' + title + '</div>' +
-    '<div class="details">' + htmlEscape(description) + '</div>' +
-    (execution ? '<div class="details">' + htmlEscape(execution) + '</div>' : '') +
-    printableBarcodeSvg(record.barcode) +
-    '<div class="code">' + htmlEscape(record.barcode) + '</div>' +
-    '<div class="note">Общий код · не индивидуальная вещь</div></div>' +
-    '<div class="controls"><button type="button" onclick="window.print()">Печать этикетки</button>' +
-    ' <span>Макет 58 × 35 мм. В настройках печати выберите масштаб 100%.</span></div></body></html>'
-  printWindow.document.open()
-  printWindow.document.write(markup)
-  printWindow.document.close()
-  printWindow.focus()
-  return true
-}
-
 export function SkuBarcodeButton({ variantId, compact = false }: { variantId: number; compact?: boolean }) {
+  const format = usePrintFormat()
   const [record, setRecord] = useState<SkuBarcodeRecord | null>(null)
   const [loading, setLoading] = useState(false)
   const [printing, setPrinting] = useState(false)
@@ -86,7 +39,7 @@ export function SkuBarcodeButton({ variantId, compact = false }: { variantId: nu
   useEffect(() => {
     if (!record) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setRecord(null)
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setRecord(null)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -132,7 +85,8 @@ export function SkuBarcodeButton({ variantId, compact = false }: { variantId: nu
         throw new Error('Позиция изменилась или больше неактивна. Печать отменена: обновите каталог.')
       }
       if (printWindow.closed) return
-      if (!printSkuLabel(fresh, printWindow)) throw new Error('Не удалось подготовить этикетку.')
+      renderPrintSheet(printWindow, [{barcode:fresh.barcode, productName:fresh.productName || '',
+        quantity:1,variant:{...fresh, sizeLabel:fresh.size}}], format)
     } catch (cause) {
       if (!printWindow.closed) printWindow.close()
       setError(cause instanceof Error ? cause.message : 'Не удалось проверить SKU перед печатью.')
@@ -164,9 +118,10 @@ export function SkuBarcodeButton({ variantId, compact = false }: { variantId: nu
           </div>
           <p className="sku-barcode-explanation">У всех вещей этого цвета, размера и исполнения один штрихкод.</p>
           {error ? <p role="alert" className="sku-barcode-error">{error}</p> : null}
+          <PrintSettings disabled={printing}/>
           <div className="sku-barcode-dialog-actions">
             <button type="button" className="primary" disabled={printing} onClick={() => void printVerified(record)}>
-              {printing ? 'Проверяю актуальность…' : 'Печать · 58 × 35 мм'}
+              {printing ? 'Проверяю актуальность…' : 'Открыть печать'}
             </button>
           </div>
         </section>

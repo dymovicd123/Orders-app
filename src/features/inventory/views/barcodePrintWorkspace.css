@@ -99,14 +99,6 @@
 .barcode-workspace .barcode-variant-input input::placeholder{color:var(--muted,#9aa5b1);font-weight:400}
 .barcode-workspace .barcode-print-footer{gap:14px;align-items:center}
 .barcode-workspace .barcode-print-actions{gap:10px;justify-content:flex-end}
-.barcode-print-modes{display:flex;align-items:center;gap:5px;margin:0;padding:0;border:0;min-width:0}
-.barcode-print-modes legend{font-size:10px;font-weight:650;color:var(--muted,#687588);padding:0 0 4px}
-.barcode-print-modes label{display:flex;align-items:center;gap:7px;padding:7px 9px;border-radius:9px;border:1px solid var(--line,#dce3e8);cursor:pointer;min-height:41px}
-.barcode-print-modes label.is-selected{border-color:rgba(42,110,179,.55);background:rgba(48,113,184,.06)}
-.barcode-print-modes label input{width:15px;height:15px;accent-color:#386c9a;margin:0}
-.barcode-print-modes label span{display:grid;gap:2px;white-space:nowrap}
-.barcode-print-modes label strong{font-size:11px}
-.barcode-print-modes label small{font-size:10px;color:var(--muted,#687588)}
 .barcode-print-notice{color:var(--muted,#657486);font-size:11px;line-height:1.4;max-width:380px}
 @media(max-width:1080px){
   .barcode-workspace .barcode-workspace-layout{grid-template-columns:minmax(190px,.78fr) minmax(0,2fr)}
@@ -130,7 +122,6 @@
   .barcode-workspace .barcode-variant-input input{width:88px}
   .barcode-workspace .barcode-print-footer{position:sticky;bottom:0;align-items:stretch}
   .barcode-workspace .barcode-print-actions{justify-content:stretch}
-  .barcode-print-modes{width:100%;justify-content:flex-start;flex-wrap:wrap}
   .barcode-workspace .barcode-print-actions>button{flex:1;min-width:130px}
   .barcode-color-heading{flex-wrap:wrap;gap:6px}
   .barcode-color-selected{margin-left:0}
@@ -173,3 +164,9 @@
 .barcode-scanner-check-body form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .barcode-scanner-check-body input{flex:1 1 210px;min-width:0}
 .barcode-scanner-check-ok{font-weight:600;color:#20805a}
+
+.barcode-fill{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.barcode-fill select{width:auto;min-height:36px;font-size:13px}
+.barcode-workspace .barcode-selected-details li{align-items:center;flex-wrap:wrap;gap:6px}
+.barcode-selected-details li span{flex:1 1 100px}
+.barcode-workspace .barcode-print-footer:has(details[open]){position:static}

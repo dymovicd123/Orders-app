@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  paginateBarcodeLabels, A4_LABELS_PER_PAGE, MAX_BARCODE_PRINT_LABELS
+  paginateBarcodeLabels, A4_LABELS_PER_PAGE, MAX_BARCODE_PRINT_LABELS, DEFAULT_FORMAT, labelGrid, validFormat
 } from '../src/features/inventory/views/barcodePrintPages.ts'
 import { skuBarcodeForVariantId } from '../shared/barcode-sku.ts'
+
+import { printHtml } from '../src/features/inventory/views/barcodePrintSheet.ts'
 
 const ids = Array.from({ length: MAX_BARCODE_PRINT_LABELS }, (_, index) => index + 1)
 assert.equal(A4_LABELS_PER_PAGE, 21)
@@ -25,16 +27,32 @@ assert.notEqual(skuBarcodeForVariantId(42), skuBarcodeForVariantId(43), 'differe
 
 const page = readFileSync('src/features/inventory/views/BarcodePrintWorkspace.tsx','utf8')
 const css = readFileSync('src/features/inventory/views/barcodePrintWorkspace.css','utf8')
-assert(page.includes('paginateBarcodeLabels(labelMarkup, mode)') &&
-  page.includes("grid-template-columns:repeat(3,58mm)") &&
-  page.includes("grid-template-rows:repeat(7,35mm)") &&
-  page.includes("gap:3mm") &&
-  page.includes("'.sheet{width:58mm;height:35mm;padding:0;display:block}'"),
-  'A4 should pack 3x7 labels, while thermal mode makes one 58x35 sheet per label')
-assert(page.includes('@page{size:A4;margin:0}') && page.includes('@page{size:58mm 35mm;margin:0}'),
-  'Page size must be explicit for both paper and thermal printer')
-assert(page.includes('<path d=') && page.includes('encoded.bars.map(bar =>'),
-  'The 1000-label print should use compact Code128 vector paths instead of thousands of DOM rectangles')
+const labels = [{barcode:skuBarcodeForVariantId(42), quantity:22, variant:{color:'Синий',sizeLabel:'44'}, productName:'A < B'}]
+const a4 = printHtml(labels,DEFAULT_FORMAT)
+assert(a4.includes('@page{size:A4;margin:0}') && a4.includes('grid-template-columns:repeat(3,58mm)') &&
+  a4.includes('grid-template-rows:repeat(7,35mm)') && a4.includes('gap:3mm'))
+assert.equal(a4.match(/class="sheet"/g).length,2)
+assert.equal(a4.match(/<path d=/g).length,22)
+assert(a4.includes('A &lt; B') && !a4.includes('A < B'))
+for (const [width,height] of [[58,35],[40,30],[43,25],[62.5,32.5],[30,20],[100,150],[150,200]]) {
+  const format = {width,height,mode:'thermal'}
+  const html = printHtml(labels,format)
+  assert(html.includes('@page{size:'+width+'mm '+height+'mm;margin:0}'))
+  assert.equal(html.match(/class="sheet"/g).length,22)
+  format.mode='a4'
+  const {rows,columns,capacity}=labelGrid(format)
+  assert(columns*width+(columns-1)*3<=180 && rows*height+(rows-1)*3<=269)
+  assert.equal(capacity,columns*rows)
+  const pages=paginateBarcodeLabels(ids,'a4',format)
+  assert.equal(pages.length,Math.ceil(ids.length/capacity))
+  assert.deepEqual(pages.flat(),ids)
+  assert.equal(printHtml(labels,format).match(/class="sheet"/g).length,Math.ceil(22/capacity))
+}
+for(const bad of [null,{}, {width:'58'}, {width:30.12},{width:0},{height:NaN},{height:201},{mode:'x'}]){
+  const format=bad && Object.keys(bad).length ? {...DEFAULT_FORMAT,...bad} : bad
+  assert(!validFormat(format))
+  assert.throws(()=>printHtml(labels,format))
+}
 assert(page.includes('Все копии одного варианта') || page.includes('Все копии одного варианта имеют одинаковый код'),
   'Explain common SKU identity')
 assert(page.includes('Остатки служат ориентиром') &&
@@ -50,12 +68,13 @@ assert(page.includes('colorGroups.map') && page.includes('aria-expanded={expande
   page.includes('value={colorFilter}') && page.includes('value={sizeFilter}') &&
   page.includes('value={variantQuery}'),
   'Large multi-variant products must have collapsible groups and narrow filters')
-assert(page.includes('По остатку: {visibleVariants.length} вариантов') &&
-  page.includes("onClick={useVisibleStock}"),
-  'High-volume printing needs a single action to fill visible variants from stock')
-assert(page.includes("name=\"barcode-paper-mode\"") &&
-  page.includes("setPrintMode('a4')") && page.includes("setPrintMode('thermal')"),
-  'Both paper and roll printer modes must be clearly selectable')
+assert(page.includes('onClick={useVisibleStock}') && page.includes('fillQuantity(variant.id)') &&
+  page.includes("fillSource === 'both'") && page.includes('value[fillSource]'))
+const settings = readFileSync('src/features/inventory/views/PrintSettings.tsx','utf8')
+assert(settings.includes("setMode('a4')") && settings.includes("setMode('thermal')") &&
+  settings.includes('Свой размер') && settings.includes('localStorage.setItem') && settings.includes("'storage'"))
+assert(page.includes('renderPrintSheet(target, verified, format)') && page.includes('usePrintFormat()'))
+assert(page.includes('...selectedPrint[0], quantity:1') && page.includes('onClick={() => void print(true)}'))
 assert(css.includes('.barcode-color-group') && css.includes('.barcode-variant-filters') &&
   css.includes('@media(max-width:740px)'),
   'Variant grouping and filters must have a responsive layout')

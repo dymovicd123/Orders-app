@@ -1,0 +1,21 @@
+.label-prefs{min-width:0;max-width:100%;display:grid;gap:4px}
+.label-prefs .label-prefs-open{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-height:40px}
+.label-prefs-open span{text-decoration:underline;text-underline-offset:3px;font-weight:500}
+dialog.label-editor{box-sizing:border-box;width:min(400px,calc(100% - 24px));max-width:none;max-height:90dvh;inset:0;margin:auto;padding:0;border:1px solid var(--line,#ced7e0);border-radius:16px;color:var(--text,#192b42);background:var(--card-bg,#fff);text-align:left;overflow:auto;box-shadow:0 16px 48px #08193124}
+dialog.label-editor::backdrop{background:#0f1b2d75}
+.label-editor-body{padding:clamp(14px,4vw,22px);display:grid;gap:14px;grid-template-columns:minmax(0,1fr);font-size:14px;line-height:1.4;white-space:normal}
+.label-editor-body>strong{font-size:19px}
+.label-editor-body small{font-size:13px;font-weight:400;color:var(--muted,#536379)}
+.label-editor-body small[role]{padding:9px 12px;border-left:3px solid #ca841a;background:#d2941817;color:inherit}
+.label-editor-body label{display:grid;gap:5px;font-size:13px;min-width:0;font-weight:600}
+.label-editor-body :is(input,select),.barcode-fill select{box-sizing:border-box;width:100%;min-width:0;min-height:42px;font:inherit;font-size:16px;color:inherit;background:var(--input-bg,#fff);border:1px solid var(--line,#cad5de);border-radius:9px;padding:6px 9px}
+.label-editor-body button{min-height:42px}
+.label-media,.label-measures,.label-editor-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.label-media button{border-radius:9px;color:inherit;background:transparent;border:1px solid var(--line,#cad5de);cursor:pointer}
+.label-media button[aria-pressed=true]{background:#337edf14;color:var(--text,#143c70);border-color:#3977c4;box-shadow:inset 0 0 0 1px #3977c4;font-weight:700}
+.label-proof{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#859bae14;padding:12px;border-radius:10px;font-size:13px}
+.label-proof>div{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8%;border:1px solid #c8d0da;background:#fff}
+.label-proof i{width:60%;height:7%;background:#546170}
+.label-proof i:nth-child(2){height:38%;width:86%;background:repeating-linear-gradient(90deg,#141b25 0 1px,white 1px 2px,#141b25 2px 4px,white 4px 6px)}
+.label-proof i:last-child{width:44%}
+@media(max-width:740px){.barcode-workspace .label-prefs{width:100%}}

@@ -1,3 +1,4 @@
+import { usePrintFormat, openPrintTest } from './PrintSettings'
 import { useRef, useState } from 'react'
 import { encodeCode128B } from '../../../../shared/barcode-code128.ts'
 import { isScannerTestCode, SCANNER_TEST_CODE } from '../../../../shared/barcode-hid.ts'
@@ -19,19 +20,9 @@ export function BarcodeScannerCheck() {
     inputRef.current?.select()
   }
 
+  const format = usePrintFormat()
   function printTest() {
-    const page = window.open('', '_blank')
-    if (!page) { setPrintError(true); return }
-    setPrintError(false)
-    page.document.open()
-    page.document.write('<!doctype html><html lang="ru"><meta charset="UTF-8"><title>Проверка сканера</title>' +
-      '<style>body{font:16px sans-serif;color:#111;padding:24px}' +
-      'svg{display:block;width:80mm;height:18mm;background:white}button{margin-top:10px}@media print{button{display:none}}</style>' +
-      '<h2>Проверка сканера</h2><p>Тестовая метка — не для товара</p>' +
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+testBars.width+' 56" preserveAspectRatio="none">' +
-      '<rect width="'+testBars.width+'" height="56" fill="white"/><path d="'+barsPath+'" fill="black"/></svg>' +
-      '<p>'+ SCANNER_TEST_CODE +'</p><button onclick="window.print()">Печать</button></html>')
-    page.document.close()
+    setPrintError(!openPrintTest(format))
   }
 
   return <details className="barcode-scanner-check">
