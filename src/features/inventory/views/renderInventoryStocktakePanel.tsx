@@ -321,7 +321,7 @@ export function renderInventoryStocktakePanel(ctx: PanelContext) {
                           <div className="stocktake-start-intro">
                             <span className="stocktake-step-kicker">{stocktakeActiveForSelectedSource ? 'Проверка уже идёт' : 'Новая проверка'}</span>
                             <h4>{stocktakeActiveForSelectedSource ? `Продолжить пересчёт · ${stocktakeSourceTitle(stocktakeSource)}` : 'Что хотите проверить?'}</h4>
-                            <p>{stocktakeActiveForSelectedSource ? 'Новая проверка этой точки недоступна, пока текущая не завершена или не отменена.' : 'Выберите несколько товаров или запустите полную проверку точки.'}</p>
+                            <p>{stocktakeActiveForSelectedSource ? 'Новая проверка этой точки недоступна, пока текущая не завершена или не отменена.' : 'Считайте сканером, камерой или вручную. Способы можно совмещать.'}</p>
                           </div>
     
                           <div className="stocktake-source-switch stocktake-source-switch-v5" role="tablist" aria-label="Точка проверки">
@@ -426,6 +426,7 @@ export function renderInventoryStocktakePanel(ctx: PanelContext) {
                           sessionId={stocktakeSession.id}
                           source={stocktakeSession.source}
                           disabled={stocktakeBusy || stocktakeSavingIds.length > 0 || stocktakeUnsavedCount > 0}
+                          items={stocktakeSession.items} facts={stocktakeFacts} correct={setStocktakeFact}
                           onScanned={onStocktakeBarcodeScan}
                           onPendingChange={setStocktakeScannerBusy}
                         /> : null}
@@ -438,7 +439,7 @@ export function renderInventoryStocktakePanel(ctx: PanelContext) {
     
                         {!stocktakeReviewMode ? (
                           <>
-                            <div className="stocktake-counting-rule">Считайте всё, что физически находится здесь, включая уже отложенные заказы. Под каждым размером показан текущий остаток по системе. Каждый отдельный скан прибавляет +1 к фактическому количеству. После сканирования можно свободно изменить итоговое число вручную, включая вещи без этикеток. Пустое поле сохраняет системный остаток, а 0 означает отсутствие товара.</div>
+                            <div className="stocktake-counting-rule">Считайте всё, что физически находится здесь, включая уже отложенные заказы. Под каждым размером показан текущий остаток по системе. Пустое поле сохраняет системный остаток, а 0 означает отсутствие товара.</div>
     
                             <div className="stocktake-counting-shell">
                               <aside className="stocktake-counting-sidebar">

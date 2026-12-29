@@ -37,14 +37,11 @@ const view=readFileSync('src/features/inventory/views/renderInventoryStocktakePa
 const cells=readFileSync('src/features/inventory/views/StocktakeSharedInputs.tsx','utf8')
 const server=readFileSync('worker/domains/stocktake-barcode-scan.ts','utf8')
 
-assert(arrival.includes("mode==='arrival') && stage!=='review' && stage!=='complete'"))
-assert(arrival.includes("if (mode==='arrival' && data.barcodeType!=='sku')"))
-assert(arrival.includes("mode==='arrival'?'Всего пришло'"))
-assert(arrival.includes("скан ничего не добавляет к приходу") ||
-  arrival.includes("Скан ничего не добавляет к приходу"))
-assert(arrival.includes("p.onQuantity(matchedSkuRow,String(quantity))"),
-  'Only explicit quantity submission updates the arrival draft, not scanning')
-const arrivalScan=arrival.slice(arrival.indexOf('async function scanOperationUnit()'),arrival.indexOf('function applySkuQuantity()'))
+assert(arrival.includes("const counting=stage==='select'||stage==='quantities'"))
+assert(arrival.includes("if(match.kind!=='sku')throw") && arrival.includes('nextCountedOperationQuantity(mode,prior)'))
+assert(arrival.includes("p.onQuantity(row,String(nextQuantity))")&&!arrival.includes("setMatchedSkuId"))
+const arrivalScan=arrival.slice(arrival.indexOf('async function scanOperationUnit('),arrival.indexOf('function queueScan('))
+assert(arrivalScan.includes("method:'GET'"))
 assert(!arrivalScan.includes('p.onSave(') && !arrivalScan.includes('p.onInlineArrivalVariant('),
   'Scanning SKU must not commit an arrival or create a missing variant')
 assert(arrival.includes("setShowArrivalPrint(true)")&&arrival.includes('arrivalLabelPrinter'),
@@ -64,4 +61,4 @@ assert(cells.includes('data-stocktake-item-id={stocktakeField ? cellId : undefin
 assert(view.includes('setStocktakeFact(Number(row.id), value)')&&view.includes('persistStocktakeFact(Number(row.id), raw)'),
   'Counting remains in the existing server session and autosave machinery')
 assert(server.includes('scanStocktakeUnit'), 'Backend individual scan unchanged')
-console.log('ARRIVAL_STOCKTAKE_SHARED_SKU_PASS: optional arrival lookup, exact stocktake navigation, no SKU count writes, unit scan preserved, manual+print retained')
+console.log('ARRIVAL_STOCKTAKE_SHARED_SKU_PASS: arrival draft increments, stocktake scan journal, manual+print retained')

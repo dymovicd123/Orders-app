@@ -51,7 +51,7 @@ function printSkuLabel(record: SkuBarcodeRecord, printWindow: Window): boolean {
   const description = [record.color, record.size, record.gender].map(clean).filter(Boolean).join(' · ')
   const execution = [record.material, record.length].map(clean).filter(x => x && x !== 'СТАНДАРТ').join(' · ')
   const markup = '<!doctype html><html lang="ru"><head><meta charset="utf-8"/>' +
-    '<title>Общий код варианта</title><style>' +
+    '<title>Штрихкод товара</title><style>' +
     '@page{size:58mm 35mm;margin:0}' +
     'body{margin:0;font-family:Arial,sans-serif;color:#111;background:#fff}' +
     '.label{box-sizing:border-box;width:58mm;height:35mm;padding:2mm;overflow:hidden;display:flex;flex-direction:column;gap:1mm}' +
@@ -142,18 +142,18 @@ export function SkuBarcodeButton({ variantId, compact = false }: { variantId: nu
   }
 
   return <div className="sku-barcode-action">
-    <button type="button" className="secondary compact sku-barcode-trigger" title="Общий код для поиска варианта или маркировки полки; не индивидуальная вещь"
+    <button type="button" className="secondary compact sku-barcode-trigger" title="Печать этикетки товара"
       disabled={loading} onClick={() => void open()}>
-      {loading ? 'Проверяю…' : compact ? 'Код варианта' : 'Этикетка варианта'}
+      {loading ? 'Проверяю…' : compact ? 'Этикетка' : 'Напечатать этикетку'}
     </button>
     {error ? <span role="alert" className="sku-barcode-error">{error}</span> : null}
     {record?.barcode ? (
       <div className="sku-barcode-backdrop" role="presentation" onMouseDown={event => {
         if (event.target === event.currentTarget) setRecord(null)
       }}>
-        <section className="sku-barcode-dialog" role="dialog" aria-modal="true" aria-label="Этикетка варианта">
+        <section className="sku-barcode-dialog" role="dialog" aria-modal="true" aria-label="Напечатать этикетку">
           <div className="sku-barcode-dialog-head">
-            <h3>Общий код варианта</h3>
+            <h3>Штрихкод товара</h3>
             <button type="button" className="secondary compact" onClick={() => setRecord(null)}>Закрыть</button>
           </div>
           <div className="sku-barcode-label-preview">
@@ -162,13 +162,11 @@ export function SkuBarcodeButton({ variantId, compact = false }: { variantId: nu
             <Code128Svg code={record.barcode}/>
             <strong className="sku-barcode-code">{record.barcode}</strong>
           </div>
-          <p className="sku-barcode-explanation">Этот код одинаков у всех изделий с такими характеристиками.
-            Печатайте его для полки или поиска в каталоге, но не как индивидуальную этикетку вещи.
-            Печать не изменяет количество на складе или резервы.</p>
+          <p className="sku-barcode-explanation">У всех вещей этого цвета, размера и исполнения один штрихкод.</p>
           {error ? <p role="alert" className="sku-barcode-error">{error}</p> : null}
           <div className="sku-barcode-dialog-actions">
             <button type="button" className="primary" disabled={printing} onClick={() => void printVerified(record)}>
-              {printing ? 'Проверяю актуальность…' : 'Печатать общий код · 58 × 35 мм'}
+              {printing ? 'Проверяю актуальность…' : 'Печать · 58 × 35 мм'}
             </button>
           </div>
         </section>

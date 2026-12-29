@@ -26,30 +26,22 @@ assert.equal(drafted,6,'Manual changes remain editable, next scan continues from
 assert.equal(nextSharedSkuDraftQuantity('transfer',0),1)
 assert.equal(nextSharedSkuDraftQuantity('transfer',99),100)
 assert.equal(nextSharedSkuDraftQuantity('arrival',8),null,
-  'Arrival SKU scan must identify only: the user supplies a quantity')
+  'Arrival uses nextCountedOperationQuantity')
 assert.equal(nextSharedSkuDraftQuantity('manual_set',0),null,
-  'Correction must require a manually verified absolute quantity, including zero')
+  'Correction uses nextCountedOperationQuantity')
 assert.throws(()=>nextSharedSkuDraftQuantity('writeoff',999999),/999999/)
 assert.throws(()=>nextSharedSkuDraftQuantity('transfer',-1),/999999/)
 assert.throws(()=>nextSharedSkuDraftQuantity('transfer',Number.NaN),/999999/)
 
 const ui=readFileSync('src/features/inventory/views/InventoryUnifiedQuantityWorkspace.tsx','utf8')
 const outbound=readFileSync('worker/domains/inventory-outbound-barcode.ts','utf8')
-assert(ui.includes("if (mode==='writeoff'||mode==='transfer')")&&
- ui.includes('nextSharedSkuDraftQuantity(mode,currentQuantity)')&&
- ui.includes('p.onQuantity(row,String(nextQuantity))'),
- 'A common SKU in writeoff/transfer must add to the draft, not open the old total-input form')
-assert(ui.includes("mode==='manual_set'")&&ui.includes("mode==='arrival'")&&
- ui.includes('Укажите фактический остаток')&&
- ui.includes('Укажите, сколько единиц поступило'),
- 'Default stock correction/arrival lookup still supports an explicit total')
-assert(ui.includes('scansRef.current.some(unit=>unit.unitId===match.unitId||unit.code===code)')&&
- ui.includes('p.onSave(scannedUnits.map(unit=>unit.code))'),
- 'Individual unit de-duplication and atomic backend tracking must stay untouched')
+assert(ui.includes("mode==='transfer'||mode==='writeoff'") && ui.includes('nextSharedSkuDraftQuantity(mode,int(prior?.quantity))'))
+assert(ui.includes('nextCountedOperationQuantity(mode,prior)') && ui.includes('p.onQuantity(row,String(nextQuantity))'))
+assert(ui.includes("if(match.kind!=='sku')throw") && !ui.includes('scannedUnits.map'))
 const scanFunction=ui.slice(ui.indexOf('async function scanOperationUnit('),ui.indexOf('function scanFromCamera('))
 assert(ui.includes("stage==='review'")&&ui.includes("names[mode].action")&&
  scanFunction.includes("method:'GET'")&&!scanFunction.includes('p.onSave(')&&
- ui.includes('p.onSave(scannedUnits.map(unit=>unit.code))'),
+ ui.includes('p.onSave()'),
  'Scan must only update draft; review and final confirmation are unchanged')
 assert(outbound.includes('prepareOutboundBarcodeStatements')&&
  outbound.includes('row.inventory_source !== fromSource')&&

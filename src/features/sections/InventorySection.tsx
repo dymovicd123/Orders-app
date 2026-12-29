@@ -1352,6 +1352,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     const oldTimer = stocktakeSaveTimers.current.get(itemId)
     if (oldTimer) window.clearTimeout(oldTimer)
     if (!stocktakeFactNeedsSave(itemId, cleaned)) {
+      if(!stocktakeSaveInFlight.current.has(itemId))stocktakeTouchedIds.current.delete(itemId)
       stocktakeSaveTimers.current.delete(itemId)
       return
     }
@@ -2362,7 +2363,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                   {[
                     { value: 'overview' as const, label: 'Остатки', hint: 'Что сейчас есть на складе и в бутике' },
                     ...(isAdmin ? [{ value: 'catalog' as const, label: 'Товары', hint: 'Каталог, цвета, размеры и характеристики' },
-                      { value: 'barcodes' as const, label: 'Штрихкоды', hint: 'Найти товар, увидеть остатки, распечатать этикетки' }] : []),
+                      { value: 'barcodes' as const, label: 'Штрихкоды', hint: 'Печать этикеток и проверка сканера' }] : []),
                     { value: 'movement' as const, label: 'Операции', hint: isAdmin ? 'Приход, списание и перемещение' : 'Списание и перемещение' },
                     ...(isAdmin ? [{ value: 'receiving' as const, label: 'Приёмка товаров', hint: 'Физические возвраты и обмены от клиентов' }] : []),
                     { value: 'stocktake' as const, label: 'Проверка', hint: 'Физически пересчитать товар' },
@@ -2416,6 +2417,9 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                   loadReturns={loadReturnPendingInbox}
                   loadExchanges={loadExchangePendingInbox}
                   receiveItem={receiveReturnedItemAction}
+                  labelPrinter={(item,close)=><BarcodePrintWorkspace key={item.key}
+                    receipt={{operationId:item.key,source:item.source,items:[item]}} receiptKind="receiving"
+                    onDismiss={close} dismissLabel="Закрыть печать" catalog={catalogData} stock={inventoryData} onReload={reloadBarcodePrintData}/>}
                 />
               </div> : null}
 

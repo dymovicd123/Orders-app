@@ -16,7 +16,7 @@ type Props = {
   receipt?: ArrivalSkuPrintReceipt
   onDismiss?: () => void
   embeddedAfterArrival?: boolean
-  receiptKind?: 'arrival' | 'stocktake'
+  receiptKind?: 'arrival' | 'stocktake' | 'receiving'
   dismissLabel?: string
 }
 
@@ -354,10 +354,10 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
     <SectionJump sections={[['barcode-select','Выбор товара'],['barcode-setup','Печать · '+totalLabels]]}/>
     <div className="barcode-page-head" id="barcode-select">
       <div>{receipt ? <>
-        {!embeddedAfterArrival ? <span className="barcode-arrival-success">{receiptKind === 'stocktake' ? 'Ревизия завершена' : 'Приход сохранён'}</span> : null}
+        {!embeddedAfterArrival ? <span className="barcode-arrival-success">{receiptKind === 'stocktake' ? 'Ревизия завершена' : receiptKind==='receiving'?'Товар принят':'Приход сохранён'}</span> : null}
         <h3>{embeddedAfterArrival ? 'Выберите количество этикеток' : 'Распечатать этикетки?'}</h3>
         <p>{receiptKind === 'stocktake' ? 'Новые позиции, учтённые при ревизии, уже выбраны. Можно изменить количество копий. Печать необязательна.' : 'Поступившие варианты уже выбраны. Можно изменить количество копий. Печать не обязательна.'}</p>
-      </> : <><h3>Штрихкоды</h3><p>Найдите модель, выберите варианты и укажите количество этикеток.</p></>}</div>
+      </> : <><h3>Штрихкоды</h3><p>Выберите модель, цвет и размер. Укажите, сколько этикеток напечатать.</p></>}</div>
       <div className="barcode-arrival-head-actions">
         {receipt && onDismiss ? <button type="button" className="secondary compact"
           disabled={printing} onClick={onDismiss}>{dismissLabel}</button> : null}
@@ -367,11 +367,7 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
       </div>
     </div>
     {!receipt ? <BarcodeScannerCheck/> : null}
-    <p className="barcode-workflow-note">
-      {receipt
-        ? 'Напечатать общие коды можно сейчас или позднее во вкладке «Штрихкоды». Этикетки не изменяют остаток.'
-        : 'Модель → цвет и размер → количество → печать. Остатки служат ориентиром, а не ограничением печати. Все копии одного варианта имеют одинаковый код.'}
-    </p>
+    <p className="barcode-workflow-note">Все копии одного варианта имеют одинаковый код. Остатки служат ориентиром. Печать не меняет остатки.</p>
     {error ? <p className="barcode-workspace-error" role="alert">{error}</p> : null}
     {refreshing ? <p className="barcode-workspace-status" role="status">Загружаю актуальный каталог и остатки обеих точек…</p> : null}
     {!refreshing && !ready && !error ?
@@ -527,7 +523,7 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
               </p> : null}
             </div>
           </> : <div className="barcode-variant-welcome">
-            <strong>Выберите товар слева</strong><p>Здесь появятся его варианты и остатки по двум точкам.</p>
+            <strong>Выберите модель</strong><p>Здесь появятся его варианты и остатки по двум точкам.</p>
           </div>}
         </div>
       </div>}
