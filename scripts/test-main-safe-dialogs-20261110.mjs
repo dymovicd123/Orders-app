@@ -33,6 +33,7 @@ for (const file of [
   'src/features/inventory/warehouseGovernanceActions.ts',
   'src/features/inventory/views/InventoryUnifiedQuantityWorkspace.tsx',
   'src/features/workshop/WorkshopSettlementsPanel.tsx',
+  'src/features/sections/PromotionsSection.tsx',
   'src/features/orders/orderCreationActions.ts',
   'src/features/orders/orderShippingHandoverActions.ts',
 ]) assert(readFileSync(file, 'utf8').includes('askActionConfirmation'),
