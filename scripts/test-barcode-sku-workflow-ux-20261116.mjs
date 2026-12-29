@@ -15,7 +15,7 @@ const page = readFileSync('src/features/inventory/views/BarcodePrintWorkspace.ts
 assert(page.includes('renderPrintSheet') && page.includes('Открыть печать'), 'barcode label printing must be in a dedicated panel')
 assert(styles.includes('@media(max-width:460px)'), 'mobile layout missing')
 
-assert(button.includes('compact ? \'Код варианта\' : \'Этикетка варианта\''), 'label must clearly describe a common variant code')
+assert(button.includes('compact ? \'Этикетка\' : \'Напечатать этикетку\''), 'label must clearly describe a common variant code')
 assert(button.includes('fresh.barcode !== label.barcode'), 'print must reject stale / changed code')
 assert(button.includes('!fresh.active'), 'retired SKU must fail closed before printing')
 assert(button.includes('fresh.physicalUnit !== false'), 'SKU label must not impersonate a physical item')

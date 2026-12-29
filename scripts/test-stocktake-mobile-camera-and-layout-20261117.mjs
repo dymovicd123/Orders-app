@@ -107,19 +107,19 @@ function typeScan(input,code,key='Enter'){
   flushSync(()=>input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true})))
 }
 const row={variantId:101,productId:1,productName:'ШАПАН',gender:'МУЖ',color:'ХАКИ',size:'48',quantity:20,reservedQuantity:0,material:'СТАНДАРТ',length:'СТАНДАРТ'}
-const groups=[{key:'P',productId:1,productName:'ШАПАН',rows:[row]}]
+const groups=[{key:'P',productId:1,productName:'ШАПАН',rows:[row,{...row,variantId:102,size:'50'}]}]
 let observedQuantity=0,saves=0
 const noop=()=>{}
-function OperationFixture(){
+function OperationFixture({mode='writeoff'}){
   const [draft,setDraft]=useState([])
   observedQuantity=draft[0]?.quantity||0
   return React.createElement(InventoryUnifiedQuantityWorkspace,{
-    mode:'writeoff',source:'warehouse',targetSource:'boutique',targetQuantity:()=>0,onSwap:noop,
+    mode,source:'warehouse',targetSource:'boutique',targetQuantity:()=>0,onSwap:noop,
     groups,draft,busy:false,loading:false,error:'',saveError:'',reason:'',isAdmin:true,
     blockedTransferSource:null,onOpenStocktake:noop,newVariantWorkspace:null,
     extraArrival:{rows:0,totalQuantity:0},colorSuggestions:[],sizeSuggestions:[],childAgeSuggestions:[],
     onInlineArrivalVariant:noop,onInlineCorrectionVariant:noop,onMode:noop,onSource:noop,onReason:noop,
-    askActionConfirmation:async()=>true,onQuantity:(r,v)=>setDraft([{variantId:r.variantId,quantity:Number(v),touched:true}]),
+    askActionConfirmation:async()=>true,onQuantity:(r,v)=>setDraft(old=>[...old.filter(a=>a.variantId!==r.variantId),...(v===''?[]:[{variantId:r.variantId,quantity:Number(v),touched:true}])]),
     onSave:async()=>{saves++},onClear:()=>setDraft([]),onRefresh:noop
   })
 }
@@ -152,6 +152,44 @@ async function exerciseQueues(){
     check(lookups===9&&saves===0,'Retried operation changed stock or lost a scan')
     stop()
     await until(()=>!document.querySelector('.operation-barcode-form'),'Operation fixture did not unmount')
+
+    // Real components, two sizes, no forced focus back to the barcode input.
+    window.fetch=async(url,opts)=>{
+      check(opts.method==='GET'&&url.startsWith('/api/barcodes/lookup?code='),'Unexpected write')
+      const code=new URL(url,location.origin).searchParams.get('code')
+      return json({ok:true,active:true,barcodeType:'sku',barcode:code,physicalUnit:false,variantId:code===first?101:102,productName:'ШАПАН'})
+    }
+    function wedge(target,value,end){
+      target.focus()
+      for(const key of [...value,end]){
+        const keyEvent=new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true})
+        target.dispatchEvent(keyEvent)
+        check(keyEvent.defaultPrevented,'HID character leaked into quantity or activated a button: '+key)
+      }
+    }
+    for(const mode of ['writeoff','arrival','transfer','manual_set']){
+      root.render(React.createElement(OperationFixture,{mode}))
+      await until(()=>document.querySelector('.operation-barcode-form input'),'Scanner must be visible at entry')
+      const codeField=document.querySelector('.operation-barcode-form input')
+      typeScan(codeField,first)
+      await until(()=>button('Отменить +1'),'Counting is not automatic: '+mode)
+      const sizes=document.querySelectorAll('.stocktake-size-cell input')
+      check(sizes[0].value==='1'&&sizes[1].value==='','First count used stock baseline: '+mode)
+      button('Отменить +1').click()
+      await until(()=>sizes[0].value==='','Undo must preserve blank, not set zero')
+      const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set
+      flushSync(()=>{setter.call(sizes[0],'3');sizes[0].dispatchEvent(new Event('input',{bubbles:true}))})
+      wedge(sizes[0],second,'Tab')
+      await until(()=>sizes[1].value==='1','Second size not counted: '+mode)
+      check(sizes[0].value==='3','Lost manual count when scanning the next size')
+      check(document.querySelector('.wh-result').innerText.includes('Размер 50')&&document.querySelector('.wh-line').innerText.includes('4 шт.'),'Variant or total missing')
+      wedge(sizes[0],first,'Enter')
+      await until(()=>sizes[0].value==='4','Scan did not extend manual count')
+      button('Отменить +1').click()
+      await until(()=>sizes[0].value==='3','Undo must restore handwritten total')
+      check(saves===0,'Scanning or undo committed stock')
+      stop();await until(()=>!document.querySelector('.operation-barcode-form'),'Operation did not close')
+    }
 
     const sent=[];const recorded=new Set();let unblock,reflected=0
     window.fetch=async(url,options)=>{
@@ -264,7 +302,7 @@ async function exerciseQueues(){
     }
     root.render(React.createElement(ReceivingFixture))
     await until(()=>document.body.textContent.includes('MANUAL-ONLY'),'Manual receiving list not available')
-    const details=document.querySelector('.warehouse-receiving .phone-list-summary');details.open=true
+    check(document.querySelector('.warehouse-receiving-barcode-form input').getClientRects().length,'Receiving scan should be visible without another tap')
     const field=document.querySelector('.warehouse-receiving-barcode-form input')
     typeScan(field,first,'Tab')
     await until(()=>document.body.textContent.includes('OUTSIDE-FIRST-PAGE'),'SKU search did not reach server-filtered pending candidate')

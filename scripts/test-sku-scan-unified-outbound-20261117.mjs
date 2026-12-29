@@ -46,44 +46,20 @@ const css=readFileSync('src/styles/193-unified-inventory-operations.css','utf8')
 const domain=readFileSync('worker/domains/inventory-outbound-barcode.ts','utf8')
 const actions=readFileSync('src/features/inventory/inventoryMovementActions.ts','utf8')
 
-assert(ui.includes("const match=resolveOperationBarcode(code,data,source)") &&
-  ui.includes("if (match.kind==='sku')"),
-  'One barcode input must resolve verified shared SKU and individual unit metadata')
-const skuPart=ui.slice(ui.indexOf("if (match.kind==='sku')"),ui.indexOf("if (scansRef.current.some",ui.indexOf("if (match.kind==='sku')")))
-const outbound=skuPart.slice(skuPart.indexOf("if (mode==='writeoff'||mode==='transfer')"),skuPart.indexOf('setMatchedSkuId(match.variantId)'))
-const other=skuPart.slice(skuPart.indexOf('setMatchedSkuId(match.variantId)'),skuPart.indexOf("if (mode==='manual_set') {"))
-assert(outbound.includes('nextSharedSkuDraftQuantity(mode,currentQuantity)') &&
-  outbound.includes('p.onQuantity(row,String(nextQuantity))') &&
-  outbound.includes("setStage('quantities')") && !outbound.includes('setScannedUnits('),
-  'Outbound shared SKU increments draft only, without inventing a physical unit')
-assert(other.includes('setMatchedSkuId(match.variantId)') && other.includes("setStage('quantities')") &&
-  !other.includes('p.onQuantity(') && !other.includes('setScannedUnits('),
-  'Arrival and correction default lookup only selects the variant; opt-in counting is tested separately')
-assert(ui.includes('function applySkuQuantity()') &&
-  ui.includes('p.onQuantity(matchedSkuRow,String(quantity))') &&
-  ui.includes('onSubmit={event=>{event.preventDefault();applySkuQuantity()}}') &&
-  ui.includes('scanInputRef.current?.focus()'),
-  'Manual quantity action must remain usable in the canonical operation')
-assert(ui.includes('if (quantity < scannedSkuMin)') &&
-  ui.includes('if (matchedSkuId !== null) {setNotice('),
-  'Mixed SKU and unit scans must not reduce individually counted units or lose unsaved quantity')
-assert(ui.includes("p.onSave(scannedUnits.map(unit=>unit.code))") &&
-  ui.includes('scansRef.current=next;setScannedUnits(next)') &&
-  ui.includes("if (match.kind==='sku')"),
-  'Existing individual-unit physical evidence must remain the only barcode payload for writes')
+const scan=ui.slice(ui.indexOf("async function scanOperationUnit("),ui.indexOf('function queueScan('))
+assert(scan.includes("const match=resolveOperationBarcode(code,data,source)")&&scan.includes("if(match.kind!=='sku')throw"))
+assert(scan.includes('nextSharedSkuDraftQuantity(')&&scan.includes('nextCountedOperationQuantity(mode,prior)'))
+assert(scan.includes('p.onQuantity(row,String(nextQuantity))')&&scan.includes("setStage('quantities')"))
+assert(!scan.includes('p.onSave(')&&ui.includes('p.onSave()')&&!ui.includes('setScannedUnits('))
+assert(ui.includes('useWarehouseScanner(scanArea')&&ui.includes('undoScan')&&ui.includes('last.row.size'))
 assert(ui.includes('stocktake-selective-picker') &&
   ui.includes('stocktake-selective-list') &&
   ui.includes('onChange={raw=>') &&
   ui.includes('StocktakeSizeCountCell'),
   'Full manual product chooser and original quantity input must remain usable without labels')
-assert(ui.includes('role="group" aria-label="Количество найденного варианта"') &&
-  ui.includes('По системе в {sourceName(source)') &&
-  ui.includes('Каждый скан общего SKU добавит +1 только в черновик') &&
-  ui.includes('Считать поштучно') && ui.includes('Поиск находит вариант; подсчёт начинает фактическое количество с нуля') &&
-  ui.includes('Найти по коду'),
-  'Scanning must show clear choice, stock and requested quantity in the normal workflow')
-assert(css.includes('.operation-sku-match') && css.includes('@media(max-width:650px)'),
-  'Quick quantity panel must be responsive')
+const scanCss=readFileSync('src/features/inventory/views/warehouseScan.css','utf8')
+assert(scanCss.includes('.wh-entry')&&scanCss.includes('@media(max-width:820px)'))
+assert(ui.indexOf('className="w7-operation-location"') < ui.indexOf('className="wh-scan"'))
 assert(panel.includes('onSave={codes=>ctx.saveInventoryMovement(codes)}') &&
   actions.includes('unitBarcodes,') &&
   domain.includes('normalizeOutboundUnitBarcodes'),

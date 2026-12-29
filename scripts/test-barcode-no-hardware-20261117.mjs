@@ -92,21 +92,15 @@ assert(encoded.width > 100 && encoded.bars[0].x > 0, 'Printed Code128 needs quie
 assert(encoded.bars.every(b => Number.isInteger(b.x) && Number.isInteger(b.width) && b.width > 0),
   'All printed bars must have valid dimensions')
 
-const labels = readFileSync('src/features/inventory/views/UnitBarcodePreparation.tsx','utf8')
+const labels = readFileSync('src/features/inventory/views/BarcodePrintWorkspace.tsx','utf8')
 const lookup = readFileSync('src/features/inventory/views/SkuBarcodeLookup.tsx','utf8')
 const stocktake = readFileSync('src/features/inventory/views/StocktakeBarcodeScanner.tsx','utf8')
 const operations = readFileSync('src/features/inventory/views/InventoryUnifiedQuantityWorkspace.tsx','utf8')
 const domain = readFileSync('worker/domains/barcode-unit-preparation.ts','utf8')
-assert(labels.includes('Проверить без сканера и принтера') &&
-  labels.includes('batch.labels.map(entry =>') &&
-  labels.includes('navigator.clipboard.writeText(token)'),
-  'Users must be able to copy real prepared tokens for manual HID-like input without a scanner')
-assert(labels.includes('renderBatch(windowToPrint') && labels.includes('window.print()'),
-  'Users must be able to preview label artwork and save as PDF without a printer')
-assert(labels.includes('Не подтверждайте списание, перемещение') &&
-  labels.includes('или ревизию реальных вещей только ради теста') &&
-  labels.includes('аннулируйте партию после проверки'),
-  'Software-only check must not invite fictitious inventory writes')
+assert(labels.includes('renderPrintSheet(')&&labels.includes('window.print()')&&labels.includes('Увеличить для сканирования'),
+  'Normal SKU labels must work on screen, in PDF and on paper')
+assert(labels.includes('<BarcodeScannerCheck')&&!labels.includes('/api/barcodes/units/'),
+  'Test labels cannot require physical stock or individual batch issuance')
 assert(lookup.includes("onSubmit={event => { event.preventDefault(); void lookup() }}") &&
   lookup.includes("method: 'GET'"), 'Read-only lookup must accept keyboard Enter')
 assert(stocktake.includes('onSubmit={event => { event.preventDefault(); submitInput(inputRef.current?.value ?? code) }}') &&

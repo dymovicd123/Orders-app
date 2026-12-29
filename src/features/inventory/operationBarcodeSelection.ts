@@ -52,10 +52,8 @@ export function resolveOperationBarcode(
 }
 
 /**
- * A shared OCS1 barcode describes a catalog variant, not a unique tagged unit.
- * In transfer/writeoff only, each distinct operator scan adds ONE to the
- * uncommitted operation draft. Arrival and stock correction are intentionally
- * lookup-only: their quantities are always entered as totals.
+ * Outbound scans increment the draft. Arrival and correction use the
+ * counted-quantity helper below so a physical baseline is never added.
  */
 export function nextSharedSkuDraftQuantity(
   mode:'arrival'|'manual_set'|'writeoff'|'transfer',

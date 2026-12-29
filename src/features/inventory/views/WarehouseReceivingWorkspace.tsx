@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
 import { WarehouseBarcodeCamera } from './WarehouseBarcodeCamera'
-import { UnitBarcodePreparation } from './UnitBarcodePreparation'
+import { useWarehouseScanner, isOldLabel, replaceLabel } from '../useWarehouseScanner'
+import './warehouseScan.css'
 import type { ExchangeHistoryEntry, ReturnHistoryEntry } from '../../../app/types'
 import { pendingReturnPhysicalItems, pendingExchangePhysicalItems, type ReceivingBarcodeIdentity, type PendingPhysicalItem, type ReceivingInbox, type ReceivingKind, type ReceivingDestination, type ReceivePhysicalItem } from './warehouseReceivingModel'
 import { lookupReceivingBarcode, loadReceivingBarcodePage, appendReceivingBarcodePage, emptyReceivingBarcodePage, type ReceivingBarcodePage } from './warehouseReceivingBarcodeClient'
@@ -14,14 +15,17 @@ type Props = {
   exchangeInbox: ReceivingInbox<ExchangeHistoryEntry>
   loadReturns: (append?: boolean) => Promise<void>
   loadExchanges: (append?: boolean) => Promise<void>
+  labelPrinter?: (item: {key:string;variantId:number;productName:string;variantLabel:string;source:'warehouse'|'boutique';quantity:number},close:()=>void)=>React.ReactNode
   receiveItem: ReceivePhysicalItem
 }
 
 export function WarehouseReceivingWorkspace({
-  mode, onModeChange, returnInbox, exchangeInbox, loadReturns, loadExchanges, receiveItem,
+  mode, onModeChange, returnInbox, exchangeInbox, loadReturns, loadExchanges, receiveItem, labelPrinter,
 }: Props) {
   const [destinations, setDestinations] = useState<Record<string, ReceivingDestination>>({})
   const [receivingKey, setReceivingKey] = useState<string | null>(null)
+  const area=useRef<HTMLElement>(null)
+  const [printOpen,setPrintOpen]=useState(false)
   const [feedback, setFeedback] = useState('')
   const [barcodeInput, setBarcodeInput] = useState('')
   const [cameraOpen,setCameraOpen] = useState(false)
@@ -75,6 +79,7 @@ export function WarehouseReceivingWorkspace({
   }
   const scan = async (raw = barcodeInput) => {
     if (barcodeBusyRef.current || receivingKey || !raw.trim()) return
+    if(isOldLabel(raw)){clearBarcodeSearch();setBarcodeError(replaceLabel);return}
     const {epoch,controller,timer}=beginBarcodeRequest()
     setBarcodeError('');setBarcodeMatch(null)
     setBarcodePages({return:emptyReceivingBarcodePage(),exchange:emptyReceivingBarcodePage()})
@@ -120,10 +125,11 @@ export function WarehouseReceivingWorkspace({
     lastBarcodeRef.current=''
     setBarcodePages({return:emptyReceivingBarcodePage(),exchange:emptyReceivingBarcodePage()})
   }
+  useWarehouseScanner(area,!cameraOpen&&!printOpen,raw=>void scan(raw),mode)
   const receive = async (item: PendingPhysicalItem) => {
     if (receivingKey || barcodeBusyRef.current || !item.operationItemId || item.quantity <= 0) return
     setFeedback('')
-    setReceivedForLabels(null)
+    setPrintOpen(false);setReceivedForLabels(null)
     setReceivingKey(item.key)
     try {
       const accepted = await receiveItem({
@@ -182,14 +188,11 @@ export function WarehouseReceivingWorkspace({
           <strong>{mode === 'return' ? 'Приёмка возвратов' : 'Приёмка вещей по обменам'}</strong>
           <p>Подтверждайте только полученные вещи. Остаток изменится после приёмки.</p>
         </div>
-        <details className="phone-list-summary" open={typeof window === 'undefined' || !window.matchMedia('(max-width:820px)').matches}><summary>Найти по штрихкоду</summary><section className="warehouse-receiving-barcode" aria-label="Поиск ожидающей приёмки по штрихкоду">
-          <div className="warehouse-receiving-barcode-intro">
-            <strong>Найти ожидающий товар по штрихкоду</strong>
-            <p>Можно сканировать общий SKU или индивидуальную метку выбывшей вещи. Без штрихкода выбирайте приёмку в списке ниже.</p>
-          </div>
-          <form className="warehouse-receiving-barcode-form" onSubmit={event=>{event.preventDefault();void scan()}}>
+        <section ref={area} className="wh-scan" aria-label="Поиск ожидающей приёмки по штрихкоду">
+          <div className="wh-line"><strong>Найти по штрихкоду</strong></div>
+          <form className="warehouse-receiving-barcode-form wh-entry" onSubmit={event=>{event.preventDefault();void scan()}}>
             <input aria-label="Штрихкод ожидаемого товара" autoComplete="off" spellCheck={false}
-              placeholder="Штрихкод"
+              placeholder="Сканер или ввод кода"
               value={barcodeInput} onChange={event=>setBarcodeInput(event.target.value)}
               onKeyDown={event=>{
                 if(event.key==='Tab'&&!event.nativeEvent.isComposing&&normalizeWarehouseBarcodeInput(event.currentTarget.value)){
@@ -204,7 +207,8 @@ export function WarehouseReceivingWorkspace({
             {barcodeMatch || barcodeError || barcodeBusy ? <button type="button" className="secondary compact" onClick={clearBarcodeSearch}
               disabled={receivingKey !== null}>Показать все</button> : null}
           </form>
-          {cameraOpen?<WarehouseBarcodeCamera onRead={scanFromCamera} onClose={()=>setCameraOpen(false)}/>:null}
+          <small>Скан найдёт заказ. Для приёмки выберите его в списке.</small>
+          {cameraOpen?<WarehouseBarcodeCamera title="Найти возврат или обмен" onRead={scanFromCamera} onClose={()=>setCameraOpen(false)}/>:null}
           {barcodeError ? <p className="warehouse-receiving-error" role="alert">{barcodeError}</p> : null}
           {barcodeMatch ? <div className="warehouse-receiving-barcode-result" role="status">
             <strong>{[barcodeMatch.productName,barcodeMatch.color,barcodeMatch.size].filter(Boolean).join(' · ')}</strong>
@@ -215,20 +219,15 @@ export function WarehouseReceivingWorkspace({
             <small>Сверьте номер заказа, клиента, характеристики и количество перед приёмкой.</small>
             {activeBarcodePage.error?<small role="alert">{activeBarcodePage.error}</small>:null}
           </div> : null}
-        </section></details>
+        </section>
         {feedback ? <p className="warehouse-receiving-feedback" role="status">{feedback}</p> : null}
-        {receivedForLabels ? <div className="warehouse-receiving-label-next" role="region" aria-label="Маркировка после приёмки">
-          <div><strong>Товар принят в остаток</strong>
-            <p>Теперь можно подготовить индивидуальные этикетки для «{receivedForLabels.productName}».
-              Это не новый приход: количество в остатке повторно не увеличится.
-              Для цеховых вещей маркировка здесь не предлагается.</p>
-          </div>
-          <UnitBarcodePreparation key={receivedForLabels.key + ':' + receivedForLabels.variantId}
-            variantId={receivedForLabels.variantId} productName={receivedForLabels.productName}
-            variantLabel={receivedForLabels.variantLabel}
-            initialSource={receivedForLabels.source} initialQuantity={receivedForLabels.quantity}
-            buttonLabel="Подготовить этикетки" />
-        </div> : null}
+        {receivedForLabels && labelPrinter && (printOpen ?
+          labelPrinter(receivedForLabels,()=>setPrintOpen(false)) :
+          <div className="warehouse-receiving-label-next">
+            <strong>{receivedForLabels.productName} · {receivedForLabels.variantLabel} · {receivedForLabels.quantity} шт.</strong>
+            <button className="secondary compact" type="button" onClick={()=>setPrintOpen(true)}>Распечатать этикетки</button>
+          </div>)}
+
         {inbox.error ? <div className="warehouse-receiving-error" role="alert">
           {inbox.error}
           <button type="button" className="secondary compact" onClick={() => void (mode === 'return' ? loadReturns(false) : loadExchanges(false))}>

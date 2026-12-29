@@ -1,3 +1,5 @@
+import { useWarehouseScanner } from '../useWarehouseScanner'
+import './warehouseScan.css'
 import { useEffect, useRef, useState } from 'react'
 import { normalizeWarehouseBarcodeInput } from '../../../../shared/barcode-hid.ts'
 import { WarehouseBarcodeCamera } from './WarehouseBarcodeCamera'
@@ -10,6 +12,7 @@ type Props = {
 }
 
 export function StockOverviewBarcodeFinder({source,onDetails}: Props) {
+  const area=useRef<HTMLElement>(null)
   const [open,setOpen]=useState(false)
   const [camera,setCamera]=useState(false)
   const [code,setCode]=useState('')
@@ -32,7 +35,7 @@ export function StockOverviewBarcodeFinder({source,onDetails}: Props) {
   },[source])
 
   useEffect(()=>{
-    if (open && !camera) input.current?.focus()
+    if (open && !camera && window.matchMedia('(pointer:fine)').matches) input.current?.focus()
   },[open,camera])
 
   function search(raw: string) {
@@ -69,10 +72,12 @@ export function StockOverviewBarcodeFinder({source,onDetails}: Props) {
     setOpen(!open)
   }
 
-  return <section className="stock-overview-barcode" aria-label="Поиск остатка по штрихкоду">
-    <button type="button" className="secondary compact stock-overview-scan-toggle" aria-expanded={open} onClick={toggle}>
+  useWarehouseScanner(area,!camera,raw=>{setOpen(true);search(raw)},source)
+  return <section ref={area} className="stock-overview-barcode"  aria-label="Поиск остатка по штрихкоду">
+    <div className="stock-overview-scan-actions"><button type="button" className="secondary compact stock-overview-scan-toggle" aria-expanded={open} onClick={toggle}>
       {open?'Закрыть сканирование':'Сканировать штрихкод'}
     </button>
+    {!open&&<button className="secondary compact" type="button" onClick={()=>{setOpen(true);setCamera(true)}}>Камера</button>}</div>
     {open?<div className="stock-overview-scan-panel">
       <form className="stock-overview-scan-form" onSubmit={event=>{
         event.preventDefault()
@@ -91,7 +96,7 @@ export function StockOverviewBarcodeFinder({source,onDetails}: Props) {
         <button type="submit" className="primary compact" disabled={!code.trim()}>Найти</button>
         <button type="button" className="secondary compact" onClick={()=>setCamera(true)}>Камера</button>
       </form>
-      {camera?<WarehouseBarcodeCamera onRead={search} onClose={()=>setCamera(false)}/>:null}
+      {camera?<WarehouseBarcodeCamera title="Проверить остаток" onRead={search} onClose={()=>setCamera(false)}/>:null}
       {busy?<p className="stock-overview-scan-status" role="status">Проверяю остаток…</p>:null}
       {error?<div className="stock-overview-scan-error" role="alert">
         <span>{error}</span>{lastCode?<button type="button" className="secondary compact" onClick={()=>search(lastCode)}>Повторить</button>:null}
@@ -99,10 +104,8 @@ export function StockOverviewBarcodeFinder({source,onDetails}: Props) {
       {result?<div className="stock-overview-scan-result" role="status">
         <strong>{result.productName}</strong>
         <span>{[result.color,result.size,result.gender,result.material,result.length].filter(value=>value&&value!=='СТАНДАРТ').join(' · ')}</span>
-        <span className="stock-overview-scan-location">{result.source==='warehouse'?'Склад':'Бутик'} · {result.barcodeType==='sku'?'Общий код':'Индивидуальная метка'}</span>
-        {result.barcodeType==='unit' && (!result.verified || (result.unitSource && result.unitSource!==source))?<small>
-          {!result.verified?'Наличие этой вещи не подтверждено меткой.':result.unitSource==='warehouse'?'Метка числится на складе.':'Метка числится в бутике.'} Остаток показан по варианту.
-        </small>:null}
+        <span className="stock-overview-scan-location">{result.source==='warehouse'?'Склад':'Бутик'}</span>
+        {result.barcodeType==='unit'&&<small>Старая этикетка. Для подсчёта распечатайте штрихкод варианта.</small>}
         <div className="stock-overview-scan-balances">
           {[[ 'На месте',result.physical ],['В заказах',result.reserved],['Свободно',result.free]].map(([label,value])=>
             <div key={label}><span>{label}</span><strong>{Number(value).toLocaleString('ru-RU')}</strong></div>)}

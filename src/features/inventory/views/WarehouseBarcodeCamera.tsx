@@ -13,10 +13,11 @@ type Props = {
   /** Only stocktakes use continuous scanning; other operations use one explicit camera opening per selection. */
   gate?: StocktakeCameraScanGate
   busy?: boolean
+  title?: string
   feedback?: ReactNode
 }
 
-export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, feedback }: Props) {
+export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, feedback, title }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const cameraStopRef = useRef<(() => void) | null>(null)
   const cameraTrackRef = useRef<WarehouseCameraTrack | null>(null)
@@ -292,7 +293,7 @@ export function WarehouseBarcodeCamera({ onRead, onClose, gate, busy = false, fe
   }
 
   return <div className="stocktake-camera-panel" role="region" aria-label="Сканирование камерой">
-    <div className="stocktake-camera-head"><strong>{gate?'Подсчёт · камера':'Сканирование'}</strong>
+    <div className="stocktake-camera-head"><strong>{title||(gate?'Подсчёт · камера':'Сканирование')}</strong>
       <button className="secondary compact" type="button" onClick={onClose}>Закрыть</button></div>
     <div className="stocktake-camera-preview">
       <video key={attempt} ref={videoRef} playsInline autoPlay muted aria-label="Изображение камеры"

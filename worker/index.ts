@@ -20,7 +20,7 @@ import { addDdsCategory, addDdsArticle, setDdsCategoryActive, setDdsArticleActiv
 import { activateCashRegister, addManualCashRegisterMovement, getCashRegisterState, listCashRegisterCycles, listFinancialHistory, reconcileCashRegister, resetCashRegisterCycle, reverseManualCashRegisterMovement, setCashAutoTracking, setupCashRegister } from './domains/cash.ts'
 import { createCatalogProduct, createCatalogVariant, isHumanInventoryModelEnabled, listCatalog, saveCatalogExecutionPrice, updateCatalogProduct, updateCatalogVariant } from './domains/catalog.ts'
 import { lookupCatalogSkuBarcode, readCatalogSkuBarcode } from './domains/barcode-sku.ts'
-import { BarcodePreparationError, cancelPreparedUnitLabelBatch, lookupIndividualUnitBarcode, prepareUnitLabelBatch, previewUnitBarcodePreparation, readPreparedUnitLabelBatch } from './domains/barcode-unit-preparation.ts'
+import { BarcodePreparationError, cancelPreparedUnitLabelBatch, lookupIndividualUnitBarcode, previewUnitBarcodePreparation, readPreparedUnitLabelBatch } from './domains/barcode-unit-preparation.ts'
 import { listCatalogRetirements, previewCatalogRetirement, previewCatalogVariantGroupRetirement, restoreCatalogRetirement, retireCatalogEntity, retireCatalogVariantGroup } from './domains/catalog-retirement.ts'
 import type { CatalogReviewFactsInput } from './domains/catalog-review.ts'
 import { excludeCatalogReviewQueueItem, getCatalogReviewContext, listCatalogReviewQueue, reconcileCatalogReviewOrder, reconcileCatalogReviewQueue, resolveCatalogReviewFacts, resolveCatalogReviewQueueItem, resolveOrderCatalogReviewExistingVariant } from './domains/catalog-review.ts'
@@ -1470,16 +1470,7 @@ export default {
       if (url.pathname === '/api/barcodes/units/batches' && request.method === 'POST') {
         const denied = requireAdminAccess(request);
         if (denied) return denied;
-        const input = await readJson<{ variantId?: unknown; source?: unknown; quantity?: unknown; requestId?: unknown }>(request);
-        try {
-          const actor = cleanText(authUser?.login || authUser?.displayName || 'warehouse');
-          return json(await prepareUnitLabelBatch(env.DB, input, actor), { status: 200 });
-        } catch (error) {
-          if (error instanceof BarcodePreparationError) {
-            return json({ ok: false, code: error.code, message: error.message }, { status: error.status });
-          }
-          throw error;
-        }
+        return json({ok:false,code:'unit_labels_retired',message:'Для печати откройте «Склад → Штрихкоды».'},{status:410})
       }
 
       const barcodeCancelMatch = url.pathname.match(/^\/api\/barcodes\/units\/batches\/(UBL1-[0-9a-f-]+)\/cancel$/);
