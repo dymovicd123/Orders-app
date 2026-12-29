@@ -97,7 +97,8 @@ const lookup = readFileSync('src/features/inventory/views/SkuBarcodeLookup.tsx',
 const stocktake = readFileSync('src/features/inventory/views/StocktakeBarcodeScanner.tsx','utf8')
 const operations = readFileSync('src/features/inventory/views/InventoryUnifiedQuantityWorkspace.tsx','utf8')
 const domain = readFileSync('worker/domains/barcode-unit-preparation.ts','utf8')
-assert(labels.includes('renderPrintSheet(')&&labels.includes('window.print()')&&labels.includes('Увеличить для сканирования'),
+const sheet=readFileSync('src/features/inventory/views/barcodePrintSheet.ts','utf8')
+assert(labels.includes('renderPrintSheet(')&&sheet.includes('window.print()')&&sheet.includes('Увеличить для сканирования'),
   'Normal SKU labels must work on screen, in PDF and on paper')
 assert(labels.includes('<BarcodeScannerCheck')&&!labels.includes('/api/barcodes/units/'),
   'Test labels cannot require physical stock or individual batch issuance')

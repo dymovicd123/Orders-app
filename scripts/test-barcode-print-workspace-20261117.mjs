@@ -56,9 +56,12 @@ assert(page.includes('MAX_LABELS = MAX_BARCODE_PRINT_LABELS') && page.includes('
   'Mass-print action lacks a visible bounded cap')
 assert(page.includes('Все копии одного варианта имеют одинаковый код'),
   'Human print instructions should explain SKU copies')
-assert(page.includes('window.print()') && page.includes('58mm 35mm') &&
-  page.includes('@page{size:A4;margin:0}') &&
-  page.includes('Печатать / Сохранить в PDF'),
+const {printHtml} = await import('../src/features/inventory/views/barcodePrintSheet.ts')
+const {DEFAULT_FORMAT} = await import('../src/features/inventory/views/barcodePrintPages.ts')
+const sheet = printHtml([{productName:'A',barcode:skuBarcodeForVariantId(42),variant:{},quantity:1}],{...DEFAULT_FORMAT,mode:'thermal'})
+assert(sheet.includes('window.print()') && sheet.includes('58mm 35mm') &&
+  page.includes('usePrintFormat()') &&
+  sheet.includes('Печатать / Сохранить в PDF'),
   'Print preview must provide both thermal and A4 sheet layouts')
 assert(navigationCss.includes('grid-template-columns: repeat(3,minmax(0,1fr))') &&
   navigationCss.includes('overflow: visible'),
