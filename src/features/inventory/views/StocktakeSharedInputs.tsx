@@ -32,7 +32,7 @@ export function StocktakeSizeCountCell({
       aria-label={ariaLabel} type="number" min="0" step="1" inputMode="numeric"
       value={value} disabled={disabled} onChange={event => onChange(event.target.value)}
       onKeyDown={onKeyDown} onBlur={onBlur} placeholder="—" />
-    {value !== '' && <button className="stocktake-size-clear" type="button"
+    {value !== '' && <button className="stocktake-size-clear" type="button" disabled={disabled}
       aria-label="Очистить значение" title="Вернуть поле в состояние «без изменений»"
       onClick={event => { event.preventDefault(); onClear() }}>×</button>}
     {children}

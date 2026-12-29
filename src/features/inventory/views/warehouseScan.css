@@ -63,3 +63,7 @@
 #inventory .stocktake-counting-shell[data-single] :is(.stocktake-mobile-product-select,.stocktake-product-step-actions,.stocktake-counting-sidebar) {display:none}
 #inventory .stocktake-counting-shell[data-single] .stocktake-e-product-nav {min-height:0;padding-block:8px}
 #inventory .stocktake-counting-shell[data-single] .stocktake-counting-main {grid-column:1/-1}
+#inventory .stock-overview-scan-actions{flex-wrap:wrap}
+#inventory .stock-overview-scan-actions>strong{font-size:14px;margin-right:8px}
+#inventory .wh-scan .operation-scan-queue[role=alert]{border-inline-start:3px solid #cb6531;padding:9px 12px;display:grid;gap:6px;background:#d1871514;overflow-wrap:anywhere}
+@media(max-width:540px){#inventory .stock-overview-scan-actions>strong{flex:1 0 100%}}
