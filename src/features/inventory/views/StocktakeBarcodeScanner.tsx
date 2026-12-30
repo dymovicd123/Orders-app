@@ -1,3 +1,4 @@
+import { scanSignal } from '../scanSignal'
 import { CountedItems } from './CountedItems'
 import { isOldLabel, replaceLabel, useWarehouseScanner } from '../useWarehouseScanner'
 import './warehouseScan.css'
@@ -70,12 +71,15 @@ export function StocktakeBarcodeScanner({
   onScannedRef.current = onScanned
   onPendingRef.current = onPendingChange
 
+  const [missed,setMissed]=useState(0)
+  const damaged=useRef(false)
   function persistQueue() {
     const saved=journalRef.current?.write(queueRef.current,inFlightIdRef.current)
     if (activeRef.current) {
       setPendingCount(queueRef.current.length)
-      if (!saved) setJournalWarning(true)
+      setJournalWarning(!saved)
     }
+    return Boolean(saved)
   }
 
   useEffect(() => {
@@ -84,6 +88,8 @@ export function StocktakeBarcodeScanner({
     gateRef.current.reset();setRecent(null)
     journalRef.current=stocktakeTabJournal(sessionId,source)
     const restored=journalRef.current.read()
+    damaged.current=restored.warning
+    setMissed(0)
     queueRef.current=restored.attempts
     inFlightIdRef.current=null
     busyRef.current=false
@@ -130,7 +136,11 @@ export function StocktakeBarcodeScanner({
       while (queueRef.current.length && !disabledRef.current && stillActive()) {
         const attempt = queueRef.current[0]!
         inFlightIdRef.current=attempt.requestId
-        persistQueue()
+        if(!persistQueue()){
+          pausedRef.current=true;setRetryPending(true);scanSignal(false)
+          setError('Очередь не сохранена. Освободите место и повторите проверку.')
+          break
+        }
         let committedOrRejected=false
         try {
           const send = async () => {
@@ -154,6 +164,7 @@ export function StocktakeBarcodeScanner({
           // Keep one logical request ID for all transport retries.
           const result = await retryStocktakeScan(send, attempt.previouslyUnknown)
           if (!stillActive()) break
+          scanSignal(true)
           committedOrRejected=true
           if (result.duplicate) {
             // A network retry may return a saved new item after the first HTTP
@@ -187,6 +198,7 @@ export function StocktakeBarcodeScanner({
           setError('')
         } catch (cause) {
           if (stillActive()) {
+            scanSignal(false)
             if (!committedOrRejected && cause instanceof UnknownStocktakeScanOutcome) {
               // Preserve the original ID and pause subsequent scans. Re-scanning
               // a shared SKU with a different ID could count the same piece twice.
@@ -200,6 +212,7 @@ export function StocktakeBarcodeScanner({
               setNotice('')
               break
             }
+            if(!committedOrRejected)setMissed(n=>n+1)
             committedOrRejected=true
             setError(cause instanceof Error ? cause.message : 'Ошибка сканирования. Проверьте позицию.')
             setNotice('')
@@ -232,7 +245,8 @@ export function StocktakeBarcodeScanner({
     setRecent(null);setNotice('')
     if(isOldLabel(raw)){setError(replaceLabel);return false}
     const value = normalizeWarehouseBarcodeInput(raw)
-    if (pausedRef.current) {
+    if(damaged.current){setError('Проверьте сохранение в браузере перед сканированием.');return false}
+    if (pausedRef.current && (origin==='camera'||confirmResolution)) {
       setError('Сначала повторите проверку предыдущего скана.')
       return false
     }
@@ -250,10 +264,15 @@ export function StocktakeBarcodeScanner({
       return false
     }
     queueRef.current.push({ code: value, requestId: crypto.randomUUID(), origin })
-    persistQueue()
+    if(!persistQueue()){
+      queueRef.current.pop()
+      setPendingCount(queueRef.current.length)
+      setError('Скан не принят. Нет места для сохранения очереди.')
+      return false
+    }
     onPendingRef.current?.(true)
     setCode('')
-    setError('')
+    if(!pausedRef.current)setError('')
     void drainQueue()
     return true
   }
@@ -282,7 +301,7 @@ export function StocktakeBarcodeScanner({
   }, [sessionId])
 
   function discardUnsent() {
-    if (busyRef.current) return
+    if (busyRef.current || !window.confirm('Удалить неотправленные сканы? Их придётся отсканировать заново.')) return
     queueRef.current=queueRef.current.filter(attempt=>attempt.previouslyUnknown===true)
     persistQueue()
     if (!queueRef.current.length) {
@@ -341,11 +360,12 @@ export function StocktakeBarcodeScanner({
   }
 
   function submitInput(raw: string) {
+    if (!raw.trim())return
     if (enqueue(raw,'usb')) {
       // Clear at the DOM boundary as well: some scanners emit CR+LF,
       // which can otherwise submit the just-accepted value twice.
       if (inputRef.current) inputRef.current.value = ''
-    } else inputRef.current?.select()
+    } else {scanSignal(false);setMissed(n=>n+1);inputRef.current?.select()}
   }
 
   useWarehouseScanner(area,!cameraOpen,submitInput,sessionId)
@@ -395,14 +415,16 @@ export function StocktakeBarcodeScanner({
             submitInput(event.currentTarget.value)
           }
         }}
-        disabled={disabled || retryPending}/>
-      {code.trim()&&<button type="submit" className="secondary compact" disabled={disabled || retryPending}>Учесть +1</button>}
+        disabled={disabled || confirmResolution}/>
+      {code.trim()&&<button type="submit" className="secondary compact" disabled={disabled || confirmResolution}>Учесть +1</button>}
       <button type="button" className="secondary compact stocktake-camera-toggle"
         disabled={disabled || retryPending} aria-expanded={cameraOpen}
         onClick={() => {if(!cameraOpen){setError('')}setCameraOpen(open => !open)}}>
         {cameraOpen ? 'Закрыть камеру' : 'Открыть камеру'}
       </button>
     </form>
+    {missed>0&&<div className="stocktake-barcode-error" role="alert">Не учтено сканов: {missed}. Сверьте список.
+      <button type="button" className="secondary compact" onClick={()=>setMissed(0)}>Проверено</button></div>}
     {pendingCount>0 ? <small role="status">Ожидают подтверждения: {pendingCount}</small>:null}
     {journalWarning?<small role="alert">Не удалось сохранить очередь в этой вкладке. Не перезагружайте страницу до обработки сканов.</small>:null}
     {retryPending ? <button className="secondary compact" type="button" disabled={disabled || busy || confirmResolution}

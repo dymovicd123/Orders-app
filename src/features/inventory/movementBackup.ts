@@ -1,3 +1,4 @@
+import {validProgress,type BatchProgress} from './movementBatch.ts'
 import type { InventoryArrivalPosition, InventoryDraft } from '../../app/types'
 
 export type Parked = Record<string, Pick<InventoryDraft,'items'|'comment'>>
@@ -7,6 +8,7 @@ export type MovementSnapshot = {
   parked: Parked
   manual: string
   transfer: string
+  pending?:BatchProgress
   sending: boolean
 }
 
@@ -25,6 +27,7 @@ export function readMovement(raw:string|null, allowArrival:boolean): MovementSna
   try {
     const s=JSON.parse(raw)
     const d=s.draft
+    if (s.pending&&!validProgress(s.pending,d.movementType==='transfer'))return null
     if (!['transfer','arrival','manual_set','writeoff'].includes(d.movementType) ||
         (d.movementType==='arrival'&&!allowArrival) ||
         !['warehouse','boutique'].includes(d.source) ||

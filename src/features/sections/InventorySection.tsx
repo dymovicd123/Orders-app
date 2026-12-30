@@ -2842,6 +2842,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     
               {inventoryPanel==='movement' && ctx.movementBackup?.notice && <div role="status" className="stocktake-inline-notice">{ctx.movementBackup.notice}</div>}
               {renderInventoryMovementPanel({
+        batchProgress:ctx.movementBackup?.pending,
         parkedInput: Object.values(operationSourceDraftsRef.current).some((d:any)=>d.comment||d.items.some((i:any)=>i.touched||i.variantId)),
         arrivalPrintReceipt: arrivalBarcodeReceipt,
         arrivalCompletion,

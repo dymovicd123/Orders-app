@@ -9,7 +9,7 @@ export type QueueAddResult = 'accepted'|'empty'|'invalid'|'full'
 export class OperationBarcodeQueue {
   private entries:OperationScanEntry[] = []
   private readonly limit:number
-  constructor(limit=24) {this.limit=limit}
+  constructor(limit=10000) {this.limit=limit}
   get size():number { return this.entries.length }
   add(raw:string,origin:OperationScanEntry['origin']):QueueAddResult {
     if (!raw.trim()) return 'empty'

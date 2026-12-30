@@ -1,7 +1,8 @@
+import {movementParts,type BatchProgress} from './movementBatch.ts'
 import type { Dispatch, SetStateAction, RefObject } from 'react'
 import type { CatalogResponse, InventoryArrivalPosition, InventoryDraft, InventoryDraftItem, InventoryMatrixDraft, InventoryResponse, InventorySourceKey, InventoryStockRecord } from '../../app/types'
-import { createEmptyInventoryItem, createEmptyInventoryMatrixDraft, normalizeSearchText, readJsonResponse, sourceLabel } from '../../app/utils'
-import { createEmptyArrivalPosition } from './inventoryDraftFactories'
+import { createEmptyInventoryItem, createEmptyInventoryMatrixDraft, normalizeSearchText, readJsonResponse, sourceLabel } from '../../app/utils.ts'
+import { createEmptyArrivalPosition } from './inventoryDraftFactories.ts'
 import type { ArrivalRecoveryPrompt } from './views/ArrivalRecoveryDialog'
 import type { StockResolutionPrompt } from '../orders/StockResolutionConfirmModal'
 
@@ -36,6 +37,7 @@ export type StockResolutionRequiredItemView = {
 }
 
 type InventoryMovementActionsArgs = {
+  movementBackup?:{pending?:BatchProgress;checkpoint:(value?:BatchProgress)=>void}
   inventoryMovementBusy: boolean
   setInventoryMovementBusy: Dispatch<SetStateAction<boolean>>
   setInventoryMovementError: Dispatch<SetStateAction<string>>
@@ -70,6 +72,7 @@ type InventoryMovementActionsArgs = {
 // possession/recovery confirmation -> best-effort read refresh. No server SQL or stock
 // accounting moves here. Never reset a request ID after an indeterminate response.
 export function createInventoryMovementActions({
+  movementBackup,
   inventoryMovementBusy,
   setInventoryMovementBusy,
   setInventoryMovementError,
@@ -208,7 +211,7 @@ export function createInventoryMovementActions({
 
       if (inventoryDraft.movementType === 'writeoff' || inventoryDraft.movementType === 'transfer' || inventoryDraft.movementType === 'manual_set') {
         const same = (left: unknown, right: unknown) => normalizeSearchText(left) === normalizeSearchText(right)
-        const invalidItem = cleanItems.find((item) => {
+        const invalidItem = !movementBackup?.pending && cleanItems.find((item) => {
           // Explicit +size/+color corrections are resolved by the server from
           // a validated active catalog product+execution, with no manual SKU matching.
           if (inventoryDraft.movementType === 'manual_set' && !item.variantId && item.createMissingVariant) return false
@@ -254,9 +257,16 @@ export function createInventoryMovementActions({
       }
       type MovementSubmitItem = (typeof cleanItems)[number]
 
+      const rootId=isTransfer?inventoryTransferRequestId:inventoryManualRequestId
+      const parts=movementParts(cleanItems,rootId,isTransfer)
+      if(unitBarcodes.length&&parts.length>1)throw Error('Индивидуальные коды нельзя делить между документами.')
+      const previous=movementBackup?.pending
+      if(previous&&(previous.total!==cleanItems.length||previous.size!==parts[0].size))
+        throw Error('Состав партии изменился. Проверьте историю.')
+      let part=parts[0]
       const submitMovement = async (
         stockConfirmations?: Array<{ source: InventorySourceKey; variantId: number; expectedQuantity: number; operationQuantity: number }>,
-        itemsOverride: MovementSubmitItem[] = cleanItems,
+        itemsOverride: MovementSubmitItem[] = part.items,
       ) => {
         const response = await apiFetch(isTransfer ? '/api/inventory/transfer?returnInventory=0' : '/api/inventory/movements?returnInventory=0', {
           method: 'POST',
@@ -265,10 +275,10 @@ export function createInventoryMovementActions({
           // retries transport failures only when an idempotency header is set.
           headers: {
             'Content-Type': 'application/json',
-            'X-Idempotency-Key': isTransfer ? inventoryTransferRequestId : inventoryManualRequestId,
+            'X-Idempotency-Key': part.id,
           },
           body: JSON.stringify(isTransfer ? {
-            requestId: inventoryTransferRequestId,
+            requestId: part.id,
             fromSource: inventoryDraft.source,
             toSource: inventoryDraft.targetSource,
             comment: inventoryDraft.comment,
@@ -276,7 +286,7 @@ export function createInventoryMovementActions({
             stockConfirmations,
             unitBarcodes,
           } : {
-            requestId: inventoryManualRequestId,
+            requestId: part.id,
             inventorySource: inventoryDraft.source,
             movementType: inventoryDraft.movementType,
             comment: inventoryDraft.comment,
@@ -320,7 +330,7 @@ export function createInventoryMovementActions({
         const arrivalLabel = arrivalReceipt?.items?.length
           ? [...new Set(arrivalReceipt.items.map((item) => item.productName).filter(Boolean))].join(', ')
           : ''
-        if (inventoryDraft.movementType === 'arrival' && verifiedInStockList && arrivalReceipt
+        if (inventoryDraft.movementType === 'arrival' && arrivalReceipt?.verified
           && (arrivalReceipt.source === 'warehouse' || arrivalReceipt.source === 'boutique')
           && onArrivalBarcodeReady && !result.warnings?.length) {
           const labelItems = arrivalReceipt.items
@@ -355,6 +365,7 @@ export function createInventoryMovementActions({
           : inventoryDraft.movementType === 'arrival'
             ? `Приход на ${sourceLabel(inventoryDraft.source)} сохранён${result.operationId ? ` · операция ${result.operationId}` : ''}.${arrivalLabel ? ` Учтённый товар: ${arrivalLabel}.` : ''}${arrivalVerificationWarning}`
             : `${sourceLabel(inventoryDraft.source)} обновлён.`)
+        movementBackup?.checkpoint()
         if (isTransfer) setInventoryTransferRequestId(makeCashRequestId('inventory-transfer'))
         else setInventoryManualRequestId(makeCashRequestId('inventory-manual'))
         setInventoryDraft((current) => ({
@@ -394,46 +405,114 @@ export function createInventoryMovementActions({
         })
       }
 
-      let { response, result } = await submitMovement()
-      const resolverOperation = isTransfer ? 'transfer' : isWriteoff ? 'writeoff' : ''
-      if (
-        !response.ok
-        && resolverOperation
-        && result.code === 'stock_resolution_required'
-        && result.operationType === resolverOperation
-        && Array.isArray(result.items)
-        && result.items.length
-      ) {
-        const confirmed = await askStockResolution({
-          title: isTransfer ? 'Для перемещения не хватает учтённого остатка' : 'Для списания не хватает учтённого остатка',
-          intro: isTransfer ? 'Подтвердите, что эти вещи действительно сейчас переносятся между точками.' : 'Подтвердите, что эти вещи действительно сейчас физически списываются.',
-          actionLabel: isTransfer ? 'Да, перемещаю' : 'Да, списываю',
-          items: result.items.map((resolutionItem) => ({
-            productName: resolutionItem.productName || 'Товар',
-            tracked: Math.max(0, Number(resolutionItem.trackedPhysicalQuantity || 0)),
-            needed: Math.max(1, Number(resolutionItem.operationQuantity || 1)),
-          })),
-          note: 'Подтверждение относится только к этой операции и не заменяет ревизию.',
-        })
-        if (!confirmed) {
-          setMessage(isTransfer ? 'Перемещение остановлено. Остатки не изменялись.' : 'Списание остановлено. Остатки не изменялись.')
-          return
+      // Expose only uncommitted rows for editing after a definitive refusal.
+      // A transport error never reaches this path: the next attempt must use
+      // exactly the same rows, order and key, even after a reload.
+      function releaseRemainder(){
+        movementBackup?.checkpoint()
+        if(!part.offset)return
+        const active=movementItems.filter(item=>(item.variantId||item.productName)&&
+          (inventoryDraft.movementType==='manual_set'?item.touched:Number(item.quantity)>0))
+        const rest=active.slice(part.offset)
+        const arrival=inventoryDraft.movementType==='arrival'
+        setInventoryDraft(old=>({...old,items:arrival?rest.filter(item=>item.variantId):rest}))
+        if(arrival){
+          const additions=rest.filter(item=>!item.variantId).map((item,i)=>createEmptyArrivalPosition({
+            productId:item.productId,productName:item.productName,category:item.category,gender:item.gender,
+            material:item.material,length:item.length,
+            sizes:[{id:'remaining-'+i,size:item.size,color:item.color,quantity:item.quantity}],
+          }))
+          setInventoryArrivalPositions(additions.length?additions:[createEmptyArrivalPosition()])
         }
-        const stockConfirmations = result.items.map((resolutionItem) => ({
-          source: resolutionItem.source === 'boutique' ? 'boutique' as const : 'warehouse' as const,
-          variantId: Number(resolutionItem.variantId || 0),
-          expectedQuantity: Math.max(0, Number(resolutionItem.trackedPhysicalQuantity || 0)),
-          operationQuantity: Math.max(1, Number(resolutionItem.operationQuantity || 1)),
-        }))
-        ;({ response, result } = await submitMovement(stockConfirmations))
+        if(isTransfer)setInventoryTransferRequestId(makeCashRequestId('inventory-transfer'))
+        else setInventoryManualRequestId(makeCashRequestId('inventory-manual'))
+        setMessage('Уже сохранено позиций: '+part.offset+'. В списке остались только несохранённые.')
+        void loadInventoryData(inventoryDraft.source,true,'',false).catch(()=>{})
       }
 
-      if (!response.ok && isArrivalRecoveryResult(result)) {
-        await openArrivalRecovery(result, cleanItems)
-        return
-      }
-      if (!response.ok) throw new Error(result.message || `Inventory save failed: ${response.status}`)
+      type Receipt=NonNullable<InventoryMovementSaveResponse['arrivalReceipt']>
+      const receipts=new Map<string,Receipt>()
+      const warnings:NonNullable<InventoryMovementSaveResponse['warnings']>=[]
+      let last:InventoryMovementSaveResponse={}
+      for(const current of parts){
+        part=current
+        if(current.offset<(previous?.done??0))continue
+        movementBackup?.checkpoint({done:part.offset,total:cleanItems.length,size:part.size})
+        let { response, result } = await submitMovement()
+        const resolverOperation = isTransfer ? 'transfer' : isWriteoff ? 'writeoff' : ''
+        if (
+          !response.ok
+          && resolverOperation
+          && result.code === 'stock_resolution_required'
+          && result.operationType === resolverOperation
+          && Array.isArray(result.items)
+          && result.items.length
+        ) {
+          const confirmed = await askStockResolution({
+            title: isTransfer ? 'Для перемещения не хватает учтённого остатка' : 'Для списания не хватает учтённого остатка',
+            intro: isTransfer ? 'Подтвердите, что эти вещи действительно сейчас переносятся между точками.' : 'Подтвердите, что эти вещи действительно сейчас физически списываются.',
+            actionLabel: isTransfer ? 'Да, перемещаю' : 'Да, списываю',
+            items: result.items.map((resolutionItem) => ({
+              productName: resolutionItem.productName || 'Товар',
+              tracked: Math.max(0, Number(resolutionItem.trackedPhysicalQuantity || 0)),
+              needed: Math.max(1, Number(resolutionItem.operationQuantity || 1)),
+            })),
+            note: 'Подтверждение относится только к этой операции и не заменяет ревизию.',
+          })
+          if (!confirmed) {
+            releaseRemainder()
+            if(!part.offset)setMessage(isTransfer ? 'Перемещение остановлено. Остатки не изменялись.' : 'Списание остановлено. Остатки не изменялись.')
+            return
+          }
+          const stockConfirmations = result.items.map((resolutionItem) => ({
+            source: resolutionItem.source === 'boutique' ? 'boutique' as const : 'warehouse' as const,
+            variantId: Number(resolutionItem.variantId || 0),
+            expectedQuantity: Math.max(0, Number(resolutionItem.trackedPhysicalQuantity || 0)),
+            operationQuantity: Math.max(1, Number(resolutionItem.operationQuantity || 1)),
+          }))
+          ;({ response, result } = await submitMovement(stockConfirmations))
+        }
 
+        if (!response.ok || result.ok===false) {
+          if (response.status>=400 && response.status<500 && result.ok===false && result.code) {
+            releaseRemainder()
+            if(parts.length===1 && isArrivalRecoveryResult(result)){
+              await openArrivalRecovery(result, cleanItems)
+              return
+            }
+          }
+          throw new Error((part.offset?'Уже сохранено: '+part.offset+'. ':'')+(result.message || 'Не удалось подтвердить сохранение.'))
+        }
+        if(result.ok!==true || (!isTransfer && result.operationId!==part.id))
+          throw Error('Нет подтверждения операции. Повторите проверку.')
+        last=result
+        if(result.arrivalReceipt?.verified)receipts.set(part.id,result.arrivalReceipt)
+        warnings.push(...(result.warnings||[]))
+      }
+      const result:InventoryMovementSaveResponse={...last,operationId:rootId,warnings}
+      if(inventoryDraft.movementType==='arrival'){
+        // Duplicate acknowledgements contain no printable details. Recover the
+        // exact receipt from history, never derive label counts from live stock.
+        for(const {id} of parts){
+          if(receipts.has(id))continue
+          try{
+            const response=await apiFetch('/api/inventory/arrivals/'+encodeURIComponent(id)+'/labels',{cache:'no-store'})
+            const data=await response.json()
+            const receipt=data?.receipt
+            if(response.ok&&data.ok&&receipt?.operationId===id&&receipt.source===inventoryDraft.source&&receipt.items?.length)
+              receipts.set(id,{source:receipt.source,verified:true,items:receipt.items.map((item:{variantId:number;productName:string;variantLabel:string;quantity:number})=>({
+                variantId:item.variantId,productName:item.productName,color:item.variantLabel,size:null,received:item.quantity,currentQuantity:null,
+              }))})
+          }catch{ /* Never roll back a saved arrival because printing is offline. */ }
+        }
+        const items=parts.flatMap(part=>receipts.get(part.id)?.items||[])
+        const verified=parts.every(part=>{
+          const receipt=receipts.get(part.id)
+          return receipt?.source===inventoryDraft.source&&receipt.verified&&
+            receipt.items.reduce((n,r)=>n+r.received,0)===part.items.reduce((n,r)=>n+r.quantity,0)
+        })
+        result.arrivalReceipt={source:inventoryDraft.source,verified,items}
+      }
       await finishMovement(result)
       return true
     } catch (err) {

@@ -4,7 +4,7 @@ import type { CatalogResponse, CatalogVariantRecord, InventoryResponse } from '.
 import { skuBarcodeForVariantId } from '../../../../shared/barcode-sku.ts'
 import { renderPrintSheet } from './barcodePrintSheet'
 import { PrintSettings, usePrintFormat } from './PrintSettings'
-import { MAX_BARCODE_PRINT_LABELS, labelGrid } from './barcodePrintPages'
+import { MAX_BARCODE_PRINT_LABELS, labelBatch, labelGrid } from './barcodePrintPages'
 import { BarcodeScannerCheck } from './BarcodeScannerCheck'
 import './barcodePrintWorkspace.css'
 
@@ -182,14 +182,17 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
   const missingReceiptVariants = (receipt?.items || []).filter(item =>
     !activeVariants.some(variant => variant.id === Number(item.variantId)))
   const invalidStock = selectedPrint.some(item => balances.repeated.has(item.variant.id))
-  const canPrint = ready && !printing && totalLabels > 0 && totalLabels <= MAX_LABELS && missingReceiptVariants.length === 0
+  const [batchIndex,setBatchIndex]=useState(0)
+  useEffect(()=>setBatchIndex(0),[counts])
+  const batchNumber=Math.min(batchIndex,Math.max(0,Math.ceil(totalLabels/MAX_LABELS)-1))
+  const canPrint = ready && !printing && totalLabels > 0 && missingReceiptVariants.length === 0
 
   const canTrial = ready && !printing && totalLabels > 0 && !missingReceiptVariants.length
   const hiddenCount = receipt ? 0 : selectedPrint.filter(item =>
     !visibleVariants.some(row => row.id === item.variant.id)).reduce((n,item) => n + item.quantity, 0)
   const print = async (trial = false) => {
     if (trial ? !canTrial : !canPrint) return
-    const batch = trial ? [{ ...selectedPrint[0], quantity:1 }] : selectedPrint
+    const batch = trial ? [{ ...selectedPrint[0], quantity:1 }] : labelBatch(selectedPrint,batchNumber*MAX_LABELS)
     const target = window.open('', '_blank', format.mode === 'a4' ? 'width=1080,height=850' : 'width=680,height=650')
     if (!target) {
       setError('Браузер заблокировал печать. Разрешите всплывающие окна для Orders-app.')
@@ -495,7 +498,11 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
             Для {excess.length} вариантов копий больше, чем есть в обеих точках.
             Печать доступна. Остатки не изменятся.
           </small> : null}
-          {totalLabels > MAX_LABELS ? <small className="barcode-print-warning">За один раз можно напечатать до {MAX_LABELS} этикеток.</small> : null}
+          {totalLabels > MAX_LABELS && <div className="barcode-print-actions">
+            <button type="button" className="secondary compact" disabled={printing||!batchNumber} onClick={()=>setBatchIndex(batchNumber-1)}>Назад</button>
+            <strong>Этикетки {batchNumber*MAX_LABELS+1}–{Math.min(totalLabels,(batchNumber+1)*MAX_LABELS)} из {totalLabels}</strong>
+            <button type="button" className="secondary compact" disabled={printing||(batchNumber+1)*MAX_LABELS>=totalLabels} onClick={()=>setBatchIndex(batchNumber+1)}>Далее</button>
+          </div>}
         </div>
         <div className="barcode-print-actions">
           <PrintSettings disabled={printing}/>
