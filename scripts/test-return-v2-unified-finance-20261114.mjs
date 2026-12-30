@@ -2116,5 +2116,112 @@ console.log('RETURN_V2_H6_LOST_RESPONSE_PASS: server commits, response is discar
 
 console.log('RETURN_V2_WORK_QA_P1_PASS: second shipped unit, post-cancellation return, preserved Workshop completion, full history and stale-form reset')
 
+// Paid exchanges: verify the live preview, posting, ledger, retry and cancel
+// routes against the same migrated SQLite database as the other V2 cases.
+{
+ const date='2026-11-01',at=date+'T00:00:00.000Z'
+ const run=(q,...args)=>sql.prepare(q).run(...args)
+ const one=(q,...args)=>sql.prepare(q).get(...args)
+ const seed=async(id,extra=false)=>{
+   const kind=extra?'extra_payment':'refund',method=extra?'KASPI':'KASPI + CASH'
+   addOrder(id,id+2,'PAID-EX-'+id,1250,2)
+   qaMoveShipmentSku(id+2,2)
+   qaFresh(id,id+2)
+   if(!extra){
+     const issued=await api('POST','/api/orders/'+id+'/shipping/dispatches',{
+       requestId:'paid-exchange-replacement-shipping-001',items:[{orderItemId:id+2,quantity:2}]})
+     assert.equal(issued.shippedQuantity,2)
+   }
+   run('UPDATE orders SET received_amount=?,return_amount=? WHERE id=?',extra?2500:2750,extra?0:250,id)
+   run(`INSERT INTO order_items(id,order_id,product_name_snapshot,quantity,unit_price,line_total,
+     is_workshop,source_type,stock_writeoff_status,created_at)
+     VALUES(?,?,'OLD PAID EXCHANGE ITEM',0,0,0,0,'warehouse','replaced_edit',?)`,id+1,id,at)
+   const pay=(amount,type)=>Number(run(`INSERT INTO payments(order_id,payment_date,method,amount,payment_kind,created_at)
+     VALUES(?,?,'KASPI',?,?,?)`,id,date,amount,type,at).lastInsertRowid)
+   pay(extra?2250:2750,'primary')
+   const pid=extra?pay(250,'extra'):null
+   const rid=extra?null:Number(run(`INSERT INTO returns(order_id,manager_id,return_date,amount,payment_method,status,created_at)
+     VALUES(?,9501,?,250,?,'completed',?)`,id,date,method,at).lastInsertRowid)
+   run(`INSERT INTO exchanges(id,order_id,exchange_date,old_order_item_id,old_quantity,new_order_item_id,
+     new_source_type,status,financial_action,financial_amount,payment_method,payment_id,refund_return_id,created_at)
+     VALUES(?,?,?, ?,?,?,'warehouse','completed',?,250,?,?,?,?)`,
+     id,id,date,extra?null:id+1,extra?0:2,extra?null:id+2,kind,method,pid,rid,at)
+   if(extra){
+     for(const [role,item] of [['old',id+1],['new',id+2]])
+       run(`INSERT INTO exchange_items(exchange_id,role,order_item_id,product_name_snapshot,quantity,created_at)
+         VALUES(?,?,?,'PAID SET',2,?)`,id,role,item,at)
+   }else{
+     run(`INSERT INTO return_items(return_id,order_item_id,product_name_snapshot,quantity,amount,restocked,created_at)
+       VALUES(?,?,'OLD DESCRIPTIVE ITEM',2,250,0,?)`,rid,id+1,at)
+   }
+   for(const [m,n] of extra?[['KASPI',250]]:[['KASPI',-100],['CASH',-150]]){
+     run(`INSERT INTO financial_events(event_key,order_id,external_order_id,event_date,event_at,event_type,
+       amount_delta,payment_method,source_type,source_id,source_ref,reason,is_backfill,created_at)
+       VALUES(?,?,?,?,?,?,?,?,'exchange',?,?,'exchange_created',0,?)`,
+       'exchange-'+id+m,id,'PAID-EX-'+id,date,at,extra?'exchange_extra':'exchange_refund',n,m,id,'exchanges:'+id,at)
+   }
+   return '/api/orders/'+id+'/returns/v2'
+ }
+ const endpoint=await seed(71000)
+ const stockBefore=one('SELECT SUM(quantity) q,SUM(reserved_quantity) r FROM inventory_stock')
+ const prev=()=>callV2Http('GET',endpoint+'/preview')
+ const initial=await prev()
+ assert.equal(initial.eligible,true,JSON.stringify(initial))
+ assert.deepEqual([initial.finance.currentSale,initial.finance.paidIn,initial.finance.paidOut,
+   initial.finance.netHeld,initial.finance.maxRefund],[2500,2750,250,2500,2500])
+ assert.deepEqual(initial.evidence.lines.map(x=>x.orderItemId),[71002])
+ const body={requestId:'paid-exchange-partial-return-001',expectedOrderVersion:initial.evidence.orderVersion,
+   items:[{orderItemId:71002,quantity:1,receiptIntent:'pending'}],refundAmount:1250,refundMethod:'KASPI'}
+ await callV2Http('POST',endpoint,{...body,refundAmount:2501},409)
+ run("UPDATE financial_events SET amount_delta=-149 WHERE event_key='exchange-71000CASH'")
+ await callV2Http('GET',endpoint+'/preview',undefined,409)
+ await callV2Http('POST',endpoint,body,409)
+ await assert.rejects(DB.batch([guardExchangeHistoryInBatch(DB,71000)]))
+ assert.equal(one('SELECT COUNT(*) n FROM returns WHERE order_id=71000').n,1)
+ run("UPDATE financial_events SET amount_delta=-150 WHERE event_key='exchange-71000CASH'")
+ const first=await callV2Http('POST',endpoint,body,201)
+ assert.equal((await callV2Http('POST',endpoint,body)).returnId,first.returnId)
+ await callV2Http('POST',endpoint,{...body,requestId:'paid-exchange-stale-version-001'},409)
+ await callV2Http('POST',endpoint,{...body,refundAmount:100},409)
+ assert.equal(one('SELECT COUNT(*) n FROM return_v2_legacy_baseline_items WHERE posting_id=?',first.postingId).n,0)
+ assert.equal(one('SELECT original_cash_refund FROM return_v2_legacy_baseline_returns WHERE posting_id=?',first.postingId).original_cash_refund,250)
+ const half=await prev()
+ assert.deepEqual([half.finance.currentSale,half.finance.paidOut,half.finance.maxRefund,half.finance.customerDebt],[1250,1500,1250,0])
+ assert.equal(half.cancellation.available,true)
+ const undo={requestId:'paid-exchange-partial-undo-001',reason:'Проверка возврата после обмена',shippedGoodsUnreceivedConfirmed:true,
+   refundRecoveredConfirmed:true,recoveryMethod:'KASPI'}
+ const undoPath=endpoint+'/'+first.postingId+'/cancel'
+ await callV2Http('POST',undoPath,undo)
+ await callV2Http('POST',undoPath,undo)
+ const restored=await prev()
+ assert.deepEqual([restored.finance.currentSale,restored.finance.paidOut,restored.finance.maxRefund],[2500,250,2500])
+ assert.equal(one('SELECT quantity FROM order_items WHERE id=71001').quantity,0)
+ assert.equal(one('SELECT quantity FROM order_items WHERE id=71002').quantity,2)
+ for(let i=1;i<=2;i++){
+   const ready=await prev()
+   await callV2Http('POST',endpoint,{...body,requestId:'paid-exchange-follow-up-'+i,
+     expectedOrderVersion:ready.evidence.orderVersion},201)
+ }
+ const end=await readVersionedReturnMoney(DB,71000)
+ assert.deepEqual([end.currentSale,end.paidOut,end.netHeld,end.customerDebt,end.customerOverpay],[0,2750,0,0,0])
+ assert.equal(one('SELECT SUM(amount_delta) n FROM financial_events WHERE order_id=71000').n,-2750)
+ assert.equal(one('SELECT COUNT(*) n FROM return_v2_legacy_baseline_returns WHERE order_id=71000').n,1)
+ assert.equal((await prev()).eligible,false)
+ const extraPath=await seed(71010,true)
+ const extra=await callV2Http('GET',extraPath+'/preview')
+ assert.deepEqual([extra.eligible,extra.finance.maxRefund,extra.finance.paidIn],[true,2500,2500])
+ const full={requestId:'paid-exchange-extra-return-001',expectedOrderVersion:extra.evidence.orderVersion,
+   items:[{orderItemId:71012,quantity:2,receiptIntent:'pending'}],refundAmount:2500,refundMethod:'KASPI'}
+ run("UPDATE payments SET amount=249 WHERE order_id=71010 AND payment_kind='extra'")
+ await callV2Http('POST',extraPath,full,409)
+ run("UPDATE payments SET amount=250 WHERE order_id=71010 AND payment_kind='extra'")
+ const saved=await callV2Http('POST',extraPath,full,201)
+ assert.equal((await callV2Http('POST',extraPath,full)).postingId,saved.postingId)
+ assert.equal((await readVersionedReturnMoney(DB,71010)).netHeld,0)
+ assert.equal(one('SELECT SUM(amount) n FROM payments WHERE order_id=71010').n,2500)
+ assert.deepEqual(one('SELECT SUM(quantity) q,SUM(reserved_quantity) r FROM inventory_stock'),stockBefore)
+ console.log('RETURN_AFTER_PAID_EXCHANGE_PASS')
+}
+
 sql.close()
 console.log('RETURN_V2_UNIFIED_FINANCE_SQLITE_PASS: original 75 intake tests plus V2 and legacy net-held ledger;  original UI stock-now choice retained as explicit V2 intent; shipped-only immediate warehouse +2 once, unsent reserve no +stock, no_stock acceptance, old shipment and receipt idempotence, freshness checkpoint blocks +1 until already_counted; all initial posting isolated')
