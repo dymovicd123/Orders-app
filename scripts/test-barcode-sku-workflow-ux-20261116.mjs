@@ -12,7 +12,7 @@ assert(groups.includes('className="catalog-size-entry"'), 'SKU action is not vis
 assert(!groups.includes('<SkuBarcodeButton'), 'product tiles must not expose barcode buttons')
 assert(groups.includes('className="catalog-sku-head-actions"'), 'catalog detail card must remain navigable')
 const page = readFileSync('src/features/inventory/views/BarcodePrintWorkspace.tsx', 'utf8')
-assert(page.includes('renderPrintSheet') && page.includes('Открыть печать'), 'barcode label printing must be in a dedicated panel')
+assert(page.includes('renderPrintSheet') && page.includes('Перейти к печати') && page.includes('onPrint={print}'), 'barcode label printing must be in a dedicated panel')
 assert(styles.includes('@media(max-width:460px)'), 'mobile layout missing')
 
 assert(button.includes('compact ? \'Этикетка\' : \'Напечатать этикетку\''), 'label must clearly describe a common variant code')
@@ -22,7 +22,10 @@ assert(button.includes('fresh.physicalUnit !== false'), 'SKU label must not impe
 assert(button.includes("method: 'GET'"), 'print revalidation must use read-only API')
 assert(button.indexOf("window.open('', '_blank'", button.indexOf('const printVerified')) < button.indexOf('await fetch(', button.indexOf('const printVerified')), 'print popup must open before async check')
 assert(button.includes('if (!printWindow.closed) printWindow.close()'), 'failed validation must close popup')
-assert(button.includes("event.key === 'Escape'"), 'preview must support Escape')
+const dialog = readFileSync('src/features/inventory/views/PrintSettings.tsx','utf8')
+assert(button.includes('<PrintSettings') && dialog.includes('showModal()') &&
+  dialog.includes('onCancel=') && dialog.includes('if(!busy)onDismiss()'),
+  'The shared native print dialog must support Escape without printing')
 
 assert(lookup.includes('if (data.active) {\n          onLocate(data)'), 'valid scan must open exact item without extra click')
 assert(lookup.includes('<section className="sku-lookup"'), 'scanner input must be visible without opening a hidden panel')

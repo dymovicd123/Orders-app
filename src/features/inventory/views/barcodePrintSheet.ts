@@ -20,24 +20,51 @@ export type LabelItem = {
   variant: { color?: string; sizeLabel?: string; gender?: string; material?: string; length?: string }
 }
 
+function labelHtml(item: LabelItem) {
+  const code = printableSku(item.barcode)
+  const v = item.variant
+  const identity = [v.sizeLabel, v.color, v.gender].filter(Boolean).join(' · ')
+  const extra = [v.material, v.length].filter(x => x && x.trim() !== 'СТАНДАРТ').join(' · ')
+  return '<article class="label"><strong class="product">' + (code!==item.barcode?'ТЕСТ · ':'') + escapeHtml(item.productName) +
+    '</strong><div class="identity">' + escapeHtml(identity) + '</div>' +
+    (extra ? '<div class="identity">' + escapeHtml(extra) + '</div>' : '') +
+    drawBars(code) + '<div class="code">' + escapeHtml(code) +
+    '</div></article>'
+}
+
+function labelCss({width,height}:LabelFormat) {
+  const compact = height < 29 || width < 48
+  const dimensions = 'width:' + width + 'mm;height:' + height + 'mm;'
+  return (
+    '.label{' + dimensions + 'background:white;color:black;overflow:hidden;' +
+    'display:flex;flex-direction:column;align-items:stretch;line-height:1.1;' +
+    (compact ? 'padding:1mm;gap:.25mm;font-size:6pt;' : 'padding:1.5mm 2mm;gap:.55mm;font-size:7.5pt;') +
+    'outline:1px dashed #e5e7eb;outline-offset:-1px;break-inside:avoid}' +
+    '.product,.identity{flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.product{font-size:1.1em}.bars{display:block;min-height:0;flex:1 1 0;width:100%}' +
+    '.code{flex:none;font-weight:bold;text-align:center;white-space:nowrap;font-size:1em}'
+  )
+}
+
+// The preview shares the printed label's Code 128, dimensions, text and clipping.
+// Only the screen scale differs. No print actions or scripts in the frame.
+export function labelPreview(item:LabelItem,format:LabelFormat) {
+  const {width,height}=format
+  const pxPerMm=Math.min(214/width,134/height)
+  const scale=pxPerMm*25.4/96
+  const html='<!doctype html><html lang="ru"><meta charset="utf-8"><style>'+
+    '*{box-sizing:border-box}body{margin:0;overflow:hidden;font-family:Arial,sans-serif}'+
+    labelCss(format)+'.label{transform-origin:top left;transform:scale('+scale+')}'+
+    '</style><body>'+labelHtml(item)+'</body></html>'
+  return {width:Math.ceil(width*pxPerMm),height:Math.ceil(height*pxPerMm),html}
+}
+
 export function printHtml(items: LabelItem[], format: LabelFormat): string {
   const {columns, rows, capacity} = labelGrid(format)
   const {mode, width, height} = format
   const count = items.reduce((sum, item) => sum + item.quantity, 0)
   if (!count || count > MAX_BARCODE_PRINT_LABELS) throw new Error('Проверьте количество этикеток.')
-  const compact = height < 29 || width < 48
-  const labelMarkup = items.flatMap(item => {
-    const code = printableSku(item.barcode)
-    const v = item.variant
-    const identity = [v.sizeLabel, v.color, v.gender].filter(Boolean).join(' · ')
-    const extra = [v.material, v.length].filter(x => x && x.trim() !== 'СТАНДАРТ').join(' · ')
-    const label = '<article class="label"><strong class="product">' + (code!==item.barcode?'ТЕСТ · ':'') + escapeHtml(item.productName) +
-      '</strong><div class="identity">' + escapeHtml(identity) + '</div>' +
-      (extra ? '<div class="identity">' + escapeHtml(extra) + '</div>' : '') +
-      drawBars(code) + '<div class="code">' + escapeHtml(code) +
-      '</div></article>'
-    return Array<string>(item.quantity).fill(label)
-  })
+  const labelMarkup = items.flatMap(item => Array<string>(item.quantity).fill(labelHtml(item)))
   const pages = paginateBarcodeLabels(labelMarkup, mode, format)
   const sheets = pages.map((page, index) =>
     '<section class="sheet" aria-label="Лист ' + (index + 1) + '">' + page.join('') + '</section>').join('')
@@ -49,7 +76,7 @@ export function printHtml(items: LabelItem[], format: LabelFormat): string {
       'grid-template-columns:repeat(' + columns + ',' + width + 'mm);grid-template-rows:repeat(' + rows + ',' + height + 'mm);' +
       'gap:3mm;align-content:start;justify-content:start}'
     : '.sheet{' + dimensions + 'padding:0;display:block}'
-  const hint = 'Этикеток — ' + count + ' · ' + formatSize(format) + (isA4
+  const hint = (isA4 ? 'Лист A4' : 'Рулон') + ' · ' + formatSize(format) + ' · Этикеток — ' + count + (isA4
     ? ' · Листов A4 — ' + pages.length + ' (до ' + capacity + ' шт. на листе). Выберите A4 без полей.'
     : '. Укажите этот размер в настройках принтера.') + ' Масштаб 100%.'
   return '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -62,13 +89,7 @@ export function printHtml(items: LabelItem[], format: LabelFormat): string {
     '.controls p{margin:0;font-size:13px;line-height:1.4}' +
     '.pages{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:18px}' +
     '.sheet{background:white;box-shadow:0 2px 8px rgba(10,20,30,.12)}' + sheetCss +
-    '.label{' + dimensions + 'background:white;color:black;overflow:hidden;' +
-    'display:flex;flex-direction:column;align-items:stretch;line-height:1.1;' +
-    (compact ? 'padding:1mm;gap:.25mm;font-size:6pt;' : 'padding:1.5mm 2mm;gap:.55mm;font-size:7.5pt;') +
-    'outline:1px dashed #e5e7eb;outline-offset:-1px;break-inside:avoid}' +
-    '.product,.identity{flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-    '.product{font-size:1.1em}.bars{display:block;min-height:0;flex:1 1 0;width:100%}' +
-    '.code{flex:none;font-weight:bold;text-align:center;white-space:nowrap;font-size:1em}' +
+    labelCss(format) +
     '@media screen{body.large .sheet{display:contents}body.large .pages{align-items:center}' +
     'body.large .label{width:min(100%,750px);height:auto;gap:6px;padding:18px}' +
     'body.large .bars{flex:none;height:clamp(72px,18vw,150px)}body.large .product{font-size:18px;max-height:none}' +

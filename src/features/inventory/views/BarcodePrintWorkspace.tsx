@@ -4,7 +4,7 @@ import type { CatalogResponse, CatalogVariantRecord, InventoryResponse } from '.
 import { skuBarcodeForVariantId } from '../../../../shared/barcode-sku.ts'
 import { renderPrintSheet } from './barcodePrintSheet'
 import { PrintSettings, usePrintFormat } from './PrintSettings'
-import { MAX_BARCODE_PRINT_LABELS, labelBatch, labelGrid } from './barcodePrintPages'
+import { MAX_BARCODE_PRINT_LABELS, labelBatch, type LabelFormat } from './barcodePrintPages'
 import { BarcodeScannerCheck } from './BarcodeScannerCheck'
 import './barcodePrintWorkspace.css'
 
@@ -52,7 +52,8 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
   const [sizeFilter, setSizeFilter] = useState('')
   const [openedColors, setOpenedColors] = useState<Record<string, boolean>>({})
   const [quantityDrafts, setQuantityDrafts] = useState<Record<number, string>>({})
-  const format = usePrintFormat()
+  const savedFormat = usePrintFormat()
+  const [configure,setConfigure]=useState(false)
   const [fillSource, setFillSource] = useState<Source | 'both'>('warehouse')
   const [counts, setCounts] = useState<Record<number, number>>(() => {
     const initial: Record<number, number> = {}
@@ -187,17 +188,15 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
   const batchNumber=Math.min(batchIndex,Math.max(0,Math.ceil(totalLabels/MAX_LABELS)-1))
   const canPrint = ready && !printing && totalLabels > 0 && missingReceiptVariants.length === 0
 
-  const canTrial = ready && !printing && totalLabels > 0 && !missingReceiptVariants.length
+  const printBatch = totalLabels <= MAX_LABELS ? selectedPrint : labelBatch(selectedPrint,batchNumber*MAX_LABELS)
+  const first = printBatch[0]
   const hiddenCount = receipt ? 0 : selectedPrint.filter(item =>
     !visibleVariants.some(row => row.id === item.variant.id)).reduce((n,item) => n + item.quantity, 0)
-  const print = async (trial = false) => {
-    if (trial ? !canTrial : !canPrint) return
-    const batch = trial ? [{ ...selectedPrint[0], quantity:1 }] : totalLabels <= MAX_LABELS ? selectedPrint : labelBatch(selectedPrint,batchNumber*MAX_LABELS)
+  const print = async (format:LabelFormat,trial:boolean) => {
+    if (!canPrint || !first) throw Error('Проверьте выбранные товары.')
+    const batch = trial ? [{ ...first, quantity:1 }] : printBatch
     const target = window.open('', '_blank', format.mode === 'a4' ? 'width=1080,height=850' : 'width=680,height=650')
-    if (!target) {
-      setError('Браузер заблокировал печать. Разрешите всплывающие окна для Orders-app.')
-      return
-    }
+    if (!target) throw Error('Разрешите открытие новой вкладки для печати в браузере.')
     target.document.body.innerHTML = '<p style="font:14px Arial,sans-serif;padding:18px">Проверяю ' +
       batch.length + ' вариантов перед печатью…</p>'
     setPrinting(true)
@@ -220,6 +219,7 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
           }
           if (!result.ok || !record.ok || !record.active || record.physicalUnit !== false ||
             record.variantId !== item.variant.id ||
+            (record.productName && textOf(record.productName)!==textOf(item.variant.productName)) ||
             !record.barcode || record.barcode !== skuBarcodeForVariantId(item.variant.id) ||
             textOf(record.color) !== textOf(item.variant.color) || textOf(record.gender) !== textOf(item.variant.gender) ||
             textOf(record.material) !== textOf(item.variant.material) || textOf(record.length) !== textOf(item.variant.length) ||
@@ -230,13 +230,12 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
         }
       }
       await Promise.all(Array.from({ length: Math.min(6, batch.length) }, () => verifyOne()))
-      if (!target.closed) {
-        renderPrintSheet(target, verified, format)
-        setNotice('Макет открыт в новой вкладке. Нажмите «Печатать / Сохранить в PDF».')
-      }
+      if (target.closed) throw Error('Вкладка печати закрыта. Откройте её ещё раз.')
+      renderPrintSheet(target, verified, format)
+      setNotice('Макет открыт в новой вкладке. Нажмите «Печатать / Сохранить в PDF».')
     } catch (cause) {
       if (!target.closed) target.close()
-      setError(cause instanceof Error ? cause.message : 'Не удалось проверить коды перед печатью.')
+      throw cause
     } finally {
       setPrinting(false)
     }
@@ -475,11 +474,9 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
       <div id="barcode-setup" className="barcode-print-footer">
         <div className="barcode-print-summary">
           <strong>{totalLabels ? 'Этикеток — ' + totalLabels : 'Пока ничего не выбрано'}</strong>
-          <span>Вариантов — {selectedPrint.length}{totalLabels && format.mode === 'a4'
-            ? ' · Листов A4 — ' + Math.ceil(totalLabels / labelGrid(format).capacity) : ''}</span>
+          <span>Вариантов — {selectedPrint.length}</span>
           {beforeFill && <button type="button" className="secondary compact" disabled={printing}
             onClick={()=>{setCounts(beforeFill);setQuantityDrafts({});setBeforeFill(null);setNotice('')}}>Отменить заполнение</button>}
-          {totalLabels > 1 && format.width < 55 && <small className="barcode-print-notice">Узкая этикетка. Проверьте пробную копию сканером.</small>}
           {hiddenCount > 0 && <small className="barcode-print-notice">Вне текущего списка — {hiddenCount} шт.</small>}
           {selectedPrint.length ? <details className="barcode-selected-details">
             <summary>Что будет напечатано</summary>
@@ -505,13 +502,15 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
           </div>}
         </div>
         <div className="barcode-print-actions">
-          <PrintSettings disabled={printing}/>
-          {totalLabels > 1 && <button type="button" className="secondary compact" disabled={!canTrial}
-            title="Открыть одну этикетку первого варианта, сохранив весь тираж" onClick={() => void print(true)}>Проба · 1 шт.</button>}
           {totalLabels > 0 ? <button type="button" className="secondary compact"
             onClick={() => { setCounts({}); setQuantityDrafts({}); setBeforeFill(null); setNotice('Выбор очищен.') }} disabled={printing}>Очистить выбор</button> : null}
           <button type="button" className="primary barcode-print-main-action" disabled={!canPrint}
-            onClick={() => void print()}>{printing ? 'Проверяю коды…' : 'Открыть печать'}</button>
+            onClick={() => setConfigure(true)}>Перейти к печати</button>
+          {configure && first && <PrintSettings initial={savedFormat}
+            sample={{...first,productName:first.variant.productName,barcode:skuBarcodeForVariantId(first.variant.id)}}
+            count={printBatch.reduce((n,item)=>n+item.quantity,0)} variants={printBatch.length}
+            offset={batchNumber*MAX_LABELS} total={totalLabels}
+            onPrint={print} onDismiss={()=>setConfigure(false)}/>}
         </div>
       </div>
       {notice ? <p className="barcode-workspace-status" role="status">{notice}</p> : null}
