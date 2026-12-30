@@ -1,3 +1,6 @@
+@import './workspaces.css';
+@import './order-list.css';
+
 /* Both appearances share one set of controls and one document for printing.
    --b-* variables have explicit light/dark values and bypass automatic recolouring. */
 @media screen {

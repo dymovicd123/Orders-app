@@ -46,28 +46,37 @@ export function PlanSection({ ctx }: { ctx: SectionContext }) {
                 <button className={`secondary compact ${page==='kpi'?'is-active':''}`} type="button" onClick={()=>setPage('kpi')}>KPI по товарам</button>
               </div>
               {page === 'kpi' || !isAdmin ? <ProductKpiSection apiFetch={apiFetch} isAdmin={isAdmin} currentManagerId={currentManagerId} formatMoney={formatMoney} askActionConfirmation={ctx.askActionConfirmation} /> : <>
-              <div className="card-meta">План менеджера, план отдела и выполнение собраны в одном модуле.</div>
+              <div className="card-meta plan-intro">План менеджера, план отдела и выполнение собраны в одном модуле.</div>
               <SectionJump sections={[['plan-manager','Менеджер'],['plan-dept','Отдел'],['plan-totals','Выполнение']]}/>
-              <div className="form-grid compact-form" id="plan-manager">
-                <label>Начало<input type="date" value={managerPlanDraft.periodStart} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, periodStart: event.target.value }))} /></label>
-                <label>Конец<input type="date" value={managerPlanDraft.periodEnd} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, periodEnd: event.target.value }))} /></label>
-                <label>Менеджер<ManagerPicker valueId={managerPlanDraft.managerId} valueName={managerPlanDraft.managerName} options={references?.managerOptions || []} onChange={(manager) => setManagerPlanDraft((draft) => ({ ...draft, managerId: manager?.id || 0, managerName: manager?.name || '' }))} /></label>
-                <label>План<FriendlyNumberInput type="number" min={0} value={managerPlanDraft.plannedAmount} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, plannedAmount: Number(event.target.value || 0) }))} /></label>
-                <label>Оклад<FriendlyNumberInput type="number" min={0} value={managerPlanDraft.salaryBase} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, salaryBase: Number(event.target.value || 100000) }))} /></label>
-                <div className="wide-field fixed-bonus-note"><strong>Бонус фиксированный:</strong> план выполнен — 5% от факта, не выполнен — 3%. Факт считается по реальным движениям денег: оплаты по дате оплаты минус возвраты по дате возврата.</div>
-    
-                <label>Комментарий<input value={managerPlanDraft.comment} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, comment: event.target.value }))} /></label>
+              <div className="plan-editors">
+                <section className="entry-group">
+                  <h3 className="entry-heading">План менеджера</h3>
+                  <div className="form-grid compact-form" id="plan-manager">
+                    <label>Начало<input type="date" value={managerPlanDraft.periodStart} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, periodStart: event.target.value }))} /></label>
+                    <label>Конец<input type="date" value={managerPlanDraft.periodEnd} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, periodEnd: event.target.value }))} /></label>
+                    <label>Менеджер<ManagerPicker valueId={managerPlanDraft.managerId} valueName={managerPlanDraft.managerName} options={references?.managerOptions || []} onChange={(manager) => setManagerPlanDraft((draft) => ({ ...draft, managerId: manager?.id || 0, managerName: manager?.name || '' }))} /></label>
+                    <label>План<FriendlyNumberInput type="number" min={0} value={managerPlanDraft.plannedAmount} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, plannedAmount: Number(event.target.value || 0) }))} /></label>
+                    <label>Оклад<FriendlyNumberInput type="number" min={0} value={managerPlanDraft.salaryBase} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, salaryBase: Number(event.target.value || 100000) }))} /></label>
+                    <div className="wide-field fixed-bonus-note"><strong>Бонус фиксированный:</strong> план выполнен — 5% от факта, не выполнен — 3%. Факт считается по реальным движениям денег: оплаты по дате оплаты минус возвраты по дате возврата.</div>
+
+                    <label>Комментарий<input value={managerPlanDraft.comment} onChange={(event) => setManagerPlanDraft((draft) => ({ ...draft, comment: event.target.value }))} /></label>
+                  </div>
+                  <div className="button-row"><button className="primary" type="button" disabled={planBusy || !isAdmin} onClick={() => void saveManagerPlan()}>Сохранить план менеджера</button></div>
+
+                </section>
+                <section className="entry-group">
+                  <h3 className="entry-heading">План отдела</h3>
+                  <div className="form-grid compact-form department-plan-box" id="plan-dept">
+                    <label>Начало отдела<input type="date" value={departmentPlanDraft.periodStart} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, periodStart: event.target.value }))} /></label>
+                    <label>Конец отдела<input type="date" value={departmentPlanDraft.periodEnd} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, periodEnd: event.target.value }))} /></label>
+                    <label>План отдела<FriendlyNumberInput type="number" min={0} value={departmentPlanDraft.plannedAmount} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, plannedAmount: Number(event.target.value || 0) }))} /></label>
+                    <label>Комментарий<input value={departmentPlanDraft.comment} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, comment: event.target.value }))} /></label>
+                  </div>
+                  <div className="button-row"><button className="secondary" type="button" disabled={planBusy || !isAdmin} onClick={() => void saveDepartmentPlan()}>Сохранить план отдела</button></div>
+
+                </section>
               </div>
-              <div className="button-row"><button className="primary" type="button" disabled={planBusy || !isAdmin} onClick={() => void saveManagerPlan()}>Сохранить план менеджера</button></div>
-    
-              <div className="form-grid compact-form department-plan-box" id="plan-dept">
-                <label>Начало отдела<input type="date" value={departmentPlanDraft.periodStart} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, periodStart: event.target.value }))} /></label>
-                <label>Конец отдела<input type="date" value={departmentPlanDraft.periodEnd} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, periodEnd: event.target.value }))} /></label>
-                <label>План отдела<FriendlyNumberInput type="number" min={0} value={departmentPlanDraft.plannedAmount} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, plannedAmount: Number(event.target.value || 0) }))} /></label>
-                <label>Комментарий<input value={departmentPlanDraft.comment} onChange={(event) => setDepartmentPlanDraft((draft) => ({ ...draft, comment: event.target.value }))} /></label>
-              </div>
-              <div className="button-row"><button className="secondary" type="button" disabled={planBusy || !isAdmin} onClick={() => void saveDepartmentPlan()}>Сохранить план отдела</button></div>
-    
+              <h3 className="entry-heading">Выполнение плана</h3>
               <div className="report-filter-row" id="plan-totals">
                 <label>Начало отчёта<input type="date" value={planFilters.dateFrom} onChange={(event) => setPlanFilters((filters) => ({ ...filters, dateFrom: event.target.value }))} /></label>
                 <label>Конец отчёта<input type="date" value={planFilters.dateTo} onChange={(event) => setPlanFilters((filters) => ({ ...filters, dateTo: event.target.value }))} /></label>
