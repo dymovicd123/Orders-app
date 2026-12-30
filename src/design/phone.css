@@ -71,7 +71,7 @@
     padding-inline: 4px;
   }
   [data-workspace-view=fresh] #order-returns .warehouse-receiving-hint { margin-block: 8px; }
-  [data-workspace-view=fresh] .erp-sidebar.is-mobile-open #workspace-account-settings > button:last-child:nth-child(odd) { grid-column: 1/-1; }
+  [data-workspace-view=fresh] .erp-sidebar.is-mobile-open #workspace-account-settings > button:last-child:nth-child(even) { grid-column: 1/-1; }
   /* Follow the existing phone layout and leave table visibility, keyboard
      handling, sticky footers and scroll ownership to their components. */
   [data-workspace-view=fresh] .erp-shell {
