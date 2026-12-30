@@ -103,6 +103,7 @@ import './design/index.css'
 import {PromotionsSection} from './features/sections/PromotionsSection'
 import {canReadPromotions,canManagePromotions} from '../shared/promotions'
 import './styles/199-legacy-consistency.css'
+import './design/appearance.css'
 import { mobileWorkspaceItems, MobileNavIcon } from './components/MobileWorkspaceNav'
 
 
@@ -3684,12 +3685,12 @@ function removeDebtPayment(index: number) {
   if (authUser.mustChangePassword) return <AuthGate stage="change-password" {...authGateProps} />
 
   if((isTargetOnly||activeSector==='crm')&&passwordChangeOpen)return <AuthGate stage="change-password" {...authGateProps}/>
-  if(isTargetOnly)return <main className="target-only" data-legacy-polish={design.enabled || undefined}><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch} account={<><strong>{authUser.displayName||authUser.login}</strong><ThemeToggle/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></>}/></main>
+  if(isTargetOnly)return <main className="target-only" data-legacy-polish={design.enabled || undefined}><header className="target-only-header"><div><h2>Таргетолог</h2><span>{authUser.displayName || authUser.login}</span></div><div className="target-tabs"><ThemeToggle/><DesignSwitch settings={design}/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></div></header><TargetSection apiFetch={apiFetch} account={<><strong>{authUser.displayName||authUser.login}</strong><ThemeToggle/><DesignSwitch settings={design}/><button className="secondary" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary" onClick={()=>void logout()}>Выйти</button></>}/></main>
   if ((wholesaleOnly&&activeSector!=='orders'&&activeSector!=='workshop') || !canOpenWorkspaceSector(accessRole, activeSector) || (activeSector==='crm'&&!canUseCrm(authUser))) {
     return <main className="auth-shell" role="status">Открываем раздел «Заказы»…</main>
   }
 
-  if(activeSector==='crm'&&canUseCrm(authUser))return <Suspense fallback={<main className="auth-shell">Загрузка CRM…</main>}><CrmSection actorId={authUser.id} key={authUser.id} apiFetch={apiFetch} isAdmin={isAdmin} userName={authUser.displayName||authUser.login} initialLeadId={crmReturnLeadId} onInitialLeadOpened={()=>setCrmReturnLeadId(null)} onCreateOrder={openCrmOrder} onOpenOrder={(order:CrmOrderTarget)=>void openClientOrder(order)} accountControls={<><ThemeToggle/><button className="secondary compact" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary compact" onClick={()=>void logout()}>Выйти</button></>}/></Suspense>
+  if(activeSector==='crm'&&canUseCrm(authUser))return <Suspense fallback={<main className="auth-shell">Загрузка CRM…</main>}><CrmSection actorId={authUser.id} key={authUser.id} apiFetch={apiFetch} isAdmin={isAdmin} userName={authUser.displayName||authUser.login} initialLeadId={crmReturnLeadId} onInitialLeadOpened={()=>setCrmReturnLeadId(null)} onCreateOrder={openCrmOrder} onOpenOrder={(order:CrmOrderTarget)=>void openClientOrder(order)} accountControls={<><ThemeToggle/><DesignSwitch settings={design}/><button className="secondary compact" onClick={()=>setPasswordChangeOpen(true)}>Сменить пароль</button><button className="secondary compact" onClick={()=>void logout()}>Выйти</button></>}/></Suspense>
 
   if(wholesaleOnly&&activeSector==='orders'&&['list','create','zammler','activity'].includes(orderPanel))return <main className="auth-shell" role="status">Открываем оптовые заказы…</main>
   const {shell, orders: ordersB, inventory, finance} = design.flags
@@ -3748,12 +3749,12 @@ function removeDebtPayment(index: number) {
           <div className={menuClass('access-role-control','b-identity')}>
             <button type="button" className={menuClass('account-settings-toggle','b-person')} aria-expanded={accountSettingsOpen}
               aria-controls="workspace-account-settings" onClick={() => setAccountSettingsOpen(open => !open)}>
-              <span className={menuClass('account-settings-identity','b-name')}><strong>{authUser.displayName || authUser.managerName || authUser.login}</strong><small>Мой профиль · тема и пароль</small></span>
+              <span className={menuClass('account-settings-identity','b-name')}><strong>{authUser.displayName || authUser.managerName || authUser.login}</strong><small>{design.enabled ? 'Профиль · вид и тема' : 'Мой профиль · тема и пароль'}</small></span>
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
             </button>
             <div className={menuClass('access-role-actions','b-settings')} id="workspace-account-settings" hidden={!accountSettingsOpen}>
               <ThemeToggle/>
-              <DesignSwitch settings={design} available={id=>id==='shell'||(wholesaleMenu(id)&&canSeeWorkspaceMenuItem(accessRole,id))}/>
+              <DesignSwitch settings={design}/>
               {isAdmin ? (
                 <>
                   <button className="secondary compact" type="button" onClick={() => { setAccountSettingsOpen(false); setMobileNavOpen(false); storageMaintenance.openPanel() }}>
@@ -3776,7 +3777,7 @@ function removeDebtPayment(index: number) {
         </div>
 
         <nav className={menuClass('erp-primary-nav','b-directory')} id="primary-workspace-navigation" aria-label="Основные разделы">
-          {canUseCrm(authUser)&&<a href="#crm" className={menuClass('erp-primary-nav-button crm-workspace-link','b-link b-crm')} onClick={()=>setMobileNavOpen(false)}>{shell ? <MobileNavIcon name="crm"/> : <span className="erp-nav-icon">▧</span>}<span>Перейти в CRM</span><span className="crm-switch-arrow">↗</span></a>}
+          {canUseCrm(authUser)&&<a href="#crm" className={menuClass('erp-primary-nav-button crm-workspace-link','b-link b-crm')} onClick={()=>setMobileNavOpen(false)}>{shell || design.fresh ? <MobileNavIcon name="crm"/> : <span className="erp-nav-icon">▧</span>}<span>Перейти в CRM</span><span className="crm-switch-arrow">↗</span></a>}
           {workspaceModules.filter((module) => wholesaleMenu(module.id)&&canSeeWorkspaceMenuItem(accessRole, module.id)).map((module,index,list) => (
             <Fragment key={module.id}>
             {(index===0||menuGroup(list[index-1].id)!==menuGroup(module.id))&&<strong className="phone-menu-title">{menuGroup(module.id)}</strong>}
@@ -3787,10 +3788,10 @@ function removeDebtPayment(index: number) {
               title={module.note}
               onClick={() => {setMobileNavOpen(false);if(module.id==='orders'&&inWholesaleWorkspace){setWholesaleWorkspace(false);setWholesaleOrder(null);setSelectedOrderId(null);setOrderPanel('list')}}}
             >
-              {shell ? <MobileNavIcon name={module.id}/> : <span className="erp-nav-icon">{module.icon}</span>}
+              {shell || design.fresh ? <MobileNavIcon name={module.id}/> : <span className="erp-nav-icon">{module.icon}</span>}
               <span>{module.label}</span>
             </a>}
-            {module.id==='orders'&&(wholesalePreview||wholesaleOnly)&&<a href="#wholesale" className={`${menuClass('erp-primary-nav-button','b-link')} ${activeSector==='orders'&&inWholesaleWorkspace?'is-current':''}`} onClick={()=>{setMobileNavOpen(false);if(window.location.hash==='#wholesale'){setWholesaleOrder(null);setOrderPanel('wholesale-list')}}}>{shell ? <MobileNavIcon name="wholesale"/> : <span className="erp-nav-icon">▦</span>}<span>Оптовые заказы</span></a>}
+            {module.id==='orders'&&(wholesalePreview||wholesaleOnly)&&<a href="#wholesale" className={`${menuClass('erp-primary-nav-button','b-link')} ${activeSector==='orders'&&inWholesaleWorkspace?'is-current':''}`} onClick={()=>{setMobileNavOpen(false);if(window.location.hash==='#wholesale'){setWholesaleOrder(null);setOrderPanel('wholesale-list')}}}>{shell || design.fresh ? <MobileNavIcon name="wholesale"/> : <span className="erp-nav-icon">▦</span>}<span>Оптовые заказы</span></a>}
             </Fragment>
           ))}
         </nav>
@@ -4110,7 +4111,7 @@ function removeDebtPayment(index: number) {
 
           <div className={menuClass('erp-topbar-actions','b-tools')}>
             <button type="button" className={shell?'b-refresh':'primary'} aria-label={shell?(busy?'Обновляю...':'Обновить'):undefined} onClick={() => void loadDashboard()} disabled={busy}>
-              {shell && <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20 11a8 8 0 1 0-1.8 6M20 4v7h-7"/></svg>}
+              {(shell || design.fresh) && <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M20 11a8 8 0 1 0-1.8 6M20 4v7h-7"/></svg>}
               <span>{busy ? 'Обновляю...' : 'Обновить'}</span>
             </button>
             {shell && <button className="b-profile-mobile" type="button" aria-label="Мой профиль" onClick={openProfile}><UserIcon/></button>}
