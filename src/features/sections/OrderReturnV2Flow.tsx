@@ -247,7 +247,7 @@ export function OrderReturnV2Flow({
      <div role="alert">
        <h3 data-return-form-title tabIndex={-1}>По заказу уже была выплата при обмене</h3>
        <p>Заказ №{order?.external_id||orderId}</p>
-       <p>Новый возврат не оформлен. Система не может автоматически учесть выплату при обмене. Администратору нужно сверить сумму с предыдущими возвратами.</p>
+       <p>Новый возврат не оформлен. Не удалось сверить выплату с данными обмена. Передайте администратору номер заказа для проверки.</p>
      </div>
      <div className="return-review-actions">
        {onOrderHistory&&<button type="button" className="primary" onClick={onOrderHistory}>История по заказу</button>}
@@ -284,12 +284,16 @@ export function OrderReturnV2Flow({
    </div>
    {!eligible?<div className="return-v2-notice" role="status">
       <strong>{lines.length===0?'Нет товаров для возврата':'Сейчас нельзя оформить выбранные товары'}</strong>
-      
+      {preview?.reason&&<span>{preview.reason}</span>}
      </div>:reviewCount>0?<div className="return-v2-notice" role="status">
        <span>{reviewCount} {reviewCount===1?'позиция требует':'позиции требуют'} уточнения. Остальные товары можно оформить без ожидания.</span>
      </div>:null}
    {preview?<div className="return-v2-finance-overview">
       <div><span>Стоимость товаров до возврата</span><strong>{formatMoney(preview.finance.currentSale)} ₸</strong></div>
+      {preview.finance.paidOut>0&&<>
+        <div><span>Всего получено</span><strong>{formatMoney(preview.finance.paidIn)} ₸</strong></div>
+        <div><span>Уже выплачено с учётом обменов</span><strong>{formatMoney(preview.finance.paidOut)} ₸</strong></div>
+      </>}
       <div><span>Деньги у магазина</span><strong>{formatMoney(preview.finance.netHeld)} ₸</strong></div>
       <div><span>Долг клиента сейчас</span><strong>{formatMoney(preview.finance.customerDebt)} ₸</strong></div>
    </div>:null}
