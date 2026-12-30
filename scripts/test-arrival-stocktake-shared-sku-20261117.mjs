@@ -38,10 +38,11 @@ const cells=readFileSync('src/features/inventory/views/StocktakeSharedInputs.tsx
 const server=readFileSync('worker/domains/stocktake-barcode-scan.ts','utf8')
 
 assert(arrival.includes("const counting=stage==='select'||stage==='quantities'"))
-assert(arrival.includes("if(match.kind!=='sku')throw") && arrival.includes('nextCountedOperationQuantity(mode,prior)'))
-assert(arrival.includes("p.onQuantity(row,String(nextQuantity))")&&!arrival.includes("setMatchedSkuId"))
-const arrivalScan=arrival.slice(arrival.indexOf('async function scanOperationUnit('),arrival.indexOf('function queueScan('))
-assert(arrivalScan.includes("method:'GET'"))
+const local=readFileSync('src/features/inventory/localMovementScan.ts','utf8')
+assert(local.includes('variantIdFromSkuBarcode(code)')&&local.includes('if(!id)throw')&&local.includes('nextCountedOperationQuantity(mode,prior)'))
+assert(arrival.includes("p.onQuantity(row,String(quantity))")&&!arrival.includes("setMatchedSkuId"))
+const arrivalScan=arrival.slice(arrival.indexOf('function capture('),arrival.indexOf('function scanFromCamera('))
+assert(arrivalScan.includes('localMovementScan(raw,mode,index,draftMap)')&&!arrivalScan.includes('fetch(')&&!local.includes('fetch('))
 assert(!arrivalScan.includes('p.onSave(') && !arrivalScan.includes('p.onInlineArrivalVariant('),
   'Scanning SKU must not commit an arrival or create a missing variant')
 assert(arrival.includes("setShowArrivalPrint(true)")&&arrival.includes('arrivalLabelPrinter'),

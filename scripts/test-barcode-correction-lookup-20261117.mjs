@@ -29,11 +29,11 @@ assert.throws(()=>nextCountedOperationQuantity('arrival',{quantity:999999}))
 const ui=readFileSync('src/features/inventory/views/InventoryUnifiedQuantityWorkspace.tsx','utf8')
 const panel=readFileSync('src/features/inventory/views/renderInventoryMovementPanel.tsx','utf8')
 const worker=readFileSync('worker/domains/inventory-movement.ts','utf8')
-assert(ui.includes("const match=resolveOperationBarcode(code,data,source)") &&
-  ui.includes("if(match.kind!=='sku')throw") && ui.includes('isOldLabel(raw)'))
-assert(ui.includes('nextCountedOperationQuantity(mode,prior)')&&ui.includes('p.onQuantity(row,String(nextQuantity))'))
-assert(ui.includes('onRead={scanFromCamera}') && ui.includes("return queueScan(found,'camera')"))
-assert(ui.includes('p.onQuantity(last.row,last.previous)')&&ui.includes('previous:movementInput(mode,prior)'),
+const local=readFileSync('src/features/inventory/localMovementScan.ts','utf8')
+assert(ui.includes('localMovementScan(raw,mode,index,draftMap)') && local.includes('variantIdFromSkuBarcode(code)') && local.includes('if(!id)throw'))
+assert(local.includes('nextCountedOperationQuantity(mode,prior)')&&ui.includes('p.onQuantity(row,String(quantity))'))
+assert(ui.includes('onRead={scanFromCamera}') && ui.includes('const ok=capture(raw)'))
+assert(ui.includes('p.onQuantity(last.row,last.previous)')&&ui.includes('const previous=movementInput(mode,draftMap.get(String(row.variantId)))'),
   'Undo restores blank, zero or the manual total, never the stock baseline')
 assert(ui.includes('p.onSave()') && ui.includes('stocktake-selective-picker') && ui.includes('StocktakeSizeCountCell'))
 assert(worker.includes("scannedBarcodes.length && movementType !== 'writeoff'") &&

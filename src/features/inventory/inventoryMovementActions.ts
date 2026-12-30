@@ -471,7 +471,7 @@ export function createInventoryMovementActions({
         }
 
         if (!response.ok || result.ok===false) {
-          if (response.status>=400 && response.status<500 && result.ok===false && result.code) {
+          if ([400,409,422,404,410].includes(response.status) && result.ok===false && result.code) {
             releaseRemainder()
             if(parts.length===1 && isArrivalRecoveryResult(result)){
               await openArrivalRecovery(result, cleanItems)

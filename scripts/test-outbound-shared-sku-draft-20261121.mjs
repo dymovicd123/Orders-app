@@ -35,12 +35,13 @@ assert.throws(()=>nextSharedSkuDraftQuantity('transfer',Number.NaN),/999999/)
 
 const ui=readFileSync('src/features/inventory/views/InventoryUnifiedQuantityWorkspace.tsx','utf8')
 const outbound=readFileSync('worker/domains/inventory-outbound-barcode.ts','utf8')
-assert(ui.includes("mode==='transfer'||mode==='writeoff'") && ui.includes('nextSharedSkuDraftQuantity(mode,int(prior?.quantity))'))
-assert(ui.includes('nextCountedOperationQuantity(mode,prior)') && ui.includes('p.onQuantity(row,String(nextQuantity))'))
-assert(ui.includes("if(match.kind!=='sku')throw") && !ui.includes('scannedUnits.map'))
-const scanFunction=ui.slice(ui.indexOf('async function scanOperationUnit('),ui.indexOf('function scanFromCamera('))
-assert(ui.includes("stage==='review'")&&ui.includes("names[mode].action")&&
- scanFunction.includes("method:'GET'")&&!scanFunction.includes('p.onSave(')&&
+const local=readFileSync('src/features/inventory/localMovementScan.ts','utf8')
+assert(local.includes("mode==='transfer'||mode==='writeoff'") && local.includes('nextSharedSkuDraftQuantity(mode,prior?.quantity??0)'))
+assert(local.includes('nextCountedOperationQuantity(mode,prior)') && ui.includes('p.onQuantity(row,String(quantity))'))
+assert(local.includes('variantIdFromSkuBarcode(code)') && local.includes('if(!id)throw') && !ui.includes('scannedUnits.map'))
+const scanFunction=ui.slice(ui.indexOf('function capture('),ui.indexOf('function scanFromCamera('))
+assert(ui.includes("setStage('review')")&&ui.includes("names[mode].action")&&
+ scanFunction.includes('localMovementScan(raw,mode,index,draftMap)')&&!scanFunction.includes('fetch(')&&!local.includes('fetch(')&&!scanFunction.includes('p.onSave(')&&
  ui.includes('p.onSave()'),
  'Scan must only update draft; review and final confirmation are unchanged')
 assert(outbound.includes('prepareOutboundBarcodeStatements')&&

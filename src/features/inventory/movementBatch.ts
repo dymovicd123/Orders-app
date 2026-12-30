@@ -1,11 +1,15 @@
 // The server commits a single movement atomically. Keep its size limits,
 // idempotency and stock resolution intact for each independently resumable part.
 export type BatchProgress={done:number;total:number;size:number}
+export function movementId(root:string,part:number){
+  return part===0?root:root+'-part-'+(part+1)
+}
+
 export function movementParts<T>(items:T[],root:string,transfer:boolean){
   const size=transfer?60:100
   const parts=[]
   for(let offset=0;offset<items.length;offset+=size){
-    parts.push({id:offset?root+'-part-'+(offset/size+1):root,offset,size,items:items.slice(offset,offset+size)})
+    parts.push({id:movementId(root,offset/size),offset,size,items:items.slice(offset,offset+size)})
   }
   return parts
 }

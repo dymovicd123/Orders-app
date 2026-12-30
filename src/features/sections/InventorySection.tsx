@@ -2843,6 +2843,28 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
               {inventoryPanel==='movement' && ctx.movementBackup?.notice && <div role="status" className="stocktake-inline-notice">{ctx.movementBackup.notice}</div>}
               {renderInventoryMovementPanel({
         batchProgress:ctx.movementBackup?.pending,
+        durable:ctx.movementBackup?.durable,
+        recoverPrint:async()=>{
+          if(!arrivalCompletion)return false
+          const {movementId}=await import('../inventory/movementBatch')
+          const {operationId,variants,units,source}=arrivalCompletion
+          const items:ArrivalSkuPrintReceipt['items']=[]
+          for(let i=0;i<Math.ceil(variants/100);i++){
+            const id=movementId(operationId,i)
+            const response=await fetch('/api/inventory/arrivals/'+encodeURIComponent(id)+'/labels',{cache:'no-store'})
+            const data=await response.json() as {ok:boolean;receipt?:ArrivalSkuPrintReceipt}
+            if(!response.ok||!data.ok||data.receipt?.operationId!==id||data.receipt.source!==source||!data.receipt.items?.length)return false
+            items.push(...data.receipt.items)
+          }
+          if(items.some(item=>!Number.isSafeInteger(item.quantity)||item.quantity<1||!Number.isSafeInteger(item.variantId)||item.variantId<1)
+            ||items.reduce((n,item)=>n+item.quantity,0)!==units)return false
+          const fresh=await reloadBarcodePrintData()
+          if(!fresh)return false
+          const ids=new Set(fresh[source].items.map((row:{variantId?:number|string|null})=>Number(row.variantId)))
+          if(!items.every(item=>ids.has(item.variantId)))return false
+          setArrivalBarcodeReceipt({operationId,source,items})
+          return true
+        },
         parkedInput: Object.values(operationSourceDraftsRef.current).some((d:any)=>d.comment||d.items.some((i:any)=>i.touched||i.variantId)),
         arrivalPrintReceipt: arrivalBarcodeReceipt,
         arrivalCompletion,

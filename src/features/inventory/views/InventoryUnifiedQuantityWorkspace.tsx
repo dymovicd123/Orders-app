@@ -21,6 +21,8 @@ type Draft = { variantId?: number | string; draftKey?:string; createMissingVaria
   material?:string;length?:string;color?:string;size?:string;
   quantity?: number; touched?: boolean }
 type Props = {
+  durable?:{current:boolean}
+  recoverPrint?:()=>Promise<boolean>
   progress?:import('../movementBatch').BatchProgress
   parkedInput?: boolean
   askActionConfirmation: (message: string) => Promise<boolean>
@@ -107,6 +109,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   }, [current, source, mode])
   const [inline, setInline] = useState<{ positionKey:string; color:string; kind:'size'|'color'; size:string; quantity:string; gender?:string } | null>(null)
   const [notice, setNotice] = useState('')
+  const [retryPrint,setRetryPrint]=useState<'ready'|'loading'|'failed'>('ready')
   const [showArrivalPrint, setShowArrivalPrint] = useState(false)
   const [lastArrival, setLastArrival] = useState<{ source: 'warehouse' | 'boutique'; variants: number; units: number } | null>(null)
   const resultHeadingRef = useRef<HTMLHeadingElement | null>(null)
@@ -159,6 +162,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     if (mode !== 'arrival' || !completed?.operationId ||
       observedArrivalCompletion.current === completed.operationId) return
     observedArrivalCompletion.current = completed.operationId
+    setRetryPrint('ready')
     setLastArrival({
       source: completed.source,
       variants: completed.variants,
@@ -270,7 +274,10 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         setCurrent(key);setStage('quantities')
         setScanCode('');setScanInputError('');setScanNotice('')
       })
-      scanSignal(true)
+      if(p.durable?.current===false){
+        scanSignal(false)
+        setScanInputError('Товар добавлен только на экране. Не закрывайте вкладку до сохранения.')
+      }else scanSignal(true)
       return true
     }catch(cause){
       scanSignal(false);setMissed(n=>n+1)
@@ -369,7 +376,14 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       <div className="inventory-arrival-result-actions">
         <button type="button" className="primary" disabled={!p.arrivalPrintAvailable}
           onClick={() => setShowArrivalPrint(true)}>Распечатать этикетки</button>
-        <button type="button" className="secondary" onClick={() => {
+        {!p.arrivalPrintAvailable&&p.recoverPrint&&<button type="button" className="secondary" disabled={retryPrint==='loading'} onClick={async()=>{
+          setRetryPrint('loading')
+          try{
+            if(await p.recoverPrint?.()){setRetryPrint('ready');setShowArrivalPrint(true)}
+            else setRetryPrint('failed')
+          }catch{setRetryPrint('failed')}
+        }}>{retryPrint==='loading'?'Проверяю…':'Загрузить этикетки заново'}</button>}
+        <button type="button" className="secondary" disabled={retryPrint==='loading'} onClick={() => {
           setShowArrivalPrint(false)
           p.onFinishArrivalResult?.()
           setStage('select')
@@ -378,7 +392,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
         }}>Завершить без печати</button>
       </div>
       {!p.arrivalPrintAvailable ? <p className="inventory-arrival-result-note" role="note">
-        Печатный список для этого прихода сейчас недоступен. Приход уже сохранён;
+        {retryPrint==='failed'?'Не удалось проверить все позиции. ':'Печатный список для этого прихода сейчас недоступен. '} Приход уже сохранён;
         позже можно распечатать этикетки через «Штрихкоды» или историю прихода.
       </p> : null}
     </> : <>

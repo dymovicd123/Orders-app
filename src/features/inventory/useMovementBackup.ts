@@ -7,6 +7,7 @@ import { readMovement, serializeMovement } from './movementBackup'
 export function useMovementBackup(owner:string, allowArrival:boolean, state:Omit<MovementSnapshot,'parked'>,
   install:(value:MovementSnapshot|null)=>void) {
   const [pending,setPending]=useState<BatchProgress|undefined>()
+  const durable=useRef(true)
   const activeKey=useRef('')
   const parked=useRef<Parked>({})
   const [loaded,setLoaded]=useState('')
@@ -16,12 +17,13 @@ export function useMovementBackup(owner:string, allowArrival:boolean, state:Omit
   useLayoutEffect(()=>{
     if(key===loaded)return
     let saved:MovementSnapshot|null=null
+    durable.current=true
     setWarning('')
     try {
       const raw=key?sessionStorage.getItem(key):null
       saved=readMovement(raw,allowArrival)
       if(raw&&!saved)setWarning('Не удалось восстановить количества. Сверьте их с историей операций.')
-    } catch {setWarning('Не закрывайте вкладку до сохранения операции.')}
+    } catch {durable.current=false;setWarning('Не закрывайте вкладку до сохранения операции.')}
     activeKey.current=key
     setPending(saved?.pending)
     parked.current=saved?.parked||{}
@@ -37,7 +39,9 @@ export function useMovementBackup(owner:string, allowArrival:boolean, state:Omit
     try {
       if(raw){sessionStorage.setItem(key,raw);setWarning('')}
       else {sessionStorage.removeItem(key);setRestored('')}
+      durable.current=true
     } catch {
+      durable.current=false
       // Retain the previous good copy if quota is exhausted.
       setWarning('Не закрывайте вкладку до сохранения операции.')
     }
@@ -47,6 +51,13 @@ export function useMovementBackup(owner:string, allowArrival:boolean, state:Omit
   function checkpoint(progress?:BatchProgress){
     if(!key||activeKey.current!==key)throw Error('Пользователь изменился. Проверьте историю операций.')
     if(progress){
+      if(pending){
+        const stored=readMovement(sessionStorage.getItem(key),allowArrival)
+        if(!stored?.pending||stored.manual!==state.manual||stored.transfer!==state.transfer||
+          JSON.stringify(stored.draft)!==JSON.stringify(state.draft)||
+          JSON.stringify(stored.arrivals)!==JSON.stringify(state.arrivals))
+          throw Error('Откройте страницу заново для восстановления исходной партии.')
+      }
       const raw=serializeMovement({...state,sending:true,pending:progress,parked:parked.current})
       if(!raw)throw Error('Проверьте список товаров.')
       try{sessionStorage.setItem(key,raw)}
@@ -55,5 +66,5 @@ export function useMovementBackup(owner:string, allowArrival:boolean, state:Omit
     setPending(progress)
     setRestored('')
   }
-  return {parked,pending,checkpoint,notice:warning||restored}
+  return {parked,pending,checkpoint,durable,notice:warning||restored}
 }
