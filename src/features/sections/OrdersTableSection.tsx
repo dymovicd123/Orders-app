@@ -623,7 +623,7 @@ export function OrdersTableSection({ ctx }: { ctx: SectionContext }) {
                         <td data-col="delivery" data-label="Доставка / комментарий">
                           <div className="order-cell-stack">
                             <strong>{order.delivery_type || '—'}</strong>
-                            <small>{fullyShipped ? <>Отправлено{order.shipping_date ? <> · <time dateTime={order.shipping_date}>{order.shipping_date}</time></> : null}</> : shipmentDisplay.label}</small>
+                            <small>{fullyShipped ? `Отправлено${order.shipping_date ? ` · ${order.shipping_date}` : ''}` : shipmentDisplay.label}</small>
                             <small>{order.comment || '—'}</small>
                           </div>
                         </td>

@@ -148,7 +148,6 @@
     flex-wrap: wrap;
     gap: 5px;
   }
-  [data-workspace-view=fresh] .erp-main .order-list-table [data-col=delivery] time { white-space: nowrap; }
   [data-workspace-view=fresh] .erp-main .order-list-table [data-col=delivery] small {
     font-size: 12px;
     text-wrap: balance;
