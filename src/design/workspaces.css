@@ -1,0 +1,568 @@
+/* Retain the original form flow for the classic view and printing. */
+:is(#leads,#plan) .entry-group, #plan .plan-editors { display: contents; }
+:is(#leads,#plan) .entry-heading { display: none; }
+
+@media screen {
+  :root[data-workspace-view=fresh] .erp-main {
+    --desk-line: 1px solid var(--b-view-line);
+    --desk-gap: 10px;
+  }
+  /* The persistent page title already names these screens. */
+  [data-workspace-view=fresh] :is(#finance,#reports,#plan,#leads,#team) > .card-label,
+  [data-workspace-view=fresh] :is(.dashboard-hero,.clients-clean-head,.references-hero-main,.workshop-page-head) .card-label,
+  [data-workspace-view=fresh] #inventory > .inventory-compact-title,
+  [data-workspace-view=fresh] #plan > .plan-intro,
+  [data-workspace-view=fresh] #reports > .card-label + .card-meta { display: none; }
+
+  [data-workspace-view=fresh] .erp-main :is(.mini-panel-head,.reports-filter-header,.target-head,.workshop-list-head,.dashboard-hero,.clients-clean-head,.references-hero-main) :is(h2,h3,h4,p) {
+    margin-block: 0;
+    line-height: 1.35;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.mini-panel-note,.reports-filter-header .muted-note,.plan-calculation-note,.card-meta,.clients-clean-head p,.dashboard-hero p) {
+    margin: 4px 0;
+    line-height: 1.4;
+    color: var(--b-view-muted);
+    font-size: 13px;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.button-row,.row-actions,.report-filter-row,.orders-filter-actions,.target-actions,.toolbar-actions,.reference-maintenance-shortcut-actions) {
+    gap: 6px 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  [data-workspace-view=fresh] .erp-main .table-shell .row-actions {
+    display: flex;
+    align-items: center;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.form-grid,.report-filter-row,.orders-filter-grid,.target-fields,.pkpi-fields,.team-editor-grid,.inventory-toolbar) > label:not(.checkbox-row) {
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--b-view-muted);
+    gap: 5px;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.manager-picker-trigger,.manager-picker-trigger span) {
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.table-shell,.clients-scroll-table,.report-table-scroll) {
+    border-color: var(--b-view-line);
+    border-radius: 10px;
+    box-shadow: none;
+  }
+  [data-workspace-view=fresh] .erp-main .data-table thead th:not([class]) {
+    color: var(--b-view-muted);
+    background: var(--b-view-soft);
+    border-color: var(--b-view-line);
+  }
+
+  /* Distinguish record entry from journal dates and from report actions. */
+  [data-workspace-view=fresh] :is(#leads,#plan) .entry-heading {
+    display: block;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--b-view-ink);
+  }
+  [data-workspace-view=fresh] :is(#leads,#plan) > .entry-heading { margin: 16px 0 8px; }
+  [data-workspace-view=fresh] :is(#leads,#plan) .entry-group {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 12px;
+    padding: clamp(10px,1vw,16px);
+    background: var(--b-view-soft);
+    border: var(--desk-line);
+    border-radius: 12px;
+  }
+  [data-workspace-view=fresh] :is(#leads,#plan) .entry-group :is(.form-grid,.button-row) {
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    gap: var(--desk-gap);
+  }
+  [data-workspace-view=fresh] :is(#leads,#plan) .entry-group .button-row {
+    display: flex;
+    margin-top: auto;
+  }
+  [data-workspace-view=fresh] #plan .plan-editors {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 12px;
+    margin-block: 12px;
+  }
+  [data-workspace-view=fresh] #plan .fixed-bonus-note {
+    font-size: 13px;
+    color: var(--b-view-muted);
+    line-height: 1.45;
+    padding-block: 2px;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] #plan-manager .fixed-bonus-note { order: 1; grid-column: 1/-1; }
+  [data-workspace-view=fresh] #leads .report-filter-row,
+  [data-workspace-view=fresh] #plan-totals {
+    display: flex;
+    align-items: end;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin: 10px 0 12px;
+  }
+  [data-workspace-view=fresh] #leads > .card-meta { margin: 0 0 8px; }
+  [data-workspace-view=fresh] .erp-main :is(.finance-truth-shell,.finance-truth-content,.finance-tab-content,.reports-workspace-panel) {
+    gap: var(--desk-gap);
+  }
+  [data-workspace-view=fresh] .erp-main :is(#finance,#reports) .reports-filter-header {
+    margin: 0;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  [data-workspace-view=fresh] .erp-main :is(#finance,#reports) .reports-filter-header h3 {
+    font-size: 16px;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] .erp-main :is(#finance,#reports) .reports-period-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] #finance .finance-truth-grid { gap: var(--desk-gap); }
+  [data-workspace-view=fresh] #finance .finance-truth-card {
+    border-radius: 10px;
+    background: var(--b-view-soft);
+    border-width: 3px 0 0;
+    padding: 12px;
+    box-shadow: none;
+    min-width: 0;
+  }
+  [data-workspace-view=fresh] #finance .finance-truth-card-head {
+    align-items: baseline;
+    gap: 3px 8px;
+    flex-wrap: wrap;
+  }
+  [data-workspace-view=fresh] #finance .finance-truth-card-head small {
+    max-width: 100%;
+    color: var(--b-view-muted);
+    text-align: start;
+    font-size: 12px;
+  }
+  [data-workspace-view=fresh] #finance .finance-truth-main {
+    font-size: clamp(20px,1.65vw,26px);
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    margin: 6px 0 8px;
+    overflow-wrap: anywhere;
+  }
+  [data-workspace-view=fresh] #finance .finance-truth-lines {
+    gap: 5px;
+    padding-top: 8px;
+    margin-top: 0;
+  }
+  [data-workspace-view=fresh] #finance .finance-truth-lines > div { flex-wrap: wrap; }
+  [data-workspace-view=fresh] #finance .finance-truth-lines strong { font-variant-numeric: tabular-nums; }
+  [data-workspace-view=fresh] .erp-main :is(.team-summary-clean,.clients-summary-clean,.dashboard-summary-grid,.target-summary) {
+    gap: var(--desk-gap);
+    margin-block: 10px;
+  }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only) :is(.team-summary-clean,.clients-summary-clean,.dashboard-summary-grid,.target-summary) .summary-card {
+    min-width: 0;
+    min-height: 0;
+    padding: 11px 13px;
+    border-radius: 10px;
+    gap: 4px;
+    box-shadow: none;
+  }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only) :is(.team-summary-clean,.clients-summary-clean,.dashboard-summary-grid,.target-summary) .summary-card:not(.danger-card,.success-card,.warning-card) {
+    color: var(--b-view-ink);
+    background: var(--b-view-soft);
+    border-color: var(--b-view-line);
+  }
+  [data-workspace-view=fresh] :is(.team-summary-clean,.clients-summary-clean,.dashboard-summary-grid,.target-summary) .summary-card > strong {
+    font-size: clamp(18px,1.45vw,24px);
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media screen and (min-width:821px) {
+  [data-workspace-view=fresh] .erp-shell .erp-main {
+    row-gap: 10px !important;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main .card.wide {
+    padding: 14px;
+    border-radius: 12px !important;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.form-grid,.orders-filter-grid,.report-filter-row,.target-fields,.team-editor-grid,.pkpi-fields) > label:not(.checkbox-row) > :is(input:not([type=checkbox],[type=radio],[type=file],[type=hidden]),select,.manager-picker-trigger),
+  [data-workspace-view=fresh] .erp-main :is(.manager-picker-trigger,.report-filter-row > button,.reports-main-filter-grid button) {
+    min-height: 37px !important;
+    padding-block: 7px;
+    font-size: 14px;
+    font-weight: 450;
+    min-width: 0;
+    max-width: 100%;
+  }
+  [data-workspace-view=fresh] .erp-main :is(#plan,#leads,#finance,#reports) :is(.form-grid,.report-filter-row,.reports-main-filter-grid) > label {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    align-content: start;
+    gap: 4px;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] .erp-main :is(#plan,#leads,#finance,#reports) :is(.entry-group,.report-filter-row,.reports-main-filter-grid) label > :is(input:not([type=checkbox],[type=radio]),select) {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  [data-workspace-view=fresh] :is(#leads .report-filter-row,#plan-totals) > label {
+    flex: 0 1 166px;
+    min-width: 148px;
+  }
+  [data-workspace-view=fresh] #plan .entry-group > .form-grid,
+  [data-workspace-view=fresh] #leads .entry-group > .form-grid {
+    display: grid;
+    align-items: start;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  [data-workspace-view=fresh] #leads .entry-group .span-2 { grid-column: 1/-1; }
+  [data-workspace-view=fresh] #plan .plan-editors .form-grid > label { grid-column: auto; }
+  [data-workspace-view=fresh] #planReportExport .report-grid.two-columns { grid-template-columns: minmax(0,1fr); }
+  [data-workspace-view=fresh] #planReportExport .report-block { min-width: 0; }
+  [data-workspace-view=fresh] #planReportExport .report-block h3 { margin-block: 12px 8px; }
+
+  /* Keep shortcuts, date fields and the last update together. */
+  [data-workspace-view=fresh] :is(#finance,#reports) > .actions[role=group] { margin: 0 0 10px !important; }
+  [data-workspace-view=fresh] #finance .finance-workspace-panel,
+  [data-workspace-view=fresh] #reports .reports-workspace-panel {
+    display: flex;
+    flex-wrap: wrap;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px 18px;
+    margin: 0 0 12px;
+    background: var(--b-view-soft) !important;
+    border-radius: 10px;
+    padding: 10px 12px !important;
+  }
+  [data-workspace-view=fresh] #finance .reports-filter-header { display: contents; }
+  [data-workspace-view=fresh] #finance .reports-filter-header > div:first-child {
+    display: flex;
+    align-items: baseline;
+    gap: 4px 12px;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+  }
+  [data-workspace-view=fresh] #finance .reports-filter-header .muted-note { margin: 0; }
+  [data-workspace-view=fresh] #finance .reports-main-filter-grid {
+    display: flex;
+    flex-wrap: wrap;
+    width: auto;
+    gap: 8px 14px;
+    align-items: center;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] .erp-main #finance .reports-main-filter-grid > label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 1 auto;
+  }
+  [data-workspace-view=fresh] #finance .reports-main-filter-grid input[type=date] { width: 154px; }
+  [data-workspace-view=fresh] #finance .finance-auto-refresh { align-self: center; min-height: 0; margin: 0; padding: 0; }
+  [data-workspace-view=fresh] #finance .finance-tabs {
+    display: grid;
+    grid-template-columns: repeat(4,minmax(0,1fr));
+    gap: 6px;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] #finance .finance-tabs > button {
+    width: 100%;
+    min-width: 0;
+    align-items: start;
+    text-align: left;
+    padding: 7px 10px;
+    gap: 3px;
+    white-space: normal;
+    line-height: 1.25;
+  }
+  [data-workspace-view=fresh] #finance .finance-tabs > button > span { font-size: 12px; }
+  [data-workspace-view=fresh] #reports :is(.reports-filter-header,.reports-main-filter-grid) {
+    width: 100%;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] #reports .reports-main-filter-grid { align-items: end; }
+  [data-workspace-view=fresh] #reports .reports-main-filter-grid > label { flex: 0 1 165px; }
+  [data-workspace-view=fresh] #reports .reports-main-filter-grid > label:has(select) { flex: 0 1 310px; }
+  [data-workspace-view=fresh] #reports .orders-filter-actions { margin: 0; }
+}
+@media screen and (min-width:1020px) {
+  [data-workspace-view=fresh] #leads .entry-group > .form-grid { grid-template-columns: 164px minmax(180px,1.5fr) repeat(2,minmax(0,1fr)); }
+  [data-workspace-view=fresh] #plan .plan-editors #plan-manager { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media screen and (min-width:1200px) {
+  [data-workspace-view=fresh] #plan .plan-editors { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); }
+  [data-workspace-view=fresh] #leads .entry-group {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: end;
+  }
+  [data-workspace-view=fresh] #leads .entry-heading { grid-column: 1/-1; }
+  [data-workspace-view=fresh] #leads .entry-group .button-row { flex-direction: column; }
+}
+@media screen and (min-width:1410px) {
+  [data-workspace-view=fresh] #leads .entry-group > .lead-fields {
+    grid-template-columns: 160px minmax(185px,1fr) 135px 125px minmax(170px,1.35fr);
+  }
+  [data-workspace-view=fresh] #leads .lead-fields .span-2 { grid-column: auto; }
+  [data-workspace-view=fresh] #finance .finance-tabs:has(> button:nth-child(8)) { grid-template-columns: repeat(8,minmax(0,1fr)); }
+  [data-workspace-view=fresh] #finance .finance-tabs:not(:has(> button:nth-child(8))) { grid-template-columns: repeat(7,minmax(0,1fr)); }
+}
+
+@media screen {
+  [data-workspace-view=fresh] .erp-main :is(.workshop-page-head,.team-roster-toolbar,.clients-clean-head,.references-toolbar,.inventory-calm-toolbar,.target-head,.w6-catalog-toolbar,.pkpi-editor-head) {
+    gap: 8px 12px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.workshop-choice-row,.team-roster-tabs,.reference-hero-badges,.inventory-calm-filters,.target-tabs,.w6-catalog-toolbar-actions,.pkpi-editor-buttons) {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.workshop-control-panel,.clients-toolbar-clean,.inventory-calm-toolbar,.target-entry.mini-panel,.w6-catalog-toolbar,.dds-transaction-controls,.pkpi-filter-grid) {
+    background: var(--b-view-soft);
+    border-color: var(--b-view-line);
+    border-radius: 10px;
+    box-shadow: none;
+  }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only) :is(.target-business-head,.target-head) :is(h2,h3) { margin: 0; }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only) .target-entry .target-actions {
+    gap: 8px;
+    margin-top: 10px;
+  }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only) .target-table .target-selected > td {
+    background: var(--b-view-tint);
+    color: var(--b-view-ink);
+  }
+  [data-workspace-view=fresh] .erp-main :is(.client-mode-tabs,.team-roster-tabs,.workshop-choice-row,.reference-kind-grid,.w6-catalog-category-switcher,.dds-switch) > button:is(.is-active,[aria-pressed=true]):not(.danger,.workshop-urgent-filter) {
+    background: var(--b-view-tint);
+    border-color: var(--b-view-ring);
+    color: var(--b-view-action);
+  }
+  [data-workspace-view=fresh] .erp-main :is(.order-step-card,.reference-editor-panel,.team-editor-panel,.dds-primary-form,.w6-variant-editor) .button-row {
+    margin-top: 10px;
+    gap: 8px;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.team-system-admin-card-actions,.cash-ledger-actions,.workshop-actions,.inventory-control-actions) {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.dashboard-summary-grid,.clients-summary-clean,.team-summary-clean) .summary-card > span {
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  [data-workspace-view=fresh] .crm-shell { background: var(--b-view-canvas); }
+  [data-workspace-view=fresh] .crm-shell .crm-sidebar { background: var(--b-view-rail); }
+  [data-workspace-view=fresh] .crm-shell .crm-nav button.crm-nav-active {
+    color: var(--b-view-rail);
+    background: var(--b-view-mint);
+    border-color: var(--b-view-mint);
+  }
+  [data-workspace-view=fresh] .crm-shell .crm-workspace :is(.crm-top,.crm-filter,.crm-detail-head,.crm-results-head) { gap: 8px; flex-wrap: wrap; }
+  [data-workspace-view=fresh] .crm-shell .crm-workspace button.primary:not(.danger) { background: var(--b-view-action); color: var(--b-view-on-action); border-color: var(--b-view-action); }
+}
+@media screen and (min-width:821px) {
+  [data-workspace-view=fresh] .erp-main :is(.dashboard-hero,.references-hero,.clients-clean-head) {
+    padding: 0;
+    margin: 0 0 12px;
+    gap: 12px;
+    box-shadow: none;
+    border: 0;
+    background: transparent;
+    color: var(--b-view-ink);
+  }
+  [data-workspace-view=fresh] .erp-main :is(.dashboard-hero,.references-hero,.clients-clean-head) h2 {
+    color: var(--b-view-ink);
+    font-size: 19px;
+    margin-block: 0 4px;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.dashboard-hero,.references-hero-main,.clients-clean-head) p {
+    color: var(--b-view-muted);
+    font-size: 13px;
+    line-height: 1.4;
+    margin-block: 0 6px;
+  }
+  [data-workspace-view=fresh] #dashboard .dashboard-action-grid {
+    grid-template-columns: repeat(auto-fit,minmax(min(145px,100%),1fr));
+    gap: 8px;
+  }
+  [data-workspace-view=fresh] #dashboard .dashboard-action-grid button {
+    background: var(--b-view-panel);
+    color: var(--b-view-action);
+    border: var(--desk-line);
+    padding: 8px 12px;
+    min-height: 39px;
+    border-radius: 9px;
+    font-size: 14px;
+    box-shadow: none;
+  }
+  [data-workspace-view=fresh] #dashboard .dashboard-action-grid button:hover { background: var(--b-view-tint); }
+  [data-workspace-view=fresh] #clients .clients-toolbar-clean {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    gap: 8px 16px;
+    margin: 10px 0;
+  }
+  [data-workspace-view=fresh] #clients .client-search-field-wide {
+    flex: 1 1 300px;
+    max-width: 560px;
+    min-width: 0;
+    gap: 5px;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.team-summary-clean,.clients-summary-clean,.dashboard-summary-grid) {
+    grid-template-columns: repeat(auto-fit,minmax(165px,1fr));
+    gap: 8px;
+  }
+  [data-workspace-view=fresh] #team .team-summary-clean { max-width: 520px; }
+  [data-workspace-view=fresh] #team .team-roster-toolbar { margin: 10px 0; align-items: center; }
+  [data-workspace-view=fresh] #team .team-editor-grid { gap: 10px 12px; }
+  [data-workspace-view=fresh] #workshop,
+  [data-workspace-view=fresh] #dashboard,
+  [data-workspace-view=fresh] #clients { gap: 12px; }
+  [data-workspace-view=fresh] #workshop :is(.workshop-page-head,.workshop-section-tabs,.workshop-channel-tabs,.workshop-list-head),
+  [data-workspace-view=fresh] #dashboard :is(.dashboard-hero,.dashboard-summary-grid),
+  [data-workspace-view=fresh] #clients :is(.clients-clean-head,.clients-summary-clean,.clients-toolbar-clean) { margin: 0; }
+  [data-workspace-view=fresh] #workshop .workshop-channel-tabs:not([hidden]) {
+    grid-template-columns: repeat(auto-fit,minmax(210px,1fr));
+    gap: 8px;
+  }
+  [data-workspace-view=fresh] #workshop .workshop-channel-tab {
+    min-height: 54px;
+    padding: 8px 12px;
+    gap: 3px;
+  }
+  [data-workspace-view=fresh] #workshop .workshop-channel-tab small {
+    color: var(--b-view-muted);
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  [data-workspace-view=fresh] #workshop .workshop-control-panel {
+    padding: 10px 12px;
+    gap: 10px;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] #workshop .workshop-control-row {
+    gap: 10px 16px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  [data-workspace-view=fresh] #workshop :is(.workshop-status-row .workshop-control-group,.workshop-queue-summary) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  [data-workspace-view=fresh] #workshop .workshop-search-field { flex: 1 1 275px; min-width: 0; }
+  [data-workspace-view=fresh] .erp-main :is(.target-rnp,.target-entry,.dds-section,.pkpi-editor,.cash-register-tools-grid) {
+    gap: 12px;
+    min-width: 0;
+  }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only) .target-entry .target-fields {
+    grid-template-columns: repeat(auto-fit,minmax(148px,1fr));
+    gap: 10px;
+    align-items: end;
+  }
+  [data-workspace-view=fresh] .erp-main #inventory :is(.inventory-calm-toolbar,.w6-catalog-toolbar) {
+    padding: 10px 12px;
+    margin-block: 8px;
+    gap: 10px;
+  }
+  [data-workspace-view=fresh] #inventory :is(.inventory-calm-product-main,.inventory-calm-variant) {
+    padding-block: 9px;
+    gap: 10px;
+  }
+  [data-workspace-view=fresh] #inventory .inventory-calm-product-main:hover { background: var(--b-view-soft); }
+  [data-workspace-view=fresh] .erp-main :is(#inventory,#references) .reference-kind-grid {
+    grid-template-columns: repeat(auto-fit,minmax(155px,1fr));
+    gap: 8px;
+    margin: 10px 0;
+  }
+  [data-workspace-view=fresh] .erp-main :is(#inventory,#references) .reference-kind-card {
+    gap: 5px;
+    padding: 10px;
+    min-height: 0;
+    border-radius: 10px;
+    box-shadow: none;
+  }
+  [data-workspace-view=fresh] #references .references-hero-aside {
+    gap: 6px;
+    padding: 10px 12px;
+    background: var(--b-view-soft);
+    border-radius: 10px;
+    box-shadow: none;
+  }
+  [data-workspace-view=fresh] #references .reference-routing-note {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    margin: 0;
+  }
+  [data-workspace-view=fresh] #references .reference-routing-note span {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--b-view-muted);
+    font-size: 13px;
+  }
+  [data-workspace-view=fresh] #references .reference-routing-note strong { color: var(--b-view-ink); }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only) .target-rnp > .target-head > label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--b-view-muted);
+  }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only) .target-rnp > .target-head h2 { font-size: 19px; }
+  [data-workspace-view=fresh] #references .references-toolbar { margin-block: 12px; }
+  [data-workspace-view=fresh] #references .reference-maintenance-shortcuts { padding: 10px 12px; }
+}
+@media screen and (min-width:1250px) {
+  [data-workspace-view=fresh] #clients .clients-summary-clean { grid-template-columns: repeat(5,minmax(0,1fr)); }
+  [data-workspace-view=fresh] #dashboard .dashboard-summary-grid { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  [data-workspace-view=fresh] #finance .finance-truth-card-head {
+    display: grid;
+    align-content: start;
+    grid-template-columns: minmax(0,1fr);
+    min-height: 44px;
+  }
+}
+@media screen and (max-width:820px) {
+  [data-workspace-view=fresh] .erp-main :is(#leads,#finance,#reports) .mobile-fold { margin-block: 8px; }
+  [data-workspace-view=fresh] .erp-main :is(#leads,#plan) .entry-group { padding: 10px; gap: 10px; }
+  [data-workspace-view=fresh] .erp-main :is(#plan,#leads) .entry-group .button-row button { flex: 1 1 auto; }
+  [data-workspace-view=fresh] #plan-totals > label,
+  [data-workspace-view=fresh] #leads .report-filter-row > label { flex: 1 1 130px; min-width: 0; }
+  [data-workspace-view=fresh] :is(#leads,#plan) .entry-group > .form-grid > label { min-width: 0; }
+}
+/* Align amounts even if a caption wraps, without fixing the card height. */
+@supports (grid-template-rows: subgrid) {
+  @media screen and (min-width:821px) {
+    [data-workspace-view=fresh] #finance .finance-truth-card {
+      display: grid;
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
+    [data-workspace-view=fresh] #finance .finance-truth-card-head { align-content: start; }
+    [data-workspace-view=fresh] #finance .finance-truth-lines { align-content: start; }
+  }
+}

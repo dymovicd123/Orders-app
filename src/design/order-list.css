@@ -1,0 +1,155 @@
+/* Keep the scrollable table and pinned actions. Allocate columns by data
+   type so removing the manager or adding wholesale margin cannot shift them. */
+@media screen and (min-width:821px) {
+  [data-workspace-view=fresh] .erp-main .orders-table-shell .data-table.order-list-table {
+    width: 100%;
+    min-width: 1500px;
+    table-layout: fixed;
+  }
+  [data-workspace-view=fresh] #wholesale-orders-table .orders-table-shell .order-list-table:has(th[data-col=margin]) {
+    min-width: 1550px;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table :is(th,td)[data-col] {
+    min-width: 0;
+    max-width: none;
+    padding: 9px 8px;
+    font-size: 12.5px;
+    line-height: 1.35;
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table thead th[data-col] {
+    font-size: 12px;
+    text-align: left;
+    vertical-align: middle;
+    white-space: normal;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=order] { width: 7.5%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=manager] { width: 7%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=client] { width: 7.5%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=city] { width: 5.5%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=items] { width: auto; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=delivery] { width: 10%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=payments] { width: 10%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=total] { width: 5.5%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=received] { width: 6.5%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=debt] { width: 5%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=margin] { width: 8%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=status] { width: 9%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table th[data-col=actions] { width: 13%; }
+  [data-workspace-view=fresh] .erp-main .order-list-table :is(.order-cell-stack,.order-items-inline,.order-payments-inline,.order-status-stack,.order-table-actions) {
+    min-width: 0;
+    max-width: 100%;
+    gap: 5px;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table :is(.order-cell-stack,.order-status-stack,.order-payments-inline,.order-items-inline) {
+    grid-template-columns: minmax(0,1fr);
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table [data-col=order] .order-cell-stack strong {
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table [data-col=order] .order-cell-stack span {
+    color: var(--b-view-muted);
+    font-size: 11.5px;
+    word-break: break-all;
+    text-wrap: balance;
+    letter-spacing: .01em;
+    user-select: all;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table :is(.status-pill,.soft-badge,.manager-badge,.compact,.order-item-card-head strong,.order-cell-stack span) {
+    white-space: normal;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table .manager-badge {
+    padding: 4px 6px;
+    font-size: 11.5px;
+    gap: 4px;
+    box-sizing: border-box;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-status-stack { justify-items: start; }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-status-stack .status-pill { width: fit-content; text-align: left; }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-payment-chip {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    gap: 2px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 5px 7px;
+    border-radius: 7px;
+    border: 1px solid var(--b-view-line);
+    background: var(--b-view-panel);
+    box-shadow: none;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-payment-chip :is(strong,span) {
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--b-view-ink);
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-payment-chip span { color: var(--b-view-muted); }
+  [data-workspace-view=fresh] .erp-main .order-list-table button.order-payment-chip { color: var(--b-view-action); }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-table-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-table-actions .compact {
+    padding: 6px 8px;
+    font-size: 12px;
+    min-height: 31px;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-table-actions > * { max-width: 100%; min-width: 0; }
+  [data-workspace-view=fresh] #wholesale-list .orders-filter-panel > .form-grid {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 10px;
+  }
+  [data-workspace-view=fresh] #wholesale-list .orders-filter-panel > .actions { margin: 0; gap: 8px; }
+  [data-workspace-view=fresh] .erp-main :is(#filters,#orders-tabs).card { padding: 10px 14px; }
+  [data-workspace-view=fresh] .erp-main #filters .orders-filter-panel .orders-period-row { min-height: 0; }
+  [data-workspace-view=fresh] .erp-main :is(#orders,#wholesale-orders-table) > :is(.card-label,.orders-current-filter-note,.card-meta) {
+    display: inline-block;
+    margin: 0 10px 8px 0;
+    padding: 0;
+  }
+}
+@media screen and (min-width:1100px) {
+  [data-workspace-view=fresh] #wholesale-list .orders-filter-panel > .form-grid {
+    grid-template-columns: 160px 160px minmax(190px,2fr) minmax(155px,1fr);
+  }
+}
+
+@media screen and (min-width:821px) {
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-items-inline > .order-item-chip {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    gap: 4px;
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-item-card-head {
+    gap: 6px;
+    min-width: 0;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-item-card-head strong { font-size: 12px; }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-item-quantity-badge { color: var(--b-view-action) !important; }
+  [data-workspace-view=fresh] .erp-main .order-list-table .order-extra-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  [data-workspace-view=fresh] .erp-main .order-list-table [data-col=delivery] small {
+    font-size: 12px;
+    text-wrap: balance;
+  }
+}
