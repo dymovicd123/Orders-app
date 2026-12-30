@@ -28,7 +28,9 @@ assert.notEqual(skuBarcodeForVariantId(42), skuBarcodeForVariantId(43), 'differe
 const page = readFileSync('src/features/inventory/views/BarcodePrintWorkspace.tsx','utf8')
 const css = readFileSync('src/features/inventory/views/barcodePrintWorkspace.css','utf8')
 const labels = [{barcode:skuBarcodeForVariantId(42), quantity:22, variant:{color:'Синий',sizeLabel:'44'}, productName:'A < B'}]
-const a4 = printHtml(labels,DEFAULT_FORMAT)
+assert.equal(DEFAULT_FORMAT.mode,'thermal')
+assert.equal(printHtml(labels,DEFAULT_FORMAT).match(/class="sheet"/g).length,22)
+const a4 = printHtml(labels,{...DEFAULT_FORMAT,mode:'a4'})
 assert(a4.includes('@page{size:A4;margin:0}') && a4.includes('grid-template-columns:repeat(3,58mm)') &&
   a4.includes('grid-template-rows:repeat(7,35mm)') && a4.includes('gap:3mm'))
 assert.equal(a4.match(/class="sheet"/g).length,2)

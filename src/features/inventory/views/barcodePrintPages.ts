@@ -1,6 +1,6 @@
 export type BarcodePrintMode = 'a4' | 'thermal'
 export type LabelFormat = { mode: BarcodePrintMode; width: number; height: number }
-export const DEFAULT_FORMAT: LabelFormat = { mode:'a4', width:58, height:35 }
+export const DEFAULT_FORMAT: LabelFormat = { mode:'thermal', width:58, height:35 }
 export const MAX_BARCODE_PRINT_LABELS = 1000
 
 export function validFormat(value: unknown): value is LabelFormat {
@@ -19,7 +19,7 @@ export function labelGrid(format: LabelFormat) {
   const rows = mode === 'a4' ? Math.floor(2720 / (height * 10 + 30)) : 1
   return {columns, rows, capacity:columns * rows}
 }
-export const A4_LABELS_PER_PAGE = labelGrid(DEFAULT_FORMAT).capacity
+export const A4_LABELS_PER_PAGE = labelGrid({...DEFAULT_FORMAT,mode:'a4'}).capacity
 
 export function formatSize({width,height}: LabelFormat) {
   return (width + ' × ' + height).replaceAll('.', ',') + ' мм'
@@ -32,4 +32,18 @@ export function paginateBarcodeLabels<T>(labels: T[], mode: BarcodePrintMode, fo
     pages.push(labels.slice(offset, offset + capacity))
   }
   return pages
+}
+
+export function labelBatch<T extends {quantity:number}>(items:T[],offset:number){
+  const rows:T[]=[]
+  let remaining=MAX_BARCODE_PRINT_LABELS
+  for(const item of items){
+    if(offset>=item.quantity){offset-=item.quantity;continue}
+    const quantity=Math.min(remaining,item.quantity-offset)
+    rows.push({...item,quantity})
+    remaining-=quantity
+    offset=0
+    if(!remaining)break
+  }
+  return rows
 }

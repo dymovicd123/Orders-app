@@ -1,3 +1,4 @@
+import {scanSignal} from '../inventory/scanSignal'
 import {lazy,Suspense,useEffect,useRef,useState} from 'react'
 import {useWarehouseScanner} from '../inventory/useWarehouseScanner'
 import {StocktakeCameraScanGate} from '../inventory/stocktakeCameraScanGate'
@@ -30,9 +31,10 @@ export function OrderScanSearch({source,query,count,enabled,pending,undo,onQuery
   function read(raw:string){
     if(!enabled||!root.current?.getClientRects().length)return false
     setInput('')
-    if(pending){setInput(query);setFeedback({added:false,message:'Завершите выбор текущей позиции.'});return false}
+    if(pending){scanSignal(false);setInput(query);setFeedback({added:false,message:'Завершите выбор текущей позиции.'});return false}
     onQuery('')
     const result=onScan(raw)
+    scanSignal(result.added)
     setFeedback(result)
     if(result.review)setCamera(false)
     return result.added

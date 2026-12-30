@@ -3,7 +3,10 @@ import type { ArrivalSkuPrintReceipt } from './BarcodePrintWorkspace'
 import type { InventoryRenderContext } from './types'
 import { InventoryUnifiedQuantityWorkspace } from './InventoryUnifiedQuantityWorkspace'
 
-type PanelContext = { askActionConfirmation: (message: string) => Promise<boolean> } & Pick<InventoryRenderContext,
+type PanelContext = {
+  durable?:{current:boolean}
+  recoverPrint?:()=>Promise<boolean>
+  batchProgress?:import('../movementBatch').BatchProgress; askActionConfirmation: (message: string) => Promise<boolean> } & Pick<InventoryRenderContext,
   | 'inventoryPanelStyle' | 'inventoryDraft' | 'inventoryMovementBusy' | 'inventoryMovementError'
   | 'movementSourceLoading' | 'movementSourceLoadError' | 'isAdmin'
   | 'arrivalWorkspace' | 'inventoryArrivalSummary' | 'inventoryOperationAllProductGroups'
@@ -31,6 +34,9 @@ export function renderInventoryMovementPanel(ctx: PanelContext) {
   return <div className="inventory-movement-panel" style={ctx.inventoryPanelStyle('movement')}>
     <InventoryUnifiedQuantityWorkspace
       key={mode}
+      progress={ctx.batchProgress}
+      durable={ctx.durable}
+      recoverPrint={ctx.recoverPrint}
       parkedInput={!!ctx.parkedInput}
       askActionConfirmation={ctx.askActionConfirmation}
       mode={mode}

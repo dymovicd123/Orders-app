@@ -1473,6 +1473,7 @@ function App() {
     applyInventoryStocktakeChanges,
     saveInventoryMovement,
   } = createInventoryMovementActions({
+    movementBackup,
     inventoryMovementBusy,
     setInventoryMovementBusy,
     setInventoryMovementError,

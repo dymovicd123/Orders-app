@@ -17,11 +17,13 @@ const finishBody = body.slice(finishStart, finishEnd)
 check(finishBody.includes("await Promise.allSettled(refreshes)"), 'Committed inventory movement can still fail on a read refresh')
 check(!finishBody.includes("await Promise.all(refreshes)"), 'Old fail-closed post-write refresh remains')
 check(finishBody.indexOf("setInventoryManualRequestId(makeCashRequestId('inventory-manual'))") > finishBody.indexOf("Promise.allSettled(refreshes)"), 'Manual request id rotation disappeared')
-const finalResponseGuard = body.lastIndexOf("if (!response.ok) throw new Error")
+const finalResponseGuard = body.lastIndexOf("if (!response.ok || result.ok===false)")
 const finalFinish = body.lastIndexOf("await finishMovement(result)")
 check(finalResponseGuard >= 0 && finalFinish > finalResponseGuard, 'Successful movement can enter post-commit refresh before the mutation response is accepted')
 check(body.includes("onSuccess: async (recoveryResult) => { await finishMovement(recoveryResult as InventoryMovementSaveResponse) }"), 'Recovered Arrival no longer uses the same post-commit safe finish boundary')
-check(body.includes("'X-Idempotency-Key': isTransfer ? inventoryTransferRequestId : inventoryManualRequestId"),
+check(body.includes("'X-Idempotency-Key': part.id") && body.match(/requestId: part.id,/g)?.length===2 &&
+  body.includes('rootId=isTransfer?inventoryTransferRequestId:inventoryManualRequestId') &&
+  body.includes('movementParts(cleanItems,rootId,isTransfer)'),
   'Arrival and transfer must send their existing stable requestId in an idempotency header')
 check(apiClient.includes("const idempotentWrite = !safeRead && Boolean(headers.get('X-Idempotency-Key'))"),
   'Shared client lost safe transport retry admission for idempotent Warehouse writes')

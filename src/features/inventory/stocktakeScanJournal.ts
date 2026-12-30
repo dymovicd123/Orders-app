@@ -8,7 +8,7 @@ export type StocktakeScanAttempt = {
 }
 type SessionStoragePort=Pick<Storage,'getItem'|'setItem'|'removeItem'>
 const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-export const STOCKTAKE_SCAN_LIMIT=24
+export const STOCKTAKE_SCAN_LIMIT=10000
 
 /**
  * Per-tab transport journal, NOT a count ledger or browser deduplication.

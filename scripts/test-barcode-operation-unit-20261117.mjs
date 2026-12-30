@@ -126,6 +126,6 @@ const forms=readFileSync('src/features/inventory/views/InventoryUnifiedQuantityW
 const actions=readFileSync('src/features/inventory/inventoryMovementActions.ts','utf8')
 assert(worker.includes('...transferBarcodeStatements')&&worker.includes('statements.push(...scans)'))
 assert(worker.includes('|barcode:')&&actions.includes('unitBarcodes,'))
-assert(forms.includes('void scanOperationUnit(entry)')&&forms.includes('submitScanInput(scanInputRef.current?.value??scanCode)') && forms.includes("method:'GET'")&&forms.includes('p.onSave()')&&forms.includes('isOldLabel(raw)'))
+assert(forms.includes('localMovementScan(raw,mode,index,draftMap)')&&forms.includes('submitScanInput(scanInputRef.current?.value??scanCode)') && !forms.includes("fetch(")&&forms.includes('p.onSave()')&&readFileSync('src/features/inventory/localMovementScan.ts','utf8').includes('variantIdFromSkuBarcode(code)'))
 sqlite.close()
 console.log('BARCODE TRANSFER + WRITEOFF PASS: atomic unit tracking, source/status guards, rollback, counted once, no double stock write')
