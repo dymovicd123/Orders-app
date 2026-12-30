@@ -20,6 +20,7 @@ type Draft = { variantId?: number | string; draftKey?:string; createMissingVaria
   material?:string;length?:string;color?:string;size?:string;
   quantity?: number; touched?: boolean }
 type Props = {
+  parkedInput?: boolean
   askActionConfirmation: (message: string) => Promise<boolean>
   mode: Mode; source: 'warehouse' | 'boutique'; targetSource: 'warehouse' | 'boutique'
   targetQuantity: (variantId: string | number) => number; onSwap: () => void
@@ -167,7 +168,16 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   const searchableChosen = chosen.filter(g => g.productName.toLocaleLowerCase('ru').includes(productSearch.toLocaleLowerCase('ru').trim()))
   const groupIndex = chosen.findIndex(g => g.key === activeGroup?.key)
   const filledGroup = (g: Group) => g.rows.filter(r => movementInput(mode,draftMap.get(String(r.variantId))) !== '').length
-  const ready = changed > 0
+  const unavailable=draft.filter(i=>(i.variantId||i.draftKey) &&
+    (mode==='manual_set'?i.touched:int(i.quantity)>0) && !allRows.has(String(i.draftKey||i.variantId)))
+  const ready = changed > 0 && !unavailable.length && !loading && !error && !scanPending && !scanBusy
+  // Return to the editable list after a reload, including zero-count corrections.
+  useEffect(()=>{
+    if(!entries.length||loading||error||selected.length||stage!=='select')return
+    const keys=groups.filter(g=>g.rows.some(r=>draftMap.has(String(r.variantId)))).map(g=>g.key)
+    if(keys.length){setSelected(keys);setCurrent(keys[0]);setStage('quantities')}
+  },[groups,loading,error,stage,selected.length,entries.length])
+
   useEffect(() => {
     const completed = p.arrivalCompletion
     if (mode !== 'arrival' || !completed?.operationId ||
@@ -218,7 +228,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     setNotice('')
   }
   async function reset() {
-    if((changed||scanQueueRef.current.size) && !(await p.askActionConfirmation('Очистить все несохранённые количества и сканы?')))return
+    if((changed||unavailable.length||scanQueueRef.current.size) && !(await p.askActionConfirmation('Очистить все несохранённые количества и сканы?')))return
     p.onClear();setStage('select');setSelected([]);setCurrent('');setProductSearch('');setStartSearch('');setNewVariant(false);setNotice('');clearScans()
   }
   function addInlineVariant(sample:Row) {
@@ -420,6 +430,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     if (scanQueueRef.current.size || scanRunningRef.current) {setNotice('Завершите или очистите очередь сканов.');return}
     setCameraOpen(false)
     if (mode === 'arrival' && extraArrival.validationError) {setNotice(extraArrival.validationError);return}
+    if(unavailable.length||loading||error){setNotice('Сначала сверьте список с остатками.');return}
     if(!changed){setNotice('Введите количество хотя бы в одной ячейке.');return}
     const limit=mode==='transfer'?60:100
     if(changed>limit){setNotice('В одну '+(mode==='transfer'?'перемещение':'операцию')+' допускается не более '+limit+' вариантов. Разделите список.');return}
@@ -483,7 +494,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
               disabled={busy||scanPending>0} onClick={async () => {
                 if(key === mode)return
                 if(scanQueueRef.current.size){setNotice('Завершите или очистите очередь сканов.');return}
-                if(changed && !(await p.askActionConfirmation('Сменить операцию? Неотправленные данные этого режима будут очищены.')))return
+                if((changed||p.parkedInput||reason||unavailable.length) && !(await p.askActionConfirmation('Сменить операцию? Неотправленные данные этого режима будут очищены.')))return
                 if(scanQueueRef.current.size) return
                 p.onMode(key)
               }}><strong>{label}</strong><span>{hint}</span></button>)}
@@ -512,6 +523,15 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     {loading && <div className="stocktake-inline-notice" role="status">Обновляю варианты и остатки выбранной точки…</div>}
     {error && <div className="stocktake-inline-notice w6-notice-error" role="alert">{error}
       <button className="secondary compact" type="button" onClick={p.onRefresh}>Обновить список</button></div>}
+    {!loading&&!error&&unavailable.length>0&&<div className="stocktake-inline-notice w6-notice-error" role="alert">
+      <strong>Нет в списке точки</strong>
+      {unavailable.map(i=><div key={i.draftKey||i.variantId}>
+        {[i.productName,i.color,i.size].filter(Boolean).join(' · ')} × {i.quantity}
+        <button type="button" className="secondary compact" disabled={busy||!!scanPending} onClick={()=>{
+          p.onQuantity({...i,variantId:i.variantId||i.draftKey!,productId:i.productId||'',productName:i.productName||''},'')
+        }}>Убрать из операции</button></div>)}
+      <button type="button" className="secondary compact" disabled={busy} onClick={p.onRefresh}>Обновить остатки</button>
+    </div>}
     {counting&&<section className="wh-scan" ref={resultArea} aria-label="Добавление товаров">
       <div className="wh-line"><strong>{mode==='manual_set'?'Считать по штрихкоду':'Добавить по штрихкоду'}</strong>
         <span title={mode==='transfer'?'Количество вещей, переносимых в другую точку.':names[mode].detail}>{mode==='manual_set'?'Посчитано':'Всего'} · {unitTotal} шт.</span></div>
@@ -610,7 +630,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       <div className="stocktake-sticky-progress wh-operation-actions">
         <button className="secondary compact" type="button" onClick={() => setStage('select')}>Выбрать вручную</button>
         <button className="secondary compact" type="button" onClick={reset} disabled={busy}>Очистить</button>
-        <button className="primary compact stocktake-review-button" type="button" disabled={!changed||busy||scanPending>0}
+        <button className="primary compact stocktake-review-button" type="button" disabled={!ready||busy}
           onClick={review}>Проверить результат</button>
       </div>
       {mode==='manual_set'&&<div className="w8-correction-hint">
@@ -783,7 +803,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       {notice&&<div className="stocktake-inline-notice w6-notice-error" role="alert">{notice}</div>}
       <div className="stocktake-e-footer stocktake-e-footer-v4">
         <span>{changed ? 'Введено вариантов · '+changed : 'Пока нет изменений'}</span>
-        <button className="primary compact stocktake-review-button" type="button" disabled={!changed||busy||scanPending>0}
+        <button className="primary compact stocktake-review-button" type="button" disabled={!ready||busy}
           onClick={review}>Проверить результат</button>
       </div>
     </> : <>
@@ -829,6 +849,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
       <div className="stocktake-e-review-actions"><button className="primary stocktake-finish-button" type="button"
         disabled={busy||!ready||(mode==='transfer'&&Boolean(blockedTransferSource))}
          onClick={()=>void (async()=>{
+           if(!ready||scanQueueRef.current.size||scanRunningRef.current)return
            const saved=await p.onSave()
            if(saved===true){
              clearScans()

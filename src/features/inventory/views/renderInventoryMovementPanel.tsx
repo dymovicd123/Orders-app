@@ -31,6 +31,7 @@ export function renderInventoryMovementPanel(ctx: PanelContext) {
   return <div className="inventory-movement-panel" style={ctx.inventoryPanelStyle('movement')}>
     <InventoryUnifiedQuantityWorkspace
       key={mode}
+      parkedInput={!!ctx.parkedInput}
       askActionConfirmation={ctx.askActionConfirmation}
       mode={mode}
       source={source}

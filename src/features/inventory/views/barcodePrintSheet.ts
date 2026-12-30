@@ -1,3 +1,4 @@
+import { printableSku } from '../../../../shared/barcode-hid.ts'
 import { encodeCode128B } from '../../../../shared/barcode-code128.ts'
 import { formatSize, labelGrid, paginateBarcodeLabels, MAX_BARCODE_PRINT_LABELS, type LabelFormat } from './barcodePrintPages.ts'
 
@@ -26,13 +27,14 @@ export function printHtml(items: LabelItem[], format: LabelFormat): string {
   if (!count || count > MAX_BARCODE_PRINT_LABELS) throw new Error('Проверьте количество этикеток.')
   const compact = height < 29 || width < 48
   const labelMarkup = items.flatMap(item => {
+    const code = printableSku(item.barcode)
     const v = item.variant
     const identity = [v.sizeLabel, v.color, v.gender].filter(Boolean).join(' · ')
     const extra = [v.material, v.length].filter(x => x && x.trim() !== 'СТАНДАРТ').join(' · ')
-    const label = '<article class="label"><strong class="product">' + escapeHtml(item.productName) +
+    const label = '<article class="label"><strong class="product">' + (code!==item.barcode?'ТЕСТ · ':'') + escapeHtml(item.productName) +
       '</strong><div class="identity">' + escapeHtml(identity) + '</div>' +
       (extra ? '<div class="identity">' + escapeHtml(extra) + '</div>' : '') +
-      drawBars(item.barcode) + '<div class="code">' + escapeHtml(item.barcode) +
+      drawBars(code) + '<div class="code">' + escapeHtml(code) +
       '</div></article>'
     return Array<string>(item.quantity).fill(label)
   })

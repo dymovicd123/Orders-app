@@ -16,11 +16,12 @@ type Props = {
   loadReturns: (append?: boolean) => Promise<void>
   loadExchanges: (append?: boolean) => Promise<void>
   labelPrinter?: (item: {key:string;variantId:number;productName:string;variantLabel:string;source:'warehouse'|'boutique';quantity:number},close:()=>void)=>React.ReactNode
+  askConfirmation?: (message:string)=>Promise<boolean>
   receiveItem: ReceivePhysicalItem
 }
 
 export function WarehouseReceivingWorkspace({
-  mode, onModeChange, returnInbox, exchangeInbox, loadReturns, loadExchanges, receiveItem, labelPrinter,
+  askConfirmation, mode, onModeChange, returnInbox, exchangeInbox, loadReturns, loadExchanges, receiveItem, labelPrinter,
 }: Props) {
   const [destinations, setDestinations] = useState<Record<string, ReceivingDestination>>({})
   const [receivingKey, setReceivingKey] = useState<string | null>(null)
@@ -132,6 +133,9 @@ export function WarehouseReceivingWorkspace({
     setPrintOpen(false);setReceivedForLabels(null)
     setReceivingKey(item.key)
     try {
+      if(item.quantity>1 && !await askConfirmation?.(
+        'Заказ '+item.externalId+' · '+item.productName+' · '+item.characteristics+'\nПолучены все '+item.quantity+' шт.? Если пришла только часть, отмените приёмку. Позиция останется в ожидании.'
+      ))return
       const accepted = await receiveItem({
         operationType: item.kind,
         operationId: item.operationId,
@@ -269,7 +273,7 @@ export function WarehouseReceivingWorkspace({
                 </label>
                 <button type="button" className="primary" disabled={busy || item.quantity <= 0}
                   onClick={() => void receive(item)}>
-                  {receivingKey === item.key ? 'Принимаю…' : 'Принять товар'}
+                  {receivingKey === item.key ? 'Принимаю…' : item.quantity>1?'Принять '+item.quantity+' шт.':'Принять товар'}
                 </button>
               </div>
             </article>
