@@ -321,16 +321,13 @@ export function createInventoryMovementActions({
           : null
         const refreshedStock = Boolean(refreshedInventory?.ok)
         const arrivalReceipt = result.arrivalReceipt
+        const stockIds=new Set((refreshedInventory?.items||[]).filter(row=>row.inventorySource===arrivalReceipt?.source).map(row=>Number(row.variantId)))
         const verifiedInStockList = Boolean(arrivalReceipt?.verified && refreshedStock
-          && arrivalReceipt.items.every((receiptItem) =>
-            (refreshedInventory?.items || []).some((stockRow) =>
-              Number(stockRow.variantId) === receiptItem.variantId
-              && stockRow.inventorySource === arrivalReceipt.source
-            )))
+          && arrivalReceipt.items.every(item=>stockIds.has(item.variantId)))
         const arrivalLabel = arrivalReceipt?.items?.length
           ? [...new Set(arrivalReceipt.items.map((item) => item.productName).filter(Boolean))].join(', ')
           : ''
-        if (inventoryDraft.movementType === 'arrival' && arrivalReceipt?.verified
+        if (inventoryDraft.movementType === 'arrival' && verifiedInStockList && arrivalReceipt
           && (arrivalReceipt.source === 'warehouse' || arrivalReceipt.source === 'boutique')
           && onArrivalBarcodeReady && !result.warnings?.length) {
           const labelItems = arrivalReceipt.items

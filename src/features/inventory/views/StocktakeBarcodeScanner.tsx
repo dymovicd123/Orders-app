@@ -98,7 +98,7 @@ export function StocktakeBarcodeScanner({
     setJournalWarning(restored.warning)
     setBusy(false)
     setRetryPending(pausedRef.current)
-    setConfirmResolution(false)
+    setConfirmResolution(false);setConfirmDiscard(false)
     onPendingRef.current?.(pausedRef.current)
     setCameraOpen(false)
     setCode('')
@@ -246,7 +246,7 @@ export function StocktakeBarcodeScanner({
     if(isOldLabel(raw)){setError(replaceLabel);return false}
     const value = normalizeWarehouseBarcodeInput(raw)
     if(damaged.current){setError('Проверьте сохранение в браузере перед сканированием.');return false}
-    if (pausedRef.current && (origin==='camera'||confirmResolution)) {
+    if (pausedRef.current && (origin==='camera'||confirmResolution||confirmDiscard)) {
       setError('Сначала повторите проверку предыдущего скана.')
       return false
     }
@@ -300,8 +300,10 @@ export function StocktakeBarcodeScanner({
     }
   }, [sessionId])
 
+  const [confirmDiscard,setConfirmDiscard]=useState(false)
   function discardUnsent() {
-    if (busyRef.current || !window.confirm('Удалить неотправленные сканы? Их придётся отсканировать заново.')) return
+    if (busyRef.current)return
+    setConfirmDiscard(false)
     queueRef.current=queueRef.current.filter(attempt=>attempt.previouslyUnknown===true)
     persistQueue()
     if (!queueRef.current.length) {
@@ -430,6 +432,7 @@ export function StocktakeBarcodeScanner({
     {retryPending ? <button className="secondary compact" type="button" disabled={disabled || busy || confirmResolution}
       onClick={() => {
         pausedRef.current = false
+        setConfirmDiscard(false)
         setRetryPending(false)
         setConfirmResolution(false)
         setError('')
@@ -445,7 +448,12 @@ export function StocktakeBarcodeScanner({
         </div>
       </> : <button type="button" className="secondary compact" disabled={busy||disabled} onClick={()=>setConfirmResolution(true)}>Разрешить без повторного скана</button>}
     </div>:null}
-    {retryPending && queueRef.current.some(attempt=>!attempt.previouslyUnknown) ? <button type="button" className="secondary compact" disabled={busy} onClick={discardUnsent}>Удалить неотправленные сканы</button>:null}
+    {retryPending && queueRef.current.some(attempt=>!attempt.previouslyUnknown) && (confirmDiscard?
+      <div role="group" aria-label="Удаление сканов">
+        <span>Неотправленные товары придётся отсканировать повторно.</span>
+        <button type="button" className="secondary compact" disabled={busy} onClick={()=>setConfirmDiscard(false)}>Отмена</button>
+        <button type="button" className="secondary compact" disabled={busy} onClick={discardUnsent}>Подтвердить удаление</button>
+      </div>:<button type="button" className="secondary compact" disabled={busy} onClick={()=>setConfirmDiscard(true)}>Удалить неотправленные сканы</button>)}
     {cameraOpen ? <WarehouseBarcodeCamera gate={gateRef.current} onRead={found=>enqueue(found,'camera')}
       onClose={()=>setCameraOpen(false)} busy={busy||disabled} paused={disabled}
       title={'Ревизия · '+pieces+' шт.'} batch={batch(true)}

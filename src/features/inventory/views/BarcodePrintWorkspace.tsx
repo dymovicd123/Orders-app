@@ -192,7 +192,7 @@ export function BarcodePrintWorkspace({ catalog, stock, onReload, receipt, onDis
     !visibleVariants.some(row => row.id === item.variant.id)).reduce((n,item) => n + item.quantity, 0)
   const print = async (trial = false) => {
     if (trial ? !canTrial : !canPrint) return
-    const batch = trial ? [{ ...selectedPrint[0], quantity:1 }] : labelBatch(selectedPrint,batchNumber*MAX_LABELS)
+    const batch = trial ? [{ ...selectedPrint[0], quantity:1 }] : totalLabels <= MAX_LABELS ? selectedPrint : labelBatch(selectedPrint,batchNumber*MAX_LABELS)
     const target = window.open('', '_blank', format.mode === 'a4' ? 'width=1080,height=850' : 'width=680,height=650')
     if (!target) {
       setError('Браузер заблокировал печать. Разрешите всплывающие окна для Orders-app.')
