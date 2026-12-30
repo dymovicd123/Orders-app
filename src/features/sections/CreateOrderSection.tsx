@@ -8,6 +8,7 @@ import {CreativePicker} from '../target/CreativePicker'
 import type {Promotion} from '../../../shared/promotions'
 import { DeliveryExpenseFields } from '../orders/DeliveryExpenseFields'
 import {pickerKey,type OrderPickerChoice,type SourceKey} from '../orders/MainOrderSourcePicker'
+import {appendScannedLine} from '../orders/saleScan'
 import {MainClothingSourcePicker} from '../orders/MainClothingSourcePicker'
 import {findExactExistingManualVariant} from '../orders/manualOrderCatalogPreview'
 import {MainPickedOrderLine} from '../orders/MainPickedOrderLine'
@@ -89,11 +90,12 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
   const [manualPreset,setManualPreset]=useState<ManualOrderPreset|null>(null)
   const [catalogChoices,setCatalogChoices]=useState<OrderPickerChoice[]>([])
   const [promotions,setPromotions]=useState<Promotion[]>([])
+  const [promotionLoaded,setPromotionLoaded]=useState(false)
   const [promotionError,setPromotionError]=useState('')
   useEffect(()=>{
     if(wholesaleMode)return
     let alive=true
-    apiFetch('/api/promotions',{cache:'no-store'}).then(async (r:Response)=>{const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'Акции недоступны');if(alive)setPromotions(d.records||[])}).catch(()=>{if(alive)setPromotionError('Не удалось загрузить акции. Проверьте цену вручную.')})
+    apiFetch('/api/promotions',{cache:'no-store'}).then(async (r:Response)=>{const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||'Акции недоступны');if(alive){setPromotions(d.records||[]);setPromotionLoaded(true)}}).catch(()=>{if(alive)setPromotionError('Не удалось загрузить акции. Проверьте цену вручную.')})
     return ()=>{alive=false}
   },[wholesaleMode])
   const [workshopEditing,setWorkshopEditing]=useState<number|null>(null)
@@ -167,6 +169,12 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
       shortageAcknowledged:source!=='workshop'&&(insufficient||fields.quantity>available),
       workshopComment:fields.comment||'',workshopUrgent:fields.urgent||false,
       workshopDueDate:fields.dueDate||'',workshopDueTime:fields.dueTime||'',
+    }
+    if(fields.scanned && editingIndex===null && source!=='workshop'){
+      setCreateDraft((current:any)=>({...current,items:appendScannedLine(
+        current.items.filter((i:any)=>i.catalogVariantId||String(i.productName||'').trim()),item)}))
+      setBrowse(true)
+      return
     }
     setCreateDraft((current:any)=>({
       ...current,
@@ -307,6 +315,9 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   <div className="main-sale-picker-pane">
                     {!wholesaleMode&&promotionError&&<p className="mini-panel-note" role="status">{promotionError}</p>}
                     <MainClothingSourcePicker promotions={wholesaleMode?[]:promotions} key={pickerRevision} allowNextSize={phone} wholesaleMode={wholesaleMode} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
+                      onUndoScan={(index,qty)=>qty===1?removeCreateItem(index):updateCreateItem(index,'quantity',qty-1)}
+                      scanItems={createDraft.items} scanDisabled={orderBusy||workshopOpen||(phone&&mobileStep!==2)}
+                      scanPrices={wholesaleMode||promotionLoaded?'ready':promotionError?'failed':'loading'}
                       onVariantsLoaded={setCatalogChoices}
                       onPendingChange={setPickerPending}
                       editing={editingIndex===null||!createDraft.items[editingIndex]?null:{index:editingIndex,item:createDraft.items[editingIndex]}}

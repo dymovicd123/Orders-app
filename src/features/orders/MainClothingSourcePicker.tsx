@@ -1,3 +1,5 @@
+import {OrderScanSearch,type ScanFeedback} from './OrderScanSearch'
+import {saleScan} from './saleScan'
 import {useEffect,useMemo,useState,type FormEvent} from 'react'
 import type {OrderItem} from '../../app/types'
 import {resolvePromotion,type Promotion} from '../../../shared/promotions'
@@ -8,7 +10,7 @@ import type {ManualOrderPreset} from './MainWorkshopOrderModal'
 import '../../styles/main-clothing-source-picker.css'
 
 type Origin=SourceKey|'workshop'
-type SaleFields={promotionPrice?:number|null;quantity:number;unitPrice:number;comment:string;urgent:boolean;dueDate:string;dueTime:string}
+type SaleFields={scanned?:boolean;promotionPrice?:number|null;quantity:number;unitPrice:number;comment:string;urgent:boolean;dueDate:string;dueTime:string}
 type Props={
  allocated:ReadonlyMap<string,number>
  onCommit:(choice:OrderPickerChoice,source:Origin,fields:SaleFields,insufficient:boolean,keepPicking?:boolean)=>void
@@ -22,6 +24,10 @@ type Props={
  initialVariants?:OrderPickerChoice[]
  wholesaleMode?:boolean
  promotions?:readonly Promotion[]
+ scanItems?:readonly OrderItem[]
+ onUndoScan?:(index:number,quantity:number)=>void
+ scanDisabled?:boolean
+ scanPrices?:'loading'|'ready'|'failed'
 }
 type Model={id:number;name:string;rows:OrderPickerChoice[]}
 type ColorGroup={name:string;rows:OrderPickerChoice[]}
@@ -137,7 +143,7 @@ export function sourceColorGroups(variants:readonly OrderPickerChoice[]){
   .map(([name,rows]):ColorGroup=>({name,rows}))
 }
 
-export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit,onManual,editing,onCancelEdit,onPendingChange,onVariantsLoaded,allowManualWhileEditing=false,initialVariants,wholesaleMode=false,promotions=[]}:Props){
+export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit,onManual,editing,onCancelEdit,onPendingChange,onVariantsLoaded,allowManualWhileEditing=false,initialVariants,wholesaleMode=false,promotions=[],scanItems,onUndoScan,scanDisabled,scanPrices}:Props){
  const [source,setSource]=useState<SourceKey>('warehouse')
  const [showAll,setShowAll]=useState(false)
  const [variants,setVariants]=useState<OrderPickerChoice[]>(initialVariants||[])
@@ -193,6 +199,10 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
     matchesClothingSize(row,search,variants)&&(!search.color||row.color===search.color)))
  })
  const visibleModels=matchingModels.slice(0,modelLimit)
+ if(openId!==null&&!visibleModels.some(m=>m.id===openId)){
+  const expanded=matchingModels.find(m=>m.id===openId)
+  if(expanded)visibleModels.unshift(expanded)
+ }
  const activeModel=models.find(model=>model.id===openId)||null
  const selected=variants.find(row=>row.variantId===pickedId)||null
  const promotion=selected&&!wholesaleMode?resolvePromotion(promotions,selected):null
@@ -343,6 +353,32 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
   if(group)requestAnimationFrame(()=>group.querySelector('.clothing-source-sizes')?.scrollIntoView({block:'center'}))
  }
 
+ const searchFor=(value:string)=>{
+  setQuery(value);setModelLimit(20);setOpenId(null);clearFilters();discardSelection()
+ }
+ const scan=(code:string):ScanFeedback=>{
+  if(!scanItems||scanDisabled||editing||pickedId!==null||loading||loadError)
+   return {added:false,message:'Завершите выбор товара.'}
+  const result=saleScan(code,variants,source,scanItems,promotions,wholesaleMode,scanPrices||'ready')
+  if(result.kind==='error')return {added:false,message:result.message}
+  const row=result.choice
+  if(variants.some(v=>v!==row&&v.productId===row.productId&&marker(v)===marker(row)))
+   return {added:false,message:'В каталоге несколько одинаковых вариантов. Проверьте карточку товара.'}
+  const name=[row.productName,row.color,formatClothingSize(row,variants)].filter(Boolean).join(' · ')
+  if(result.kind==='review'){
+   setShowAll(!listed(row,source));setQuery('');setOpenId(row.productId)
+   setActiveMaterial(norm(row.material));clearFilters();setColorLimit(30)
+   setFilterColor(row.color);setFilterSize(noSize(row.size)?EMPTY_SIZE_FILTER:row.size)
+   setFilterGender(row.gender);setFilterLength(row.length);selectVariant(row)
+   setError(result.message)
+   requestAnimationFrame(()=>document.querySelector('.mobile-create-workspace .clothing-source-inline')?.scrollIntoView({block:'center'}))
+   return {added:false,review:true,message:name+' · '+result.message}
+  }
+  onCommit(row,source,{scanned:true,quantity:1,unitPrice:result.price,promotionPrice:result.promotionPrice,
+    comment:'',urgent:false,dueDate:'',dueTime:''},false,true)
+  return {added:true,id:row.variantId,quantity:result.quantity,price:result.price,message:'✓ '+name+' · '+stockName(source)+' · '+result.quantity+' шт. × '+money(result.price)+
+    (result.promotionPrice===result.price?' · Акция':'')}
+ }
  return <section className="clothing-source-picker" aria-label="Каталог одежды для заказа">
   <div className="clothing-source-top">
    <div className="clothing-source-tabs" role="group" aria-label="Источник товара">
@@ -364,14 +400,22 @@ export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit
   {loading&&<p className="clothing-source-info">Загрузка товаров…</p>}
   {loadError&&<p className="clothing-source-alert" role="alert">{loadError} <button type="button" onClick={()=>setRefresh(x=>x+1)}>Повторить</button></p>}
   {!loading&&!loadError&&<>
-   <div className="clothing-source-search">
+   {scanItems&&!editing?<OrderScanSearch source={stockName(source)} query={query} count={matchingModels.length}
+     undo={feedback=>{
+       const n=scanItems.findIndex(i=>i.catalogVariantId===feedback.id&&i.sourceType===source)
+       const line=scanItems[n]
+       if(!onUndoScan||!line||line.quantity!==feedback.quantity||line.unitPrice!==feedback.price)return
+       return ()=>onUndoScan(n,Number(line.quantity))
+     }}
+     enabled={!scanDisabled} pending={pickedId!==null} onQuery={searchFor} onScan={scan}/>
+    :<div className="clothing-source-search">
     <label className="clothing-source-search-label">
      <span className="clothing-source-search-icon" aria-hidden="true">⌕</span>
      <input type="search" aria-label="Поиск модели" placeholder="Название модели, например Баян" value={query}
       onChange={event=>{setQuery(event.target.value);setModelLimit(20);setOpenId(null);clearFilters();discardSelection()}}/>
     </label>
     <small>{matchingModels.length} моделей</small>
-   </div>
+   </div>}
    {showAll&&<p className="clothing-source-alert">Здесь показаны также товары из других мест. Вы добавляете товар из {source==='warehouse'?'Склада':'Бутика'}; если его там нет, потребуется проверить наличие.</p>}
    {!matchingModels.length&&<div className="clothing-source-empty">
     <strong>{query?'Не нашли эту модель':'В этом источнике нет моделей каталога'}</strong>

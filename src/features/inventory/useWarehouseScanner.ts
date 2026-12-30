@@ -27,13 +27,13 @@ export function useWarehouseScanner(
         event.altKey || event.metaKey || event.defaultPrevented || document.hidden) return reset()
       if(event.key==='Shift'||event.key==='CapsLock')return
       const numeric=target instanceof HTMLInputElement && (target.type==='number'||target.inputMode==='numeric')
-      if(target!==document.body && !root.contains(target) && !root.closest('.stocktake-reused-operations, #inventory')?.contains(target))return reset()
+      if(target!==document.body && !root.contains(target) && !root.closest('.stocktake-reused-operations, #inventory, .clothing-source-picker')?.contains(target))return reset()
       const now=performance.now()
       if(now-last>250)reset()
       if(target.matches('textarea,select')||target.isContentEditable)return reset()
       const textField=target instanceof HTMLInputElement && !numeric && ['text','search'].includes(target.type)
       // The explicit barcode field handles manual entry and scanners itself.
-      if(textField&&target.closest('.wh-entry,.stock-overview-scan-form'))return reset()
+      if(textField&&target.closest('.wh-entry,.stock-overview-scan-form,[data-order-search]'))return reset()
       if(!buffer) {
         if((event.key==='Enter'||event.key==='Tab')&&endedAt&&now-endedAt<60){
           event.preventDefault();event.stopPropagation();return
