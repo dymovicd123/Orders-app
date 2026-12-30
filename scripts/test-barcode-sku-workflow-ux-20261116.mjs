@@ -22,7 +22,10 @@ assert(button.includes('fresh.physicalUnit !== false'), 'SKU label must not impe
 assert(button.includes("method: 'GET'"), 'print revalidation must use read-only API')
 assert(button.indexOf("window.open('', '_blank'", button.indexOf('const printVerified')) < button.indexOf('await fetch(', button.indexOf('const printVerified')), 'print popup must open before async check')
 assert(button.includes('if (!printWindow.closed) printWindow.close()'), 'failed validation must close popup')
-assert(button.includes("event.key === 'Escape'"), 'preview must support Escape')
+const dialog = readFileSync('src/features/inventory/views/PrintSettings.tsx','utf8')
+assert(button.includes('<PrintSettings') && dialog.includes('showModal()') &&
+  dialog.includes('onCancel=') && dialog.includes('if(!busy)onDismiss()'),
+  'The shared native print dialog must support Escape without printing')
 
 assert(lookup.includes('if (data.active) {\n          onLocate(data)'), 'valid scan must open exact item without extra click')
 assert(lookup.includes('<section className="sku-lookup"'), 'scanner input must be visible without opening a hidden panel')
