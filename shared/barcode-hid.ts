@@ -23,11 +23,22 @@ function hidText(raw: string): string {
 
 /** Canonicalize only our exact, checksum-verified labels; no stock side effects. */
 export function normalizeWarehouseBarcodeInput(raw: string): string | null {
-  const code = hidText(raw)
+  const text = hidText(raw)
+  const code = isTestSite() && text.startsWith('OCT1-') ? 'OCS1-'+text.slice(5) : text
   return variantIdFromSkuBarcode(code) !== null || isUnitBarcode(code) ? code : null
 }
 
 export const SCANNER_TEST_CODE = 'ORDERS-TEST-AZ09'
 export function isScannerTestCode(raw: string): boolean {
   return hidText(raw) === SCANNER_TEST_CODE
+}
+
+// Keep the API and existing labels stable. Marks printed by the test storefront
+// use a separate prefix, which a production reader must never convert to an ID.
+function isTestSite() {
+  return typeof location!=='undefined' && location.hostname==='orders-app-branch2.orders-clothes.workers.dev'
+}
+
+export function printableSku(code:string) {
+  return isTestSite() && variantIdFromSkuBarcode(code)!==null ? 'OCT1-'+code.slice(5) : code
 }

@@ -1,3 +1,4 @@
+import { printableSku } from '../../../../shared/barcode-hid.ts'
 import { useEffect, useState } from 'react'
 import { encodeCode128B } from '../../../../shared/barcode-code128.ts'
 import { PrintSettings, usePrintFormat } from './PrintSettings'
@@ -113,8 +114,8 @@ export function SkuBarcodeButton({ variantId, compact = false }: { variantId: nu
           <div className="sku-barcode-label-preview">
             <strong>{record.productName}</strong>
             <small>{[record.color, record.size, record.gender].filter(Boolean).join(' · ')}</small>
-            <Code128Svg code={record.barcode}/>
-            <strong className="sku-barcode-code">{record.barcode}</strong>
+            <Code128Svg code={printableSku(record.barcode)}/>
+            <strong className="sku-barcode-code">{printableSku(record.barcode)}</strong>
           </div>
           <p className="sku-barcode-explanation">У всех вещей этого цвета, размера и исполнения один штрихкод.</p>
           {error ? <p role="alert" className="sku-barcode-error">{error}</p> : null}

@@ -72,6 +72,7 @@ import { useWorkspaceViewModel } from './app/controllers/useWorkspaceViewModel'
 import { useReturnExchangeWorkspace } from './app/controllers/useReturnExchangeWorkspace'
 import { useMoneyHistoryWorkspace } from './app/controllers/useMoneyHistoryWorkspace'
 import { evaluateItemizedCreatePricing } from './app/order-pricing'
+import { useMovementBackup } from './features/inventory/useMovementBackup'
 import { createEmptyArrivalPosition, createEmptyInventoryOperationVariantDraft, inventoryUiId } from './features/inventory/inventoryDraftFactories'
 import { useInventoryMatrixWorkspace } from './features/inventory/useInventoryMatrixWorkspace'
 import { useWarehouseSnapshots } from './features/inventory/useWarehouseSnapshots'
@@ -577,6 +578,17 @@ function App() {
   const arrivalRecoveryContinueRef = useRef<(() => Promise<void>) | null>(null)
   const [inventoryTransferRequestId, setInventoryTransferRequestId] = useState(() => makeCashRequestId('inventory-transfer'))
   const [inventoryManualRequestId, setInventoryManualRequestId] = useState(() => makeCashRequestId('inventory-manual'))
+  const movementBackup = useMovementBackup(
+    authUser ? [authUser.id,authUser.role,authUser.employeeRole || ''].join(':') : '', canManageWarehouse,
+    {draft:inventoryDraft, arrivals:inventoryArrivalPositions, manual:inventoryManualRequestId,
+      transfer:inventoryTransferRequestId, sending:inventoryMovementBusy},
+    saved => {
+      setInventoryDraft(saved?.draft || {source:'warehouse',targetSource:'boutique',movementType:'transfer',comment:'',items:[createEmptyInventoryItem()]})
+      setInventoryArrivalPositions(saved?.arrivals || [createEmptyArrivalPosition()])
+      setInventoryManualRequestId(saved?.manual || makeCashRequestId('inventory-manual'))
+      setInventoryTransferRequestId(saved?.transfer || makeCashRequestId('inventory-transfer'))
+      setInventoryMovementError('')
+    })
   const [reversingInventoryMovementId, setReversingInventoryMovementId] = useState<number | null>(null)
   const [catalogProductDraft, setCatalogProductDraft] = useState({
     id: 0,
@@ -1053,7 +1065,7 @@ function App() {
     setInventoryMatrixColorToAdd('')
     setInventoryMatrixSizeToAdd('')
     setInventoryArrivalVariantOpen({})
-    if (inventoryDraft.movementType === 'arrival') setInventoryArrivalPositions([createEmptyArrivalPosition()])
+    // The operation controls reset new sizes explicitly. Preserve restored arrival rows.
   }, [inventoryDraft.source, inventoryDraft.movementType])
 
   useEffect(() => {
@@ -1245,9 +1257,7 @@ function App() {
       return
     }
     setInventoryPanel(nextPanel)
-    if (nextPanel === 'warehouse' || nextPanel === 'boutique') {
-      setInventoryDraft((current) => ({ ...current, source: nextPanel }))
-    }
+    // Browsing a location must never redirect an unsaved operation.
     if (nextPanel === 'movement') {
       // Movement forms can switch between Warehouse and Boutique without leaving the panel.
       // Load both sources up-front so Boutique write-off/correction lists are never empty just
@@ -4131,7 +4141,7 @@ function removeDebtPayment(index: number) {
         </DeferredSection>
 
         <DeferredSection active={activeSector === 'inventory'} label="Склад">
-        <InventorySection ctx={{ askActionConfirmation, onInlineCorrectionVariant: (seed: {productId:number|string;productName:string;category:'adult'|'child';gender:string;material:string;length:string;color:string;size:string;quantity:number})=>{
+        <InventorySection ctx={{ movementBackup, askActionConfirmation, onInlineCorrectionVariant: (seed: {productId:number|string;productName:string;category:'adult'|'child';gender:string;material:string;length:string;color:string;size:string;quantity:number})=>{
           const draftKey=inventoryUiId('correction')
           setInventoryDraft(current=>{
             // Two fast clicks on +размер/+цвет must never add the same SKU twice:

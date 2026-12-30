@@ -2016,24 +2016,19 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   // Separate unsaved movement drafts by operation and physical location. Switching
   // Warehouse/Boutique must not turn into a destructive reset of entered counts.
   // This cache is UI-only; nothing is posted until the employee confirms.
-  const operationSourceDraftsRef = useRef<Record<string, { items: any[]; comment: string }>>({})
+  const fallbackDrafts = useRef<Record<string,{items:any[];comment:string}>>({})
+  const operationSourceDraftsRef = ctx.movementBackup?.parked ?? fallbackDrafts
   const operationDraftKey = (mode: string, source: string) => mode + ':' + source
 
   const changeInventoryOperationSource = (nextSource: 'warehouse' | 'boutique') => {
-    setInventoryDraft((current: any) => {
-      if (current.source === nextSource) return current
-      operationSourceDraftsRef.current[operationDraftKey(current.movementType, current.source)] = {
-        items: current.items, comment: current.comment,
-      }
-      const prior = operationSourceDraftsRef.current[operationDraftKey(current.movementType, nextSource)]
-      return {
-        ...current,
-        source: nextSource,
-        targetSource: current.targetSource === nextSource ? (nextSource === 'warehouse' ? 'boutique' : 'warehouse') : current.targetSource,
-        items: prior?.items || [createEmptyInventoryItem()],
-        comment: prior?.comment || '',
-      }
-    })
+    const current = inventoryDraft
+    if (current.source === nextSource) return
+    const prior = operationSourceDraftsRef.current[operationDraftKey(current.movementType,nextSource)]
+    operationSourceDraftsRef.current = {
+      [operationDraftKey(current.movementType,current.source)]:{items:current.items,comment:current.comment},
+    }
+    setInventoryDraft({...current,source:nextSource,targetSource:current.source,
+      items:prior?.items || [createEmptyInventoryItem()],comment:prior?.comment || ''})
   }
 
   const swapInventoryTransferDirection = () => {
@@ -2385,7 +2380,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                     <button type="button" className={stockB&&id==='arrival'?'b-primary':'secondary'} key={id} disabled={inventoryMovementBusy} onClick={async()=>{
                       if(inventoryDraft.movementType!==id){
                         if(arrivalCompletion){openInventoryPanel('movement');setMobileWarehouseMore(false);return}
-                        if((inventoryArrivalSummary.rows||inventoryDraft.comment||inventoryDraft.items.some((i:any)=>i.variantId||i.touched))
+                        if((Object.values(operationSourceDraftsRef.current).some((d:any)=>d.comment||d.items.some((i:any)=>i.touched||i.variantId))||inventoryArrivalSummary.rows||inventoryDraft.comment||inventoryDraft.items.some((i:any)=>i.variantId||i.touched))
                           &&!await askActionConfirmation('Сменить операцию и очистить несохранённые количества?'))return
                         clearInventoryMovementError()
                         resetInventoryArrivalForm()
@@ -2416,7 +2411,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                   exchangeInbox={exchangePendingInbox}
                   loadReturns={loadReturnPendingInbox}
                   loadExchanges={loadExchangePendingInbox}
-                  receiveItem={receiveReturnedItemAction}
+                  receiveItem={receiveReturnedItemAction} askConfirmation={askActionConfirmation}
                   labelPrinter={(item,close)=><BarcodePrintWorkspace key={item.key}
                     receipt={{operationId:item.key,source:item.source,items:[item]}} receiptKind="receiving"
                     onDismiss={close} dismissLabel="Закрыть печать" catalog={catalogData} stock={inventoryData} onReload={reloadBarcodePrintData}/>}
@@ -2845,7 +2840,9 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
         visibleCatalogProducts
       })}
     
+              {inventoryPanel==='movement' && ctx.movementBackup?.notice && <div role="status" className="stocktake-inline-notice">{ctx.movementBackup.notice}</div>}
               {renderInventoryMovementPanel({
+        parkedInput: Object.values(operationSourceDraftsRef.current).some((d:any)=>d.comment||d.items.some((i:any)=>i.touched||i.variantId)),
         arrivalPrintReceipt: arrivalBarcodeReceipt,
         arrivalCompletion,
         clearArrivalCompletion: () => setArrivalCompletion(null),
