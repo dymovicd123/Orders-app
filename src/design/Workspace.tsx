@@ -2,59 +2,49 @@ import { createContext, useContext, useLayoutEffect, useMemo, useState } from 'r
 import { MobileNavIcon, MobileWorkspaceNav, type MobileNavItem } from '../components/MobileWorkspaceNav'
 import { ThemeToggle } from '../features/theme/ThemeToggle'
 
-const sections = { shell: 'Навигация', orders: 'Заказы', inventory: 'Склад', finance: 'Финансы' }
-type Section = keyof typeof sections
+// Both appearances use the same screens, including the original table and forms.
 const original = { shell: false, orders: false, inventory: false, finance: false }
-const pilot = { shell: true, orders: true, inventory: true, finance: true }
-type Flags = typeof original
-const keys = Object.keys(sections) as Section[]
-export const Design = createContext<Flags>(original)
+export const Design = createContext(original)
 export const useDesign = () => useContext(Design)
 
-function preferences(key: string) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) || '{}')
-    return Object.fromEntries(keys.map(k => [k, saved?.[k] === true])) as Flags
-  } catch {
-    return original
-  }
+function readAppearance(key: string) {
+  try { return localStorage.getItem(key) === 'fresh' }
+  catch { return false }
 }
 
-// A device-local presentation preference. Nothing about routes, roles or records is persisted here.
 export function useWorkspaceDesign(actor?: number) {
   const enabled = !!actor && typeof location !== 'undefined' &&
     ['orders-app-branch2.orders-clothes.workers.dev','localhost','127.0.0.1'].includes(location.hostname)
-  const key = 'orders.design.B.1.' + actor
-  const [session, setSession] = useState<{key: string, flags: Flags}>()
-  const flags = useMemo(() => !enabled ? original : session?.key === key ? session.flags : preferences(key), [enabled,key,session])
-  function change(next: Flags) {
+  // The retired per-section experiment must never opt a user into this view.
+  const key = 'orders.appearance.1.' + actor
+  const [session, setSession] = useState<{key: string, fresh: boolean}>()
+  const fresh = useMemo(() => enabled && (session?.key === key ? session.fresh : readAppearance(key)), [enabled,key,session])
+
+  useLayoutEffect(() => {
+    if (!fresh) return
+    // Include dialogs mounted outside the workspace. Restore on sign-out.
+    const root = document.documentElement
+    root.dataset.workspaceView = 'fresh'
+    return () => { delete root.dataset.workspaceView }
+  }, [fresh])
+
+  function change(next: boolean) {
     if (!enabled) return
-    setSession({key, flags: next})
-    try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* tab only */ }
+    setSession({key, fresh: next})
+    try { localStorage.setItem(key, next ? 'fresh' : 'classic') } catch { /* tab only */ }
   }
-  return { enabled, flags, change }
+  return { enabled, fresh, flags: original, change }
 }
 
-export function DesignSwitch({settings, available}: {
-  settings: ReturnType<typeof useWorkspaceDesign>
-  available: (id: Section) => boolean
-}) {
+export function DesignSwitch({settings}: {settings: ReturnType<typeof useWorkspaceDesign>}) {
   if (!settings.enabled) return null
-  const {flags, change} = settings
-  return <details className="b-options">
-    <summary>Вид интерфейса</summary>
-    <div className="b-options-grid">
-      {keys.filter(available).map(id => <button key={id} type="button"
-        aria-label={sections[id] + ' · дизайн B'} aria-pressed={flags[id]}
-        onClick={() => change({...flags, [id]: !flags[id]})}>
-        {sections[id]} <b>{flags[id] ? 'B' : 'r16'}</b>
-      </button>)}
+  return <div className="workspace-appearance" role="group" aria-label="Вид интерфейса">
+    <span>Вид интерфейса</span>
+    <div>
+      <button type="button" aria-pressed={!settings.fresh} onClick={() => settings.change(false)}>Обычный</button>
+      <button type="button" aria-pressed={settings.fresh} onClick={() => settings.change(true)}>Новый</button>
     </div>
-    <div className="b-options-grid">
-      <button type="button" onClick={() => change(original)}>Старый интерфейс</button>
-      <button type="button" onClick={() => change(pilot)}>Всё B</button>
-    </div>
-  </details>
+  </div>
 }
 
 type NavProps = Parameters<typeof MobileWorkspaceNav>[0] & {
