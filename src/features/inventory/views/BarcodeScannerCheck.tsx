@@ -1,4 +1,4 @@
-import { usePrintFormat, openPrintTest } from './PrintSettings'
+import { usePrintFormat, PrintSettings, openPrintTest } from './PrintSettings'
 import { useRef, useState } from 'react'
 import { encodeCode128B } from '../../../../shared/barcode-code128.ts'
 import { isScannerTestCode, SCANNER_TEST_CODE } from '../../../../shared/barcode-hid.ts'
@@ -12,7 +12,7 @@ export function BarcodeScannerCheck() {
   const inputRef = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState('')
   const [result, setResult] = useState<'ok' | 'wrong' | null>(null)
-  const [printError, setPrintError] = useState(false)
+  const [configure, setConfigure] = useState(false)
 
   function check(raw: string) {
     if (!raw.trim()) return
@@ -21,9 +21,7 @@ export function BarcodeScannerCheck() {
   }
 
   const format = usePrintFormat()
-  function printTest() {
-    setPrintError(!openPrintTest(format))
-  }
+
 
   return <details className="barcode-scanner-check">
     <summary>Проверить USB-сканер</summary>
@@ -45,11 +43,14 @@ export function BarcodeScannerCheck() {
           }}
           aria-label="Ввод тестового штрихкода" autoComplete="off" spellCheck={false} placeholder="Сканируйте сюда"/>
         <button type="submit" className="secondary compact" disabled={!value.trim()}>Проверить</button>
-        <button type="button" className="secondary compact" onClick={printTest}>Распечатать тест</button>
+        <button type="button" className="secondary compact" onClick={()=>setConfigure(true)}>Распечатать тест</button>
       </form>
       {result === 'ok' ? <p className="barcode-scanner-check-ok" role="status">Код принят. Ввод совместим с системой. Остатки не изменились.</p> : null}
       {result === 'wrong' ? <p className="barcode-workspace-error" role="alert">Получен другой код. Проверьте режим USB-клавиатуры и считайте тестовую метку ещё раз.</p> : null}
-      {printError ? <p className="barcode-workspace-error" role="alert">Разрешите открытие окна печати в браузере.</p> : null}
+      {configure&&<PrintSettings initial={format} count={1} variants={1} offset={0} total={1}
+        sample={{productName:'ТЕСТ СКАНЕРА',variant:{color:'Не для товара'},quantity:1,barcode:SCANNER_TEST_CODE}}
+        onDismiss={()=>setConfigure(false)}
+        onPrint={async draft=>{if(!openPrintTest(draft))throw Error('Разрешите открытие окна печати в браузере.')}}/>}
     </div>
   </details>
 }

@@ -12,7 +12,7 @@ assert(groups.includes('className="catalog-size-entry"'), 'SKU action is not vis
 assert(!groups.includes('<SkuBarcodeButton'), 'product tiles must not expose barcode buttons')
 assert(groups.includes('className="catalog-sku-head-actions"'), 'catalog detail card must remain navigable')
 const page = readFileSync('src/features/inventory/views/BarcodePrintWorkspace.tsx', 'utf8')
-assert(page.includes('renderPrintSheet') && page.includes('Открыть печать'), 'barcode label printing must be in a dedicated panel')
+assert(page.includes('renderPrintSheet') && page.includes('Перейти к печати') && page.includes('onPrint={print}'), 'barcode label printing must be in a dedicated panel')
 assert(styles.includes('@media(max-width:460px)'), 'mobile layout missing')
 
 assert(button.includes('compact ? \'Этикетка\' : \'Напечатать этикетку\''), 'label must clearly describe a common variant code')

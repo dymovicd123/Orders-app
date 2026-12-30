@@ -1,6 +1,6 @@
-import { useRef, useState, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { DEFAULT_FORMAT, formatSize, labelGrid, validFormat, type LabelFormat } from './barcodePrintPages'
-import { renderPrintSheet } from './barcodePrintSheet'
+import { labelPreview, type LabelItem, renderPrintSheet } from './barcodePrintSheet'
 import { SCANNER_TEST_CODE } from '../../../../shared/barcode-hid.ts'
 import './printSettings.css'
 
@@ -43,76 +43,115 @@ function presetFor(format: LabelFormat) {
   return presets.findIndex(([w,h]) => w === format.width && h === format.height)
 }
 
-export function PrintSettings({disabled}: {disabled:boolean}) {
-  const current = usePrintFormat()
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [mode,setMode] = useState(current.mode)
-  const [preset,setPreset] = useState(presetFor(current))
-  const [width,setWidth] = useState('')
-  const [height,setHeight] = useState('')
-  const [blocked,setBlocked] = useState(false)
-  const draft = {mode, width:dimension(width), height:dimension(height)}
-  const valid = validFormat(draft)
-  const open = () => {
-    setWidth(String(current.width).replace('.',',')); setHeight(String(current.height).replace('.',','))
-    setMode(current.mode); setPreset(presetFor(current)); setBlocked(false)
-    dialog.current?.showModal()
+type PrintSettingsProps = {
+  initial:LabelFormat
+  sample:LabelItem
+  count:number
+  variants:number
+  offset:number
+  total:number
+  onPrint:(format:LabelFormat,trial:boolean)=>Promise<void>
+  onDismiss:()=>void
+}
+
+export function PrintSettings({initial,sample,count,variants,offset,total,onPrint,onDismiss}:PrintSettingsProps) {
+  const dialog=useRef<HTMLDialogElement>(null)
+  const [mode,setMode]=useState(initial.mode)
+  const [preset,setPreset]=useState(presetFor(initial))
+  const [width,setWidth]=useState(String(initial.width).replace('.',','))
+  const [height,setHeight]=useState(String(initial.height).replace('.',','))
+  const [remember,setRemember]=useState(true)
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [trialOpened,setTrialOpened]=useState(false)
+  const draft={mode,width:dimension(width),height:dimension(height)}
+  const valid=validFormat(draft)
+  const grid=valid?labelGrid(draft):null
+  const proof=valid?labelPreview(sample,draft):null
+  useLayoutEffect(()=>{
+    const el=dialog.current!
+    el.showModal()
+    el.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({preventScroll:true})
+    return ()=>el.close()
+  },[])
+  async function launch(trial:boolean){
+    if(!valid||busy)return
+    setBusy(true)
+    setError('')
+    setTrialOpened(false)
+    try {
+      await onPrint(draft,trial)
+      if(trial){setTrialOpened(true);return}
+      if(remember){
+        const text=JSON.stringify(draft)
+        try {localStorage.setItem(key,text);temporary=''}catch{temporary=text}
+        window.dispatchEvent(new Event(key))
+      }
+      onDismiss()
+    }catch(cause){
+      setError(cause instanceof Error?cause.message:'Не удалось открыть печать.')
+    }finally{setBusy(false)}
   }
-  const save = () => {
-    if (!valid) return
-    const text = JSON.stringify(draft)
-    try { localStorage.setItem(key,text); temporary = '' } catch { temporary = text }
-    window.dispatchEvent(new Event(key))
-    dialog.current?.close()
-  }
-  return <div className="label-prefs">
-    <button type="button" className="secondary compact label-prefs-open" onClick={open} disabled={disabled}>
-      {current.mode === 'a4' ? 'A4' : 'Рулон'} · {formatSize(current)} <span>Изменить</span>
-    </button>
-    {temporary && <small role="alert">Настройки действуют до перезагрузки. Браузер заблокировал сохранение.</small>}
-    <dialog ref={dialog} className="label-editor" aria-label="Настройки печати"
-      onKeyDown={event => {
-        event.stopPropagation()
-        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {event.preventDefault();save()}
-      }}>
-      <div className="label-editor-body">
-        <strong>Настройки печати</strong>
-        <div className="label-media">
-          <button type="button" aria-pressed={mode==='thermal'} onClick={()=>setMode('thermal')}>Рулон</button>
-          <button type="button" aria-pressed={mode==='a4'} onClick={()=>setMode('a4')}>Лист A4</button>
+  return <dialog ref={dialog} className="label-editor" aria-label="Печать штрихкодов"
+    onCancel={event=>{event.preventDefault();if(!busy)onDismiss()}}
+    onKeyDown={event=>{
+      event.stopPropagation()
+      if(event.key==='Enter'&&event.target instanceof HTMLInputElement)event.preventDefault()
+    }}>
+    <div className="label-editor-body">
+      <div className="label-heading">
+        <div><strong>Печать штрихкодов</strong>
+          <small>{total>count?'Этикетки '+(offset+1)+'–'+(offset+count)+' из '+total:'Этикеток — '+count} · Вариантов — {variants}</small>
         </div>
-        <label>Размер этикетки
-          <select value={preset} onChange={event=>{
-            const index = Number(event.target.value)
-            setPreset(index)
-            if (index >= 0) {setWidth(String(presets[index][0]));setHeight(String(presets[index][1]))}
-          }}>
-            {presets.map(([w,h],i)=><option key={i} value={i}>{w} × {h} мм</option>)}
-            <option value={-1}>Свой размер</option>
-          </select>
-        </label>
-        {preset === -1 && <div className="label-measures">
-          <label>Ширина, мм<input inputMode="decimal" value={width} onChange={e=>setWidth(e.target.value)}/></label>
-          <label>Высота, мм<input inputMode="decimal" value={height} onChange={e=>setHeight(e.target.value)}/></label>
-        </div>}
-        {valid ? <>
-          <div className="label-proof">
-            <div style={{aspectRatio:String(draft.width / draft.height),width:Math.min(140,80*draft.width/draft.height)}}>
-              <i/><i/><i/>
-            </div>
-            <span>{formatSize(draft)}<br/>{mode === 'thermal' ? 'Одна этикетка на страницу' :
-              labelGrid(draft).columns + ' × ' + labelGrid(draft).rows + ' на листе A4'}</span>
-          </div>
-          {draft.width < 55 && <small role="status">На узкой этикетке полосы могут сливаться, особенно при 203 dpi. Проверьте одну копию сканером.</small>}
-        </> : <small role="alert">Ширина от 30 до 150 мм, высота от 20 до 200 мм. Допустим один знак после запятой.</small>}
-        <small>Сохранится для всех разделов в этом браузере. В окне печати выберите тот же формат бумаги и масштаб 100%.</small>
-        {blocked && <small role="alert">Разрешите открытие окна печати.</small>}
-        <button type="button" className="secondary" disabled={!valid} onClick={()=>setBlocked(!openPrintTest(draft))}>Распечатать тест</button>
-        <div className="label-editor-actions">
-          <button type="button" className="secondary" onClick={()=>dialog.current?.close()}>Отмена</button>
-          <button type="button" className="primary" disabled={!valid} onClick={save}>Сохранить</button>
-        </div>
+        <button type="button" aria-label="Закрыть" disabled={busy} onClick={onDismiss}>×</button>
       </div>
-    </dialog>
-  </div>
+      <div className="label-media" role="group" aria-label="Формат печати">
+        <span>Формат печати</span>
+        <button type="button" disabled={busy} aria-pressed={mode==='thermal'} onClick={()=>setMode('thermal')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="8" cy="9" rx="5" ry="6"/><path d="M8 3h8a5 6 0 0 1 5 6v11H13V9M8 15h5M16 16h2"/><circle cx="8" cy="9" r="1"/></svg>
+          Рулон
+        </button>
+        <button type="button" disabled={busy} aria-pressed={mode==='a4'} onClick={()=>setMode('a4')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h6"/></svg>
+          Лист A4
+        </button>
+      </div>
+      <label>Размер этикетки
+        <select value={preset} disabled={busy} onChange={event=>{
+          const index=Number(event.target.value)
+          setPreset(index)
+          if(index>=0){setWidth(String(presets[index][0]));setHeight(String(presets[index][1]))}
+        }}>
+          {presets.map(([w,h],i)=><option key={i} value={i}>{w} × {h} мм</option>)}
+          <option value={-1}>Свой размер</option>
+        </select>
+      </label>
+      {preset===-1&&<div className="label-measures">
+        <label>Ширина, мм<input inputMode="decimal" disabled={busy} value={width} onChange={e=>setWidth(e.target.value)}/></label>
+        <label>Высота, мм<input inputMode="decimal" disabled={busy} value={height} onChange={e=>setHeight(e.target.value)}/></label>
+      </div>}
+      {grid&&proof?<div className="label-proof">
+        <iframe title="Предпросмотр первой этикетки" tabIndex={-1} sandbox="" srcDoc={proof.html} width={proof.width} height={proof.height}/>
+        <div aria-live="polite">
+          <strong>{mode==='thermal'?'Рулон':'Лист A4'} · {formatSize(draft)}</strong>
+          <small>{mode==='thermal'?'Одна этикетка на страницу':
+            grid.columns+' × '+grid.rows+' на листе · Листов — '+Math.ceil(count/grid.capacity)}</small>
+          {variants>1&&<small>Показан первый вариант</small>}
+        </div>
+      </div>:<small role="alert">Ширина от 30 до 150 мм, высота от 20 до 200 мм. Допустим один знак после запятой.</small>}
+      {valid&&draft.width<55&&<small role="status">Узкая этикетка. Проверьте пробную копию сканером.</small>}
+      <label className="label-remember"><input type="checkbox" disabled={busy} checked={remember} onChange={e=>setRemember(e.target.checked)}/>
+        Запомнить настройки в этом браузере</label>
+      {temporary&&<small role="status">Браузер заблокировал сохранение. Настройки действуют до перезагрузки.</small>}
+      {error&&<small role="alert">{error}</small>}
+      {trialOpened&&<small role="status">Пробная этикетка открыта в новой вкладке. Тираж не изменился.</small>}
+      <div className="label-editor-actions">
+        <button type="button" className="secondary" disabled={busy} onClick={onDismiss}>Отмена</button>
+        {count>1&&<button type="button" className="secondary" disabled={busy||!valid} onClick={()=>void launch(true)}>Проба · 1 шт.</button>}
+        <button type="button" className="primary" disabled={busy||!valid} onClick={()=>void launch(false)}>
+          {busy?'Проверяю…':'Печатать · '+count+' шт.'}
+        </button>
+      </div>
+    </div>
+  </dialog>
 }

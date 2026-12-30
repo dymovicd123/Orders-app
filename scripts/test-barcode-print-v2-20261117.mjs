@@ -5,7 +5,7 @@ import {
 } from '../src/features/inventory/views/barcodePrintPages.ts'
 import { skuBarcodeForVariantId } from '../shared/barcode-sku.ts'
 
-import { printHtml } from '../src/features/inventory/views/barcodePrintSheet.ts'
+import { printHtml, labelPreview } from '../src/features/inventory/views/barcodePrintSheet.ts'
 
 const ids = Array.from({ length: MAX_BARCODE_PRINT_LABELS }, (_, index) => index + 1)
 assert.equal(A4_LABELS_PER_PAGE, 21)
@@ -76,7 +76,22 @@ const settings = readFileSync('src/features/inventory/views/PrintSettings.tsx','
 assert(settings.includes("setMode('a4')") && settings.includes("setMode('thermal')") &&
   settings.includes('Свой размер') && settings.includes('localStorage.setItem') && settings.includes("'storage'"))
 assert(page.includes('renderPrintSheet(target, verified, format)') && page.includes('usePrintFormat()'))
-assert(page.includes('...selectedPrint[0], quantity:1') && page.includes('onClick={() => void print(true)}'))
+assert(page.includes('...first, quantity:1') && page.includes('const first = printBatch[0]') &&
+  settings.includes('onClick={()=>void launch(true)}') && settings.includes('await onPrint(draft,trial)'),
+  'A trial uses one label of the current batch at the reviewed settings')
+assert(page.includes('Перейти к печати') && page.includes('onPrint={print}') && settings.includes('Запомнить настройки'))
+for(const mode of ['a4','thermal']){
+  const format={mode,width:62.5,height:32.5}
+  const preview=labelPreview(labels[0],format)
+  const full=printHtml(labels,format)
+  const article=html=>html.match(/<article[^>]*>.*?<\/article>/)?.[0]
+  assert(article(preview.html)?.includes('A &lt; B'))
+  assert.equal(article(preview.html),article(full))
+  assert.equal(preview.html.match(/<article/g).length,1)
+  assert(!preview.html.includes('window.print'))
+  assert(full.includes(mode==='a4'?'Лист A4':'Рулон'))
+  assert(full.includes('62,5 × 32,5 мм'))
+}
 assert(css.includes('.barcode-color-group') && css.includes('.barcode-variant-filters') &&
   css.includes('@media(max-width:740px)'),
   'Variant grouping and filters must have a responsive layout')
