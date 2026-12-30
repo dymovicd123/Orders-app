@@ -2,49 +2,8 @@
 @import './workspaces.css';
 @import './order-list.css';
 
-/* Both appearances share one set of controls and one document for printing.
-   --b-* variables have explicit light/dark values and bypass automatic recolouring. */
+/* --b-* variables have explicit light/dark values and bypass automatic recolouring. */
 @media screen {
-  .workspace-appearance {
-    display: grid;
-    gap: 5px;
-    min-width: 0;
-    max-width: 100%;
-    grid-column: 1 / -1;
-    padding-block: 6px;
-    font-size: 12px;
-    font-weight: 600;
-    text-align: center;
-  }
-  .workspace-appearance > div {
-    display: grid;
-    grid-template-columns: repeat(2,minmax(0,1fr));
-    gap: 3px;
-    padding: 3px;
-    border-radius: 10px;
-    background: var(--b-view-soft, #edf2f8);
-  }
-  :root .workspace-appearance > div > button {
-    min-width: 0 !important;
-    width: 100%;
-    min-height: 36px;
-    padding: 4px 2px !important;
-    background: transparent !important;
-    color: var(--b-view-ink, #26384d) !important;
-    border: none !important;
-    border-radius: 7px !important;
-    font-weight: 600;
-    line-height: 1.3;
-    font-size: 12px !important;
-    white-space: normal;
-    cursor: pointer;
-    box-shadow: none;
-  }
-  :root .workspace-appearance > div > button[aria-pressed=true] {
-    background: var(--b-view-action, #1958ba) !important;
-    color: var(--b-view-on-action, #fff) !important;
-  }
-
   :root[data-workspace-view=fresh] {
     --b-view-canvas: #f1f5f7;
     --b-view-panel: #fff;
@@ -315,7 +274,6 @@
   }
 }
 @media screen and (max-width:820px) {
-  :root .workspace-appearance > div > button { min-height: 44px; }
   [data-workspace-view=fresh] .erp-shell .mobile-app-nav-inner:not(:has(button[aria-expanded=true])) .is-current,
   [data-workspace-view=fresh] .erp-shell .mobile-app-nav-inner button[aria-expanded=true] {
     background: var(--b-view-tint);

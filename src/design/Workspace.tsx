@@ -1,51 +1,10 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useLayoutEffect } from 'react'
 import { MobileNavIcon, MobileWorkspaceNav, type MobileNavItem } from '../components/MobileWorkspaceNav'
 import { ThemeToggle } from '../features/theme/ThemeToggle'
 
-// Both appearances use the same screens, including the original table and forms.
 const original = { shell: false, orders: false, inventory: false, finance: false }
 export const Design = createContext(original)
 export const useDesign = () => useContext(Design)
-
-function readAppearance(key: string) {
-  try { return localStorage.getItem(key) === 'fresh' }
-  catch { return false }
-}
-
-export function useWorkspaceDesign(actor?: number) {
-  const enabled = !!actor && typeof location !== 'undefined' &&
-    ['orders-app-branch2.orders-clothes.workers.dev','localhost','127.0.0.1'].includes(location.hostname)
-  // The retired per-section experiment must never opt a user into this view.
-  const key = 'orders.appearance.1.' + actor
-  const [session, setSession] = useState<{key: string, fresh: boolean}>()
-  const fresh = useMemo(() => enabled && (session?.key === key ? session.fresh : readAppearance(key)), [enabled,key,session])
-
-  useLayoutEffect(() => {
-    if (!fresh) return
-    // Include dialogs mounted outside the workspace. Restore on sign-out.
-    const root = document.documentElement
-    root.dataset.workspaceView = 'fresh'
-    return () => { delete root.dataset.workspaceView }
-  }, [fresh])
-
-  function change(next: boolean) {
-    if (!enabled) return
-    setSession({key, fresh: next})
-    try { localStorage.setItem(key, next ? 'fresh' : 'classic') } catch { /* tab only */ }
-  }
-  return { enabled, fresh, flags: original, change }
-}
-
-export function DesignSwitch({settings}: {settings: ReturnType<typeof useWorkspaceDesign>}) {
-  if (!settings.enabled) return null
-  return <div className="workspace-appearance" role="group" aria-label="Вид интерфейса">
-    <span>Вид интерфейса</span>
-    <div>
-      <button type="button" aria-pressed={!settings.fresh} onClick={() => settings.change(false)}>Обычный</button>
-      <button type="button" aria-pressed={settings.fresh} onClick={() => settings.change(true)}>Новый</button>
-    </div>
-  </div>
-}
 
 type NavProps = Parameters<typeof MobileWorkspaceNav>[0] & {
   crm: boolean
