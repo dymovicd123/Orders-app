@@ -26,6 +26,7 @@ type Props={
  SmartPickerInput:any;paymentMethods:any[];
  onSaved:(saved:{returnId:number;cashRefund:number;remainingSale:number;receipt?:{receiptPending?:boolean}})=>void;
  onCancelled:()=>void;
+ onOrderHistory?:()=>void
  onBack:()=>void
 }
 type Intent='pending'|'warehouse'|'boutique'|'no_stock'
@@ -53,7 +54,7 @@ async function loadJson(res:Response){
  return payload
 }
 export function OrderReturnV2Flow({
- order,formatMoney,SmartPickerInput,paymentMethods,onSaved,onCancelled,onBack
+ order,formatMoney,SmartPickerInput,paymentMethods,onSaved,onCancelled,onBack,onOrderHistory
 }:Props){
  const orderId=Number(order?.id||0)
  const [preview,setPreview]=useState<Preview|null>(null)
@@ -241,10 +242,24 @@ export function OrderReturnV2Flow({
      <button className="secondary compact" type="button" onClick={onBack}>Назад к заказам</button>
    </div>
  </section>
+ if(viewMode==='error'&&/Старый возврат относится к денежному обмену/.test(error||'')){
+   return <section className="mini-panel debt-form-panel return-exchange-review" aria-label="Проверка выплаты при обмене">
+     <div role="alert">
+       <h3 data-return-form-title tabIndex={-1}>По заказу уже была выплата при обмене</h3>
+       <p>Заказ №{order?.external_id||orderId}</p>
+       <p>Новый возврат не оформлен. Система не может автоматически учесть выплату при обмене. Администратору нужно сверить сумму с предыдущими возвратами.</p>
+     </div>
+     <div className="return-review-actions">
+       {onOrderHistory&&<button type="button" className="primary" onClick={onOrderHistory}>История по заказу</button>}
+       <button type="button" className="secondary" onClick={onBack}>К заказам</button>
+       <button type="button" className="secondary" disabled={fetching} onClick={()=>void refresh(orderId)}>Повторить проверку</button>
+     </div>
+   </section>
+ }
  if(viewMode==='error')return <section className="mini-panel debt-form-panel" aria-label="Ошибка проверки Return V2">
    <div className="mini-panel-head">
      <div><h3 data-return-form-title tabIndex={-1}>Возврат · требуется проверка</h3>
-       <p className="mini-panel-note">{/денежному обмену/.test(error||'')?'Возврат остановлен. Передайте администратору номер заказа. В истории нужно сверить сумму выплаты при обмене и предыдущие возвраты.':'Не удалось проверить заказ. Пока проверка не пройдена, возврат не оформляется.'}</p>
+       <p className="mini-panel-note">Не удалось проверить заказ. Пока проверка не пройдена, возврат не оформляется.</p>
      </div>
      <button className="secondary compact" type="button" onClick={onBack}>Назад к заказам</button>
    </div>
