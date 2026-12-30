@@ -2188,7 +2188,7 @@ console.log('RETURN_V2_WORK_QA_P1_PASS: second shipped unit, post-cancellation r
  const half=await prev()
  assert.deepEqual([half.finance.currentSale,half.finance.paidOut,half.finance.maxRefund,half.finance.customerDebt],[1250,1500,1250,0])
  assert.equal(half.cancellation.available,true)
- const undo={requestId:'paid-exchange-partial-undo-001',reason:'Проверка возврата после обмена',shippedGoodsUnreceivedConfirmed:true,
+ const undo={requestId:'paid-exchange-partial-undo-001',reason:'Проверка возврата после обмена',shippedGoodsUnreceivedConfirmed:true,reservationsRestoreConfirmed:false,
    refundRecoveredConfirmed:true,recoveryMethod:'KASPI'}
  const undoPath=endpoint+'/'+first.postingId+'/cancel'
  await callV2Http('POST',undoPath,undo)
