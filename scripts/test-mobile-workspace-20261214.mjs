@@ -55,7 +55,7 @@ const click=async(t)=>{await until(()=>btn(t)&&!btn(t).disabled,'button '+t);btn
   await click('← К заказам');check(row().length===5,'back failed');await click('Основное')
   check(document.documentElement.scrollWidth<=innerWidth+2,'page overflow '+document.documentElement.scrollWidth+'/'+innerWidth)
   check(getComputedStyle(q('.strict-report-table th')).position==='sticky','report column not pinned')
-  document.documentElement.dataset.ordersTheme='dark';await wait(100);check(getComputedStyle(q('.erp-shell')).getPropertyValue('--app-mobile-bg').trim()==='#151b23','dark mobile tokens missing')
+  document.documentElement.dataset.ordersTheme='dark';await wait(100);check(getComputedStyle(q('.erp-shell')).getPropertyValue('--app-mobile-bg').trim()==='#101922'&&getComputedStyle(q('.erp-shell')).getPropertyValue('--app-mobile-text').trim()==='#eef5fa','dark mobile tokens missing')
   await click('Все разделы');check(window.menu,'menu action missing')
   for(const [role,expected] of [
     ['Админ','dashboard,orders,inventory,finance'], ['Менеджер','orders,workshop,inventory,leads'],
