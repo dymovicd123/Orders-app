@@ -1,0 +1,364 @@
+@import './phone.css';
+@import './workspaces.css';
+@import './order-list.css';
+
+/* --b-* variables have explicit light/dark values and bypass automatic recolouring. */
+@media screen {
+  :root[data-workspace-view=fresh] {
+    --b-view-canvas: #f1f5f7;
+    --b-view-panel: #fff;
+    --b-view-soft: #f3f7f9;
+    --b-view-line: #dce5ea;
+    --b-view-field: #c5d2db;
+    --b-view-ink: #15283c;
+    --b-view-muted: #50657a;
+    --b-view-action: #006e68;
+    --b-view-hover: #005b57;
+    --b-view-on-action: #fff;
+    --b-view-tint: #e1f5f0;
+    --b-view-ring: #178278;
+    --b-view-shadow: 0 2px 5px rgba(18,42,60,.045);
+    --b-view-sales: #3975d5;
+    --b-view-money: #059669;
+    --b-view-balance: #d97706;
+    --b-view-rail: #14273c;
+    --b-view-rail-soft: #21394f;
+    --b-view-rail-text: #dee9f4;
+    --b-view-mint: #78e3cd;
+    --app-mobile-bg: var(--b-view-canvas);
+    --app-mobile-panel: var(--b-view-panel);
+    --app-mobile-text: var(--b-view-ink);
+    --app-mobile-line: var(--b-view-line);
+    --app-mobile-muted: var(--b-view-muted);
+    --app-mobile-accent: var(--b-view-action);
+  }
+  :root[data-workspace-view=fresh][data-orders-theme=dark] {
+    --b-view-canvas: #101922;
+    --b-view-panel: #192634;
+    --b-view-soft: #213343;
+    --b-view-line: #324658;
+    --b-view-field: #4c6476;
+    --b-view-ink: #eef5fa;
+    --b-view-muted: #b5c7d8;
+    --b-view-action: #72dfcb;
+    --b-view-hover: #98ebd9;
+    --b-view-on-action: #062e2d;
+    --b-view-tint: #143e40;
+    --b-view-ring: #59cbb9;
+    --b-view-rail: #0d1722;
+    --b-view-rail-soft: #1c3041;
+    --b-view-shadow: none;
+  }
+  :root[data-workspace-view=fresh] :is(.erp-shell,.target-only)[data-legacy-polish] {
+    --b-legacy-bg: var(--b-view-canvas);
+    --b-legacy-panel: var(--b-view-panel);
+    --b-legacy-line: var(--b-view-field);
+    --b-legacy-text: var(--b-view-ink);
+    --b-legacy-muted: var(--b-view-muted);
+    --b-legacy-accent: var(--b-view-action);
+    --b-legacy-on-accent: var(--b-view-on-action);
+    --b-legacy-active: var(--b-view-tint);
+    --b-legacy-radius: 9px;
+  }
+  [data-workspace-view=fresh] :is(body,.erp-shell,.erp-main) {
+    background: var(--b-view-canvas) !important;
+    color: var(--b-view-ink);
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-sidebar {
+    background: var(--b-view-rail) !important;
+    color: var(--b-view-rail-text) !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  [data-workspace-view=fresh] .erp-sidebar .erp-brand {
+    border-color: var(--b-view-rail-soft) !important;
+  }
+  [data-workspace-view=fresh] .erp-sidebar .erp-brand .erp-brand-mark {
+    background: var(--b-view-mint) !important;
+    color: var(--b-view-rail) !important;
+    border-radius: 12px 12px 4px !important;
+    box-shadow: none;
+  }
+  [data-workspace-view=fresh] .erp-sidebar .erp-brand .erp-brand-title {
+    color: var(--b-view-rail-text) !important;
+    font-size: 15px !important;
+  }
+  [data-workspace-view=fresh] .erp-sidebar :is(.erp-sidebar-footer,.phone-menu-title,.erp-brand-subtitle) {
+    color: var(--b-view-rail-text) !important;
+    opacity: .78;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-sidebar .access-role-card {
+    background: var(--b-view-rail-soft) !important;
+    color: var(--b-view-rail-text) !important;
+    border: none !important;
+    border-radius: 12px !important;
+  }
+  [data-workspace-view=fresh] .erp-sidebar .account-settings-toggle,
+  [data-workspace-view=fresh] .erp-sidebar .account-settings-identity > * {
+    color: var(--b-view-rail-text) !important;
+  }
+  [data-workspace-view=fresh] .erp-sidebar .erp-primary-nav .erp-primary-nav-button {
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    box-shadow: none !important;
+    border-radius: 9px !important;
+    color: var(--b-view-rail-text) !important;
+    font-weight: 500 !important;
+    font-size: 14px !important;
+    gap: 11px !important;
+  }
+  [data-workspace-view=fresh] .erp-primary-nav-button > svg {
+    flex: none;
+    width: 19px;
+    height: 19px;
+  }
+  [data-workspace-view=fresh] .erp-sidebar .erp-primary-nav a:hover {
+    background: var(--b-view-rail-soft) !important;
+  }
+  [data-workspace-view=fresh] .erp-sidebar .erp-primary-nav a.is-current {
+    background: var(--b-view-mint) !important;
+    color: var(--b-view-rail) !important;
+    font-weight: 700 !important;
+  }
+  [data-workspace-view=fresh] .erp-sidebar :is(a,button):focus-visible {
+    outline: 2px solid var(--b-view-mint) !important;
+    outline-offset: 1px;
+  }
+
+  [data-workspace-view=fresh] .erp-shell .erp-main .erp-topbar {
+    background: var(--b-view-canvas) !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  [data-workspace-view=fresh] .erp-topbar .erp-page-context .erp-page-title {
+    color: var(--b-view-ink) !important;
+    letter-spacing: -.025em;
+    font-weight: 720;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-topbar-actions button.primary {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: var(--b-view-panel) !important;
+    color: var(--b-view-action) !important;
+    border: 1px solid var(--b-view-field) !important;
+  }
+  [data-workspace-view=fresh] .erp-topbar-actions svg { flex: none; }
+  [data-workspace-view=fresh] .erp-shell .erp-main .card.wide {
+    border-radius: 15px !important;
+    border-color: var(--b-view-line) !important;
+    box-shadow: var(--b-view-shadow) !important;
+  }
+  [data-workspace-view=fresh] .erp-main .card > .card-label {
+    color: var(--b-view-ink) !important;
+    font-size: 15px !important;
+    font-weight: 700;
+  }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only,.modal-card) :is(input,textarea,select) {
+    accent-color: var(--b-view-action);
+  }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only,.modal-card) :is(input,textarea)::placeholder {
+    color: var(--b-view-muted);
+    opacity: .9;
+  }
+  [data-workspace-view=fresh] :is(.erp-main,.target-only,.modal-card) :is(input,textarea,select,button,a,summary):focus-visible {
+    outline: 2px solid var(--b-view-ring) !important;
+    outline-offset: 2px;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.orders-filter-panel,.orders-period-row,.orders-finance-summary-shell) {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+  [data-workspace-view=fresh] .erp-main .orders-finance-summary-card {
+    border-radius: 10px;
+    box-shadow: none;
+    background: var(--b-view-soft);
+    border-width: 0 0 0 3px;
+    border-left-color: var(--b-view-sales);
+  }
+  [data-workspace-view=fresh] .erp-main .orders-finance-summary-card.is-money { border-left-color: var(--b-view-money); }
+  [data-workspace-view=fresh] .erp-main .orders-finance-summary-card.is-current { border-left-color: var(--b-view-balance); }
+  [data-workspace-view=fresh] .erp-main .orders-finance-summary-main {
+    color: var(--b-view-ink);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.02em;
+  }
+  [data-workspace-view=fresh] .erp-main .orders-finance-summary-card-head small {
+    color: var(--b-view-muted);
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main :is(.order-panel-tabs,.warehouse-w2-primary,.workshop-section-tabs,.finance-tabs,.team-mode-tabs,.client-mode-tabs,.reports-period-buttons,.phone-period,.inventory-source-switch,.inventory-calm-source,.inventory-calm-filters,.inventory-calm-extra-filter,.stocktake-source-switch,.inventory-history-mode-switch,.workshop-channel-tabs,.w6-operation-switch,.warehouse-report-tabs) > button:not(.danger),
+  [data-workspace-view=fresh] .erp-main .orders-period-row .choice-pill {
+    border-radius: 9px !important;
+    border: 1px solid var(--b-view-line) !important;
+    background: var(--b-view-panel) !important;
+    color: var(--b-view-ink) !important;
+    box-shadow: none !important;
+    font-weight: 600 !important;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main :is(.order-panel-tabs,.warehouse-w2-primary,.workshop-section-tabs,.finance-tabs,.team-mode-tabs,.client-mode-tabs,.reports-period-buttons,.phone-period,.inventory-source-switch,.inventory-calm-source,.inventory-calm-filters,.inventory-calm-extra-filter,.stocktake-source-switch,.inventory-history-mode-switch,.workshop-channel-tabs,.w6-operation-switch,.warehouse-report-tabs) > button:is(.is-active,.active,[aria-pressed=true],[aria-selected=true]),
+  [data-workspace-view=fresh] .erp-main .orders-period-row .choice-pill:is(.is-active,.active,[aria-pressed=true]) {
+    color: var(--b-view-action) !important;
+    background: var(--b-view-tint) !important;
+    border-color: var(--b-view-ring) !important;
+    font-weight: 700 !important;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main .order-panel-tabs button:is([data-order-panel=create],[data-order-panel=wholesale-create]),
+  [data-workspace-view=fresh] .erp-shell .erp-main button.primary:not(.danger,.danger-outline,.icon-button,.icon-only,[data-icon-only],.erp-topbar button) {
+    background: var(--b-view-action) !important;
+    border-color: var(--b-view-action) !important;
+    color: var(--b-view-on-action) !important;
+  }
+  [data-workspace-view=fresh] .erp-main .order-panel-tabs button[data-order-panel$=create]::before {
+    content: '+';
+    margin-right: 5px;
+  }
+  [data-workspace-view=fresh] .erp-main .data-table.order-list-table thead th {
+    color: var(--b-view-muted);
+    background: var(--b-view-soft) !important;
+    border-color: var(--b-view-line);
+  }
+  [data-workspace-view=fresh] .erp-main .data-table td { font-variant-numeric: tabular-nums; }
+  [data-workspace-view=fresh] .erp-main .order-item-card:not(.is-return-history) {
+    border-radius: 8px;
+    box-shadow: none;
+    border-color: var(--b-view-line);
+  }
+  [data-workspace-view=fresh] .erp-main .order-item-quantity-badge {
+    color: var(--b-view-action);
+    background: var(--b-view-tint);
+  }
+}
+@media screen and (min-width:821px) {
+  [data-workspace-view=fresh] .erp-shell .erp-primary-nav {
+    gap: 3px !important;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-primary-nav .erp-primary-nav-button {
+    min-height: 40px !important;
+    padding: 8px 12px !important;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main .erp-topbar {
+    margin: 0 !important;
+    padding: 12px 2px !important;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main .erp-page-title { font-size: 25px !important; }
+  [data-workspace-view=fresh] .erp-main #filters.order-filter-card .orders-filter-panel {
+    display: grid !important;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center;
+    gap: 10px;
+  }
+  [data-workspace-view=fresh] .erp-main #filters.order-filter-card .orders-period-row {
+    grid-area: 1 / 1;
+    flex-wrap: wrap;
+  }
+  [data-workspace-view=fresh] .erp-main #filters.order-filter-card .orders-filter-actions {
+    grid-area: 1 / 2;
+    margin: 0 !important;
+    flex-wrap: wrap;
+  }
+  [data-workspace-view=fresh] .erp-main #filters.order-filter-card .orders-filter-grid-simple {
+    grid-area: 2 / 1 / auto / -1;
+    display: grid !important;
+    grid-template-columns: minmax(0,1fr) minmax(165px,.75fr) minmax(0,1.6fr) !important;
+    gap: 12px;
+  }
+  [data-workspace-view=fresh] .erp-main #filters.order-filter-card .orders-filter-grid-simple > label {
+    grid-column: auto !important;
+    width: 100%;
+  }
+}
+@media screen and (max-width:820px) {
+  [data-workspace-view=fresh] .erp-shell .mobile-app-nav-inner:not(:has(button[aria-expanded=true])) .is-current,
+  [data-workspace-view=fresh] .erp-shell .mobile-app-nav-inner button[aria-expanded=true] {
+    background: var(--b-view-tint);
+    color: var(--b-view-action);
+    border-radius: 12px;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main .erp-topbar-actions button.primary {
+    font-size: 13px !important;
+    padding-inline: 8px !important;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main .phone-list-summary > summary {
+    color: var(--b-view-action);
+  }
+}
+@media screen and (hover:hover) {
+  [data-workspace-view=fresh] .erp-shell .erp-main button:is(.secondary,.choice-pill):enabled:hover:not(.danger,.is-active,[aria-pressed=true]) {
+    border-color: var(--b-view-ring) !important;
+    color: var(--b-view-action);
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main button.primary:enabled:hover:not(.danger,.danger-outline,.erp-topbar button) {
+    background: var(--b-view-hover) !important;
+  }
+  [data-workspace-view=fresh] .erp-main .data-table tbody tr:hover > td {
+    box-shadow: inset 0 -2px var(--b-view-ring);
+  }
+}
+
+@media screen {
+  [data-workspace-view=fresh] .erp-main :is(.order-step-card,.inventory-calm-product:not(.needs-attention)) {
+    background: var(--b-view-panel);
+    border-color: var(--b-view-line);
+    border-radius: 12px;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.order-step-index,.inventory-step-badge) {
+    background: var(--b-view-tint);
+    color: var(--b-view-action);
+    border-color: var(--b-view-tint);
+    box-shadow: none;
+  }
+  [data-workspace-view=fresh] .erp-main :is(.order-step-head,.inventory-calm-head,.mini-panel-head) :is(h2,h3,h4) {
+    color: var(--b-view-ink);
+    letter-spacing: -.015em;
+  }
+}
+@media screen and (min-width:821px) {
+  [data-workspace-view=fresh] .erp-main #inventory .warehouse-w2-primary .warehouse-mobile-more {
+    display: none !important;
+  }
+  [data-workspace-view=fresh] .erp-shell .erp-main .erp-topbar {
+    flex-direction: row !important;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    text-align: left;
+  }
+}
+@media screen and (min-width:821px) and (max-width:1000px) {
+  [data-workspace-view=fresh] .erp-main #filters.order-filter-card .orders-filter-grid-simple {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  [data-workspace-view=fresh] .erp-main #filters.order-filter-card .orders-filter-grid-simple .order-search-main {
+    grid-column: 1 / -1 !important;
+  }
+}
+/* The phone stylesheet owns important mobile drawer declarations in this layer. */
+@media screen and (max-width:820px) {
+  @layer phone {
+    [data-workspace-view=fresh] .erp-shell .erp-sidebar.is-mobile-open {
+      background: var(--b-view-rail) !important;
+      color: var(--b-view-rail-text) !important;
+    }
+    [data-workspace-view=fresh] .erp-sidebar.is-mobile-open :is(.erp-brand-title,.mobile-nav-toggle) {
+      color: var(--b-view-rail-text) !important;
+    }
+    [data-workspace-view=fresh] .erp-sidebar.is-mobile-open :is(.access-role-card,.erp-primary-nav-button) {
+      background: var(--b-view-rail-soft) !important;
+      border-color: var(--b-view-rail-soft) !important;
+      color: var(--b-view-rail-text) !important;
+    }
+    [data-workspace-view=fresh] .erp-sidebar.is-mobile-open .erp-primary-nav-button.is-current {
+      background: var(--b-view-mint) !important;
+      color: var(--b-view-rail) !important;
+      border-color: var(--b-view-mint) !important;
+    }
+    [data-workspace-view=fresh] .mobile-create-progress button[aria-current=step] {
+      background: var(--b-view-tint) !important;
+      color: var(--b-view-action) !important;
+    }
+  }
+}

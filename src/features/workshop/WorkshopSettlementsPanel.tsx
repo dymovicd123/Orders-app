@@ -1,3 +1,4 @@
+import {CompareTable} from '../../components/mobile/CompareTable'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import '../../styles/stage04-workshop-settlements.css'
 
@@ -417,7 +418,7 @@ export function WorkshopSettlementsPanel({openUnpricedRequest,onUnpricedCountCha
         <button type="submit" className="secondary compact" disabled={detailLoading}>Показать</button>
       </form>
       {detailLoading&&<p className="ws-settlements-footnote">Загружаю подробности…</p>}
-      {view==='days'?<div className="ws-settlements-table-scroll"><table className="data-table">
+      {view==='days'?<div className="ws-settlements-table-scroll"><CompareTable className="data-table">
         <thead><tr><th>Дата</th><th>Готово</th><th>Уточнена стоимость</th><th>Возвраты в работу</th><th>Выплаты (с учётом отмен)</th><th>Ручные начисления / корректировки / начальный долг</th><th>Изменение долга</th><th>Остаток</th><th>Подробности</th></tr></thead>
         <tbody>{days.map(day=><tr key={day.date}>
           <td>{day.date}</td><td>{money(Number(day.completed||0))}</td>
@@ -428,7 +429,7 @@ export function WorkshopSettlementsPanel({openUnpricedRequest,onUnpricedCountCha
           <td><strong>{money(day.closing)}</strong></td>
           <td><button type="button" className="ws-fast-day-link" onClick={()=>openDayHistory(day.date)}>Операции дня →</button></td>
         </tr>)}{!detailLoading&&!days.length&&<tr><td colSpan={9}>За выбранный период операций нет.</td></tr>}</tbody>
-      </table></div>:<div className="ws-fast-event-list">
+      </CompareTable></div>:<div className="ws-fast-event-list">
         {(details?.events||[]).filter(event=>view==='history'||isWork(event)).map(event=><div className="ws-fast-event" key={event.id}>
           <div><span>{eventTitle(event)}</span>
             <small>{event.business_date} · {eventLabel(event)}{event.external_order_id?' · Заказ '+event.external_order_id:''}</small>

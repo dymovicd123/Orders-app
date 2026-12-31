@@ -39,10 +39,10 @@ jobs:
           const old=path=>JSON.parse(execFileSync('git',['show',process.env.BASE_SHA+':'+path],{encoding:'utf8'}))
           const current=path=>JSON.parse(readFileSync(path,'utf8'))
           const p=old('package.json'),q=current('package.json')
-          p.overrides.ws='8.23.1'
+          p.overrides.ws='8.23.4'
           assert.deepEqual(q,p)
           const a=old('package-lock.json'),b=current('package-lock.json')
-          assert.equal(b.packages['node_modules/ws'].version,'8.23.1')
+          assert.equal(b.packages['node_modules/ws'].version,'8.23.4')
           assert.equal(b.packages['node_modules/ws'].dev,true)
           a.packages['node_modules/ws']=b.packages['node_modules/ws']
           assert.deepEqual(a,b)

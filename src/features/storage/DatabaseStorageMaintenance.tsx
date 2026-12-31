@@ -379,8 +379,9 @@ export function DatabaseStorageModal({
             <div className={`storage-usage-card is-${status.warningLevel}`}>
               <div className="storage-usage-head">
                 <div><span>Использовано</span><strong>{status.usagePercent.toFixed(2)}%</strong></div>
-                <div><span>Размер базы</span><strong>{formatBytes(status.currentSizeBytes)} / {formatBytes(status.limitBytes)}</strong></div>
+                <div><span>Размер базы / порог контроля</span><strong>{formatBytes(status.currentSizeBytes)} / {formatBytes(status.limitBytes)}</strong></div>
               </div>
+              <p className="mini-panel-note">Порог задан для предупреждений и очистки. Технический предел базы может быть выше. Файлы учитываются отдельно.</p>
               <div className="storage-meter" aria-label={`База заполнена на ${status.usagePercent.toFixed(2)} процента`}><i style={{ width: `${Math.min(100, status.usagePercent)}%` }} /></div>
               <small>Очистка открывается после {status.cleanupThresholdPercent}%.</small>
             </div>

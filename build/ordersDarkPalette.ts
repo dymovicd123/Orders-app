@@ -98,6 +98,9 @@ export function ordersDarkPalette(): Plugin {
       if (file && !file.includes('/src/')) return
       const palette = new Map<string, string>()
       root.walkDecls(decl => {
+        // Design B defines explicit values for both themes. Re-toning the dark
+        // foreground would put pale text on the light primary button.
+        if (decl.prop.startsWith('--b-')) return
         const kind = kindFor(decl.prop)
         if (!kind) return
         let parent: typeof decl.parent | import('postcss').Document = decl.parent

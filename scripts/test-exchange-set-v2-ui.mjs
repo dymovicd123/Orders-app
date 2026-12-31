@@ -36,7 +36,7 @@ check(smart.includes('Нужно доплатить') && smart.includes('Доп�
 check(smart.includes('exchange-money-result') && !smart.includes('exchange-money-grid') && !smart.includes('Что произойдёт'), 'Smart Exchange still duplicates technical arithmetic/final summary blocks')
 check(!smart.includes('Без доплаты/возврата') && !smart.includes('Клиент доплачивает'), 'Smart Exchange still asks the operator to classify obvious money arithmetic')
 
-check(smart.includes('Нет, ещё у клиента') && smart.includes("physicalState: 'pending'"), 'Pending customer return choice is missing')
+check(smart.includes('<option value="pending">Нет, ещё у клиента</option>') && smart.includes('value={selected.physicalState}') && smart.includes('patchOldItem(item.id,{physicalState:event.target.value})'), 'Pending customer return choice must select the pending physical state')
 check(smart.includes('Товар клиенту не выдавали') && smart.includes("return issued ? 'pending' : 'not_issued'"), 'Never-issued automatic disposition is missing')
 check(smart.includes("issuedStockStatuses.has(status)") && smart.includes("sentWorkshop") && smart.includes("!status && exchangeSelectedOrder?.shipping_status === 'sent'"), 'Smart Exchange does not combine exact stock handover truth with the Workshop-only sent fallback')
 check(warehouse.includes('<option value="warehouse">Склад</option>') && warehouse.includes('<option value="boutique">Бутик</option>') && warehouse.includes('<option value="no_stock">Не добавлять в остаток</option>'), 'Per-item returned-stock disposition choices are incomplete in Warehouse')

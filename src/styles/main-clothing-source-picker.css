@@ -144,7 +144,7 @@
 
 /* Promotion information belongs to the price field, not to the whole form. */
 .clothing-source-price-field{display:grid;align-content:start;gap:6px;min-width:0}
-.clothing-source-fields:has(.clothing-source-price-field){align-items:start}
+.clothing-source-fields{align-items:start}
 .clothing-source-price-line{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:4px 8px;min-width:0;font-size:12px;line-height:1.35}
 .clothing-source-promo-note{display:grid;gap:3px;min-width:0;color:var(--b-promo-text)}
 .clothing-source-promo-tag{display:inline-block;padding:3px 7px;border-radius:5px;background:var(--b-promo-bg);color:var(--b-promo-text);font-size:12px;line-height:1.3}

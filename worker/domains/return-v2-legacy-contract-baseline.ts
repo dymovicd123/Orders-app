@@ -1,3 +1,4 @@
+import {hasUnsafeActiveExchange} from './return-v2-safe-exchange-history.ts'
 // Reconcile historical Return V1 item quantities into the current purchase
 // *without* changing previously received goods, reservations, production or
 // cash. This returns a read-only, exact plan for an atomic Return V2 posting.
@@ -50,8 +51,9 @@ export async function readOldReturnBaseline(db:D1Database,orderId:number):Promis
  if(previousRefund>n(state.total_paid,'Исторические оплаты'))
    fail('Выплаты больше полученных денег. Автоматический расчёт невозможен.')
  const returns=(await db.prepare(`SELECT r.id,r.amount,
-      EXISTS(SELECT 1 FROM exchanges e WHERE e.refund_return_id=r.id
-        AND COALESCE(e.status,'completed')<>'cancelled') AS linked_exchange
+      COALESCE((SELECT CASE WHEN e.order_id=r.order_id THEN 1 ELSE -1 END
+        FROM exchanges e WHERE e.refund_return_id=r.id
+          AND COALESCE(e.status,'completed')<>'cancelled' LIMIT 1),0) AS linked_exchange
     FROM returns r WHERE r.order_id=?
       AND COALESCE(r.status,'completed')='completed'
       AND NOT EXISTS(SELECT 1 FROM return_v2_unified_postings up WHERE up.return_id=r.id)
@@ -59,13 +61,19 @@ export async function readOldReturnBaseline(db:D1Database,orderId:number):Promis
     ORDER BY r.id`).bind(orderId).all<ReturnRow>()).results||[]
  if(returns.length>100||n(state.ever_unified_count,'История нового возврата')>0&&returns.length>0)
    fail('После нового возврата обнаружена несовместимая старая операция.')
- if(returns.some(r=>n(r.id,'Возврат',1)<=0||n(r.amount,'Выплата')<0||r.linked_exchange!==0))
+ if(returns.some(r=>n(r.id,'Возврат',1)<=0||n(r.amount,'Выплата')<0||r.linked_exchange<0)
+   ||(returns.some(r=>r.linked_exchange===1)&&await hasUnsafeActiveExchange(db,orderId)))
    fail('Старый возврат относится к денежному обмену или не подтверждён.')
  if(returns.length+alreadyBaselined+existing!==activeReturnCount)
    fail('История возвратов содержит несовместимые операции.')
  if(returns.length===0)return {orderId,returns:[],lines:[],byItem:[],reduction:0,
    previousRefund,activeReturnCount,alreadyBaselined,needsBaseline:false}
- const ids=returns.map(r=>r.id)
+ // Snapshot a proven exchange payout in original_cash_refund exactly once.
+ // Its replacement is already priced into orders.total_amount. In particular,
+ // the descriptive old-item row of a single exchange is not a second return.
+ const ids=returns.filter(r=>!r.linked_exchange).map(r=>r.id)
+ if(!ids.length)return {orderId,returns,lines:[],byItem:[],reduction:0,
+   previousRefund,activeReturnCount,alreadyBaselined,needsBaseline:true}
  const placeholders=ids.map(()=>'?').join(',')
  const rows=(await db.prepare(`SELECT ri.id,ri.return_id,ri.order_item_id,ri.quantity,
     COALESCE(ri.contract_quantity_applied,0) AS contract_quantity_applied,

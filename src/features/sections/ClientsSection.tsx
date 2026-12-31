@@ -1,10 +1,14 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {useState} from 'react'
+import {MobileFold,usePhone} from '../../components/mobile/MobileWorkspace'
 import { clientOrderMoney } from '../clients/clientOrderMoney'
 import '../../styles/client-returns-dashboard-pace.css'
 
 type SectionContext = Record<string, any>
 
 export function ClientsSection({ ctx }: { ctx: SectionContext }) {
+  const phone=usePhone()
+  const [columns,setColumns]=useState('balance')
   const {
     clientBusy,
     clientDetails,
@@ -38,13 +42,14 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                 <div>
                   <div className="card-label">Клиенты</div>
                   <h2>История клиентов</h2>
-                  <p>Найдите клиента, посмотрите его заказы, возвраты и задолженность. Клиенты создаются из заказов — отдельной CRM здесь нет.</p>
+                  <p>Найдите клиента, посмотрите его заказы, возвраты и задолженность. </p>
                 </div>
                 <button className="secondary compact" type="button" onClick={() => void loadClients(false, 0)} disabled={clientBusy}>
                   {clientBusy ? 'Обновляю...' : 'Обновить'}
                 </button>
               </div>
     
+              <MobileFold title={'Сводка · '+clientSummary.totalClients+' клиентов'}>
               <div className="summary-grid clients-summary-grid clients-summary-clean">
                 <div className="summary-card"><span>Всего клиентов</span><strong>{clientSummary.totalClients}</strong></div>
                 <div className="summary-card"><span>Повторные</span><strong>{clientSummary.repeatClients}</strong></div>
@@ -56,6 +61,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
               {clientsData?.summary?.debtOutsideCardsOrders > 0 && (
                 <p className="mini-panel-note">Долг заказов без активной карточки клиента: <strong>{formatMoney(clientsData.summary.debtOutsideCards)}</strong> ({clientsData.summary.debtOutsideCardsOrders} зак.). Учтён в финансах отдельно.</p>
               )}
+              </MobileFold>
               <div className="clients-toolbar clients-toolbar-clean">
                 <div className="client-mode-tabs" role="tablist" aria-label="Фильтр клиентов">
                   <button type="button" className={`secondary compact ${clientMode === 'all' ? 'is-active' : ''}`} onClick={() => setClientMode('all')}>Все</button>
@@ -84,7 +90,11 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                   <span className="soft-badge">{clientMode === 'repeat' ? 'повторные' : clientMode === 'debt' ? 'с долгом' : 'все'}</span>
                 </div>
     
-                <div className="clients-scroll-table clients-scroll-table-wide">
+                {phone&&<div className="mobile-jump clients-columns" role="group" aria-label="Поля клиентов">
+                  {([['balance','Суммы'],['info','Заказы'],['all','Все поля']]).map(([id,name])=>
+                    <button key={id} type="button" onClick={()=>setColumns(id)} aria-pressed={columns===id}>{name}</button>)}
+                </div>}
+                <div className="clients-scroll-table clients-scroll-table-wide" data-cols={phone?columns:'all'}>
                   <table className="data-table clients-table clients-table-clean">
                     <thead>
                       <tr>
@@ -164,6 +174,7 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                       <div className="empty-state">Открываю историю клиента...</div>
                     ) : selectedClientSummary ? (
                       <>
+                        {phone&&selectedClientSummary.phone&&<a className="phone-call" href={'tel:'+selectedClientSummary.phone.replace(/[^+0-9]/g,'')}>Позвонить · {selectedClientSummary.phone}</a>}
                         <div className="client-drawer-stats">
                           <div><span>Заказов</span><strong>{selectedClientSummary.orderCount}</strong></div>
                           <div><span>Сумма</span><strong>{formatMoney(selectedClientSummary.totalAmount)}</strong></div>
@@ -199,9 +210,9 @@ export function ClientsSection({ ctx }: { ctx: SectionContext }) {
                                 <em>{formatDateShort(order.order_date)}</em>
                               </span>
                               {order.retained_only ? <span className="soft-badge">Краткая история</span> : null}
-                              <span className="client-order-card-main">{order.itemsText || order.items?.map((item) => item.productName).filter(Boolean).join('; ') || 'Товары не указаны'}</span>
+                              <span className="client-order-card-main">{order.itemsText || order.items?.map((item) => item.productName).filter(Boolean).join('; ') || (money.hasReturn&&money.total===0?'Возврат · состав в истории заказа':'Товары не указаны')}</span>
                               <span className="client-order-card-bottom">
-                                <small>{order.manager_name || '—'} · {order.city || '—'} · {orderLifecycleLabel(order)}</small>
+                                <small>{order.manager_name || '—'} · {order.city || '—'} · {money.hasReturn&&money.total===0?'Возврат':orderLifecycleLabel(order)}</small>
                                 <span className="client-order-money">
                                   <b>{formatMoney(money.total)}</b>
                                   {money.hasReturn ? <span className="client-order-refund">{money.refund > 0 ? 'Возврат: ' + formatMoney(money.refund) : 'Возврат / отмена без выплаты'}</span> : null}

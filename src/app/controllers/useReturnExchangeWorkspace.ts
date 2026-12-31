@@ -13,6 +13,7 @@ export function useReturnExchangeWorkspace({ apiFetch, reportReadFailure }: Retu
   const [returnDraft, setReturnDraft] = useState<ReturnDraft>(createReturnDraft())
   const [returnBusy, setReturnBusy] = useState(false)
   const [returnHistory, setReturnHistory] = useState<ReturnHistoryEntry[]>([])
+  const historyRead = useRef(0)
   const [returnHistoryBusy, setReturnHistoryBusy] = useState(false)
   const [returnHistoryError, setReturnHistoryError] = useState('')
   const [returnHistoryFilters, setReturnHistoryFilters] = useState({ q: '', dateFrom: '', dateTo: '', status: 'all' })
@@ -83,8 +84,15 @@ export function useReturnExchangeWorkspace({ apiFetch, reportReadFailure }: Retu
   }
 
   async function loadReturnHistory(options: { append?: boolean; filters?: typeof returnHistoryFilters } = {}) {
+    // Opening returns starts a general read. It must not overwrite a later order search.
+    const read = ++historyRead.current
     const nextFilters = options.filters || returnHistoryFilters
     const append = Boolean(options.append)
+    if (!append && options.filters) {
+      setReturnHistory([])
+      setReturnHistoryHasMore(false)
+      setReturnHistorySummary({ activeCount: 0, cancelledCount: 0, activeAmount: 0, pendingPhysicalQuantity: 0, count: 0 })
+    }
     setReturnHistoryBusy(true)
     setReturnHistoryError('')
     try {
@@ -95,6 +103,7 @@ export function useReturnExchangeWorkspace({ apiFetch, reportReadFailure }: Retu
       if (nextFilters.status !== 'all') params.set('status', nextFilters.status)
       const response = await apiFetch(`/api/returns?${params.toString()}`)
       const data = await readJsonResponse<ReturnHistoryResponse>(response, 'История возвратов')
+      if (read !== historyRead.current) return null
       if (!response.ok) throw new Error('Не удалось загрузить историю возвратов.')
       const rows = Array.isArray(data.returns) ? data.returns : []
       setReturnHistory((current) => append ? [...current, ...rows] : rows)
@@ -109,12 +118,13 @@ export function useReturnExchangeWorkspace({ apiFetch, reportReadFailure }: Retu
       if (!append) void loadReturnPendingInbox()
       return rows
     } catch (err) {
+      if (read !== historyRead.current) return null
       const message = err instanceof Error ? err.message : 'Не удалось загрузить историю возвратов.'
       setReturnHistoryError(message)
       reportReadFailure(err, 'История возвратов', returnHistory.length > 0)
       return null
     } finally {
-      setReturnHistoryBusy(false)
+      if (read === historyRead.current) setReturnHistoryBusy(false)
     }
   }
 

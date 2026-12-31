@@ -41,6 +41,10 @@ export function OrderReturnsSection({ ctx }: { ctx: SectionContext }) {
   const [activeView,setActiveView]=useState<'form'|'history'>('form')
   const [savedReturn,setSavedReturn]=useState<{returnId:number;cashRefund:number;remainingSale:number;intakePending:boolean}|null>(null)
   useEffect(()=>{
+    if(savedReturn&&activeView==='history'&&window.matchMedia('(max-width:820px)').matches)
+      document.querySelector('.return-workspace-success')?.scrollIntoView({block:'center',behavior:'instant'})
+  },[savedReturn,activeView])
+  useEffect(()=>{
     if(!selectedId)return
     setSavedReturn(null)
     setActiveView('form')
@@ -98,12 +102,12 @@ export function OrderReturnsSection({ ctx }: { ctx: SectionContext }) {
     <article className="card wide sector-orders" id="order-returns" style={{ ...sectorStyle('orders'), ...orderPanelStyle('returns') }}>
               
               <div className="card-label">Возвраты</div>
-              <div className="card-meta">Оформление возврата и история операций остаются здесь. Физическая приёмка — в разделе «Склад → Приёмка товаров».</div>
+
               <div className="return-workspace-tabs" role="tablist" aria-label="Разделы возвратов">
                 <button type="button" role="tab" aria-selected={activeView==='form'}
                   aria-controls="return-workspace-form" className={activeView==='form'?'is-active':''}
                   onClick={()=>{setActiveView('form');setSavedReturn(null)}}>
-                  Оформление {selectedId?<>· заказ №{returnSelectedOrder?.external_id||selectedId}</>:null}
+                  Оформление {selectedId?<small className="return-tab-order">· заказ №{returnSelectedOrder?.external_id||selectedId}</small>:null}
                 </button>
                 <button type="button" role="tab" aria-selected={activeView==='history'}
                   aria-controls="return-workspace-history" className={activeView==='history'?'is-active':''}
@@ -115,7 +119,7 @@ export function OrderReturnsSection({ ctx }: { ctx: SectionContext }) {
                 {savedReturn.intakePending?<span>Ожидающие получения товары находятся в разделе «Склад → Приёмка товаров → Возвраты».</span>:null}
               </div>:null}
               <div className="warehouse-receiving-hint">
-                <p>Физическое получение возвращённых товаров выполняет завсклад. Очередь и подтверждение приёмки перенесены в раздел «Склад».</p>
+                <p>Завсклад подтверждает получение товаров в разделе «Склад → Приёмка товаров».</p>
                 {canManageWarehouse ? <button type="button" className="secondary compact"
                   onClick={() => openWarehouseReceiving('return')}>Перейти к приёмке возвратов</button> : null}
               </div>
@@ -151,6 +155,13 @@ export function OrderReturnsSection({ ctx }: { ctx: SectionContext }) {
                     void refreshOrdersAfterReturn()
                   }}
                   onCancelled={()=>{void loadReturnHistory();void loadReturnPendingInbox();void refreshOrdersAfterReturn()}}
+                  onOrderHistory={returnSelectedOrder?.external_id ? ()=>{
+                    const filters={q:returnSelectedOrder.external_id,dateFrom:'',dateTo:'',status:'all'}
+                    setReturnHistoryFilters(filters)
+                    setActiveView('history')
+                    void loadReturnHistory({filters})
+                    requestAnimationFrame(()=>document.getElementById('return-history-heading')?.focus())
+                  }:undefined}
                   onBack={()=>closeReturnForm(true)}
                 />
               </div>
@@ -158,8 +169,8 @@ export function OrderReturnsSection({ ctx }: { ctx: SectionContext }) {
               {activeView==='history'?<section id="return-workspace-history" role="tabpanel" className="mini-panel debt-history-panel history-cards-panel">
                 <div className="mini-panel-head history-section-head">
                   <div>
-                    <h3>История возвратов</h3>
-                    <p className="mini-panel-note">Все проведённые и отменённые операции. Для приёмки товаров откройте отдельную вкладку.</p>
+                    <h3 id="return-history-heading" tabIndex={-1}>История возвратов</h3>
+                    <p className="mini-panel-note">Проведённые и отменённые операции.</p>
                   </div>
                   <button className="secondary compact" type="button" onClick={() => void loadReturnHistory()} disabled={returnHistoryBusy}>Обновить</button>
                 </div>
@@ -172,13 +183,13 @@ export function OrderReturnsSection({ ctx }: { ctx: SectionContext }) {
                   <button className="primary compact history-filter-submit" type="button" disabled={returnHistoryBusy} onClick={() => void loadReturnHistory({ filters: returnHistoryFilters })}>Показать</button>
                 </div>
 
-                <div className="history-summary-line">
-                  <span><strong>{returnHistorySummary.count}</strong> операций</span>
+                {!returnHistoryError && !(returnHistoryBusy && !returnHistory.length) && <div className="history-summary-line">
+                  <span>Всего операций: <strong>{returnHistorySummary.count}</strong></span>
                   <span>Проведено: <strong>{returnHistorySummary.activeCount}</strong></span>
                   <span>Сумма проведённых: <strong>{formatMoney(returnHistorySummary.activeAmount)}</strong></span>
                   <span>Ещё не пришло: <strong>{returnHistorySummary.pendingPhysicalQuantity} шт.</strong></span>
                   {returnHistorySummary.cancelledCount ? <span>Отменено: <strong>{returnHistorySummary.cancelledCount}</strong></span> : null}
-                </div>
+                </div>}
 
                 {returnHistoryError ? (
                   <div className="history-load-state is-error"><strong>Не удалось загрузить историю возвратов.</strong><span>{returnHistoryError}</span><button className="secondary compact" type="button" onClick={() => void loadReturnHistory()}>Повторить</button></div>
@@ -189,7 +200,7 @@ export function OrderReturnsSection({ ctx }: { ctx: SectionContext }) {
                     {returnHistory.map((entry) => (
                       <details className={`history-card ${entry.status === 'cancelled' ? 'is-cancelled' : ''}`} key={`return-history-${entry.id}-${entry.orderId}`}>
                         <summary>
-                          <div className="history-card-date"><strong>{entry.returnDate || '—'}</strong><span>Возврат</span></div>
+                          <div className="history-card-date"><strong>{entry.returnDate || '—'}</strong><span>{entry.operationType==='exchange_refund'?'Выплата при обмене':'Возврат'}</span></div>
                           <div className="history-card-main"><strong>{entry.externalId}{entry.salesChannel==='wholesale'?' · Опт':''}</strong><span>{entry.customer}{entry.city ? ` · ${entry.city}` : ''}{entry.salesChannel!=='wholesale'&&<> · Менеджер: {entry.manager || '—'}</>}</span></div>
                           <div className="history-card-amount"><strong>{formatMoney(entry.amount)}</strong><span>{entry.items?.length
                                   ? `${entry.amount > 0 ? 'Товары и деньги' : 'Только товары'} · ${entry.items.reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0)} шт.`

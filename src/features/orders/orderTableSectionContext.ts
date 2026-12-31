@@ -103,6 +103,7 @@ type ReadOrdersFinanceSummary = OrdersFinanceSummaryResponse & {
 }
 
 export type OrderTableSectionContext = Corrections & Cancellations & Shipping & Editor & Session & {
+  draftUserId?: number
   loadAdminOrderDeletePreview: (order: OrderRecord) => Promise<OrderDeletePreview>
   deleteOrderAsAdmin: (order: OrderRecord, previewAcknowledged?: boolean, expectedSnapshot?: string, physicalOutcome?: 'not_issued') => Promise<boolean>
   executeAdminDeleteChain: (order: OrderRecord, expectedSnapshot: string, onProgress?: (done:number,total:number)=>void, physicalOutcome?:'not_issued') => Promise<boolean>

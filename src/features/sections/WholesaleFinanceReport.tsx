@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react'
+import {usePhone} from '../../components/mobile/MobileWorkspace'
 import {escapeHtmlText,formatMoney} from '../../app/utils'
 import {downloadBlobFile,makeExportHtml} from '../export/documentExport'
 type MoneyRow={sales_channel?:string;order_count:number;sales:number;debt:number;payments:number;refunds:number;delivery:number;netCash:number}
@@ -22,9 +23,34 @@ function tablesFor(report:Report,channel:Channel):ExportTable[]{
  result.push({title:'По способам оплаты',headers:['Канал','Способ оплаты','Оплаты','Возвраты','Доставка','Чистые поступления'],rows:[...selected,...combined.values()].map(row=>[name(row.sales_channel),row.method,...[row.payments,row.refunds,row.delivery,row.netCash].map(money)])})
  return result
 }
-export function WholesaleFinanceReport({apiFetch,from,to,revision=0,selectedChannel}:{apiFetch:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>;from:string;to:string;revision?:number;selectedChannel?:Channel}){
+function ChannelSummary({tables}:{tables:ExportTable[]}){
+ const [full,setFull]=useState(false)
+ return <div className="channel-summary">
+   <button className="secondary compact" type="button" aria-expanded={full} onClick={()=>setFull(v=>!v)}>{full?'К сравнению':'Полные таблицы'}</button>
+   {full?<FullTables tables={tables}/>:tables.map(t=>{
+     const methods=t.headers[1]==='Способ оплаты'
+     const margin=t.headers[0]==='Себестоимость'
+     const first=methods?2:margin?0:1
+     const rows=t.rows.slice().sort((a,b)=>Number(b[0]==='Всего')-Number(a[0]==='Всего'))
+     return <section key={t.title}><h3>{t.title}{margin?' · ₸':''}</h3>
+       {methods&&rows.length>0&&<small>Чистые поступления. Нажмите на способ для разбивки.</small>}{!rows.length&&<p>Нет операций за этот период.</p>}
+       {rows.map((row,i)=>{
+         const breakdown=<dl>{row.slice(first).map((amount,k)=><div key={k}><dt>{t.headers[k+first]}</dt><dd>{amount}</dd></div>)}</dl>
+         return methods?<details key={i}><summary><span>{row[1]} · {row[0]}</span><b>{row[5]} ₸</b></summary>{breakdown}</details>:
+          <div key={i}>{!margin&&<strong>{row[0]} · ₸</strong>}{breakdown}</div>
+       })}
+     </section>
+   })}
+ </div>
+}
+function FullTables({tables}:{tables:ExportTable[]}){
+ return <>{tables.map(table=><div key={table.title} className="report-table-card"><h3>{table.title}</h3><div className="table-shell"><table className="data-table"><thead><tr>{table.headers.map(header=><th key={header}>{header}</th>)}</tr></thead><tbody>{table.rows.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j}>{value}</td>)}</tr>)}</tbody></table></div></div>)}</>
+}
+export function WholesaleFinanceReport({apiFetch,from,to,revision=0,selectedChannel,onBusy}:{apiFetch:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>;from:string;to:string;revision?:number;selectedChannel?:Channel;onBusy?:(busy:boolean)=>void}){
+ const phone=usePhone()
  const [report,setReport]=useState<Report|null>(null),[localChannel,setChannel]=useState<Channel>('all'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[exportBusy,setExportBusy]=useState(false)
  const channel=selectedChannel||localChannel
+ useEffect(()=>{onBusy?.(busy)},[onBusy,busy])
  useEffect(()=>{
   const controller=new AbortController()
   setReport(null);setError('')
@@ -84,5 +110,5 @@ export function WholesaleFinanceReport({apiFetch,from,to,revision=0,selectedChan
   }catch(err){setError(err instanceof Error?err.message:'Ошибка экспорта.')}finally{setExportBusy(false)}
  }
  return <section className="order-step-card"><div className="actions">{selectedChannel===undefined&&(['all','retail','wholesale'] as Channel[]).map(value=><button key={value} className={'secondary compact '+(channel===value?'is-active':'')} onClick={()=>setChannel(value)}>{value==='all'?'Общий':name(value)}</button>)}<button className="secondary compact" disabled={!report||exportBusy} onClick={()=>void exportWord()}>Word</button><button className="secondary compact" disabled={!report||exportBusy} onClick={()=>void exportPdf()}>PDF</button></div>
- {error&&<p role="alert">{error}</p>}{busy?<p>Загрузка…</p>:report?<><div className="muted-note">{period} · {note}{retained?' '+retained:''}</div>{tables.map(table=><div key={table.title} className="report-table-card"><h3>{table.title}</h3><div className="table-shell"><table className="data-table"><thead><tr>{table.headers.map(header=><th key={header}>{header}</th>)}</tr></thead><tbody>{table.rows.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j}>{value}</td>)}</tr>)}</tbody></table></div></div>)}</>:null}</section>
+ {error&&<p role="alert">{error}</p>}{busy?<p>Загрузка…</p>:report?<><div className="muted-note">{period} · {note}{retained?' '+retained:''}</div>{phone?<ChannelSummary tables={tables}/>:<FullTables tables={tables}/>}</>:null}</section>
 }

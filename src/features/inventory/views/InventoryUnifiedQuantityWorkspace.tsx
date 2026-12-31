@@ -26,6 +26,7 @@ type Props = {
   onSource: (source: 'warehouse' | 'boutique') => void
   onReason: (value: string) => void
   onQuantity: (row: Row, value: string) => void
+  progress?:import('../movementBatch').BatchProgress
   onSave: () => Promise<unknown>; onClear: () => void; onRefresh: () => void
 }
 const names = {
@@ -108,7 +109,17 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   const searchableChosen = chosen.filter(g => g.productName.toLocaleLowerCase('ru').includes(productSearch.toLocaleLowerCase('ru').trim()))
   const groupIndex = chosen.findIndex(g => g.key === activeGroup?.key)
   const filledGroup = (g: Group) => g.rows.filter(r => movementInput(mode,draftMap.get(String(r.variantId))) !== '').length
-  const ready = changed > 0
+  const unavailable=draft.filter(i=>(i.variantId||i.draftKey) &&
+    (mode==='manual_set'?i.touched:int(i.quantity)>0) && !allRows.has(String(i.draftKey||i.variantId)))
+  const ready = changed > 0 && !unavailable.length && !loading && !error
+  // Return to the editable list after a reload, including zero-count corrections.
+  useEffect(()=>{
+    if(!entries.length||loading||error||selected.length||stage!=='select')return
+    const keys=groups.filter(g=>g.rows.some(r=>draftMap.has(String(r.variantId)))).map(g=>g.key)
+    if(keys.length){setSelected(keys);setCurrent(keys[0]);setStage('quantities')}
+  },[groups,loading,error,stage,selected.length,entries.length])
+
+  const partCount=Math.ceil(changed/(mode==='transfer'?60:100))
   useEffect(() => {
     if(stage === 'review' && !busy && !changed) {
       setStage('select');setSelected([]);setCurrent('');setNotice('')
@@ -134,7 +145,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     setNotice('')
   }
   async function reset() {
-    if(changed && !(await p.askActionConfirmation('Очистить все несохранённые количества?')))return
+    if((changed||unavailable.length||reason) && !(await p.askActionConfirmation('Очистить все несохранённые количества?')))return
     p.onClear();setStage('select');setSelected([]);setCurrent('');setProductSearch('');setStartSearch('');setNewVariant(false);setNotice('')
   }
   function addInlineVariant(sample:Row) {
@@ -189,10 +200,17 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
   }
   function review() {
     if(!changed){setNotice('Введите количество хотя бы в одной ячейке.');return}
-    const limit=mode==='transfer'?60:100
-    if(changed>limit){setNotice('В одну '+(mode==='transfer'?'перемещение':'операцию')+' допускается не более '+limit+' вариантов. Разделите список.');return}
+    if(!ready){setNotice('Сначала сверьте список с остатками.');return}
     setNotice('');setStage('review')
   }
+  if(p.progress)return <section className="stocktake-inline-notice" role="status">
+    <strong>{names[mode].title} · {sourceName(source)}</strong>
+    <p>Подтверждено позиций: {p.progress.done} из {p.progress.total}.</p>
+    {busy?<p>Сохраняю…</p>:<>
+      {saveError&&<p role="alert">{saveError}</p>}
+      <button type="button" className="primary" onClick={()=>void p.onSave()}>Продолжить сохранение</button>
+    </>}
+  </section>
   return <div className="inventory-stocktake-panel stocktake-human-panel stocktake-session-v188e stocktake-reused-operations"
     data-unified-operation={mode}>
     <div className="stocktake-e-head"><div><h3>{names[mode].title}</h3><p>{names[mode].detail}</p></div></div>
@@ -204,7 +222,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
             <button type="button" key={key} className={'stocktake-start-mode '+(mode === key?'is-active':'')}
               disabled={busy} onClick={async () => {
                 if(key === mode)return
-                if(changed && !(await p.askActionConfirmation('Сменить операцию? Неотправленные данные этого режима будут очищены.')))return
+                if((changed||unavailable.length||reason) && !(await p.askActionConfirmation('Сменить операцию? Неотправленные данные этого режима будут очищены.')))return
                 p.onMode(key)
               }}><strong>{label}</strong><span>{hint}</span></button>)}
       </div>
@@ -239,6 +257,15 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
     {loading && <div className="stocktake-inline-notice" role="status">Обновляю варианты и остатки выбранной точки…</div>}
     {error && <div className="stocktake-inline-notice w6-notice-error" role="alert">{error}
       <button className="secondary compact" type="button" onClick={p.onRefresh}>Обновить список</button></div>}
+    {!loading&&!error&&unavailable.length>0&&<div className="stocktake-inline-notice w6-notice-error" role="alert">
+      <strong>Нет в списке точки</strong>
+      {unavailable.map(i=><div key={i.draftKey||i.variantId}>
+        {[i.productName,i.color,i.size].filter(Boolean).join(' · ')} × {i.quantity}
+        <button type="button" className="secondary compact" disabled={busy} onClick={()=>{
+          p.onQuantity({...i,variantId:i.variantId||i.draftKey!,productId:i.productId||'',productName:i.productName||''},'')
+        }}>Убрать из операции</button></div>)}
+      <button type="button" className="secondary compact" disabled={busy} onClick={p.onRefresh}>Обновить остатки</button>
+    </div>}
     {!loading && !error && (stage === 'select' ? <>
       <section className="stocktake-e-start stocktake-e-start-v5">
         <div className="stocktake-start-intro">
@@ -259,7 +286,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
             <div className="stocktake-selective-queue-head"><div><strong>Вы будете изменять</strong>
               <span>{chosen.length} товаров</span></div>
               <button className="ghost compact" type="button" onClick={async () => {
-                if(changed && !(await p.askActionConfirmation('Очистить выбранные товары и числа?')))return
+                if((changed||unavailable.length||reason) && !(await p.askActionConfirmation('Очистить выбранные товары и числа?')))return
                 for(const g of chosen) for(const row of g.rows) if(movementInput(mode,draftMap.get(String(row.variantId)))!=='')p.onQuantity(row,'')
                 setSelected([]);setCurrent('')
               }}>Очистить</button>
@@ -537,6 +564,7 @@ export function InventoryUnifiedQuantityWorkspace(p: Props) {
           Обновить актуальные остатки
         </button>
       </div>}
+      {partCount>1&&<p role="note">Сохранение по частям · {partCount}. Готовые части останутся в истории при обрыве связи.</p>}
       <div className="stocktake-e-review-actions"><button className="primary stocktake-finish-button" type="button"
         disabled={busy||!ready||(mode==='transfer'&&Boolean(blockedTransferSource))} onClick={()=>void p.onSave()}>{busy?'Сохраняю…':names[mode].action}</button>
         <button className="secondary" type="button" disabled={busy} onClick={()=>setStage(chosen.length?'quantities':'select')}>Вернуться к вводу</button></div>
