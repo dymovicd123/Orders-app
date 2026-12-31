@@ -470,7 +470,7 @@
  @layer phone {
   #inventory .warehouse-w2-navigation {display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:6px!important;padding:0!important;margin:0 0 4px!important;overflow:visible!important}
   #inventory .warehouse-w2-primary {display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important;overflow:visible!important;padding:0!important;width:100%!important}
-  #inventory .warehouse-w2-primary>button {display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;min-height:42px!important;white-space:normal!important;padding:7px!important;border-radius:9px!important;background:var(--app-mobile-bg)!important;color:var(--app-mobile-text)!important;border:1px solid var(--app-mobile-line)!important}
+  #inventory .warehouse-w2-primary>button {display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;min-height:44px!important;white-space:normal!important;padding:7px!important;border-radius:9px!important;background:var(--app-mobile-bg)!important;color:var(--app-mobile-text)!important;border:1px solid var(--app-mobile-line)!important}
   #inventory .warehouse-w2-primary>button strong {font-size:13px!important;white-space:normal!important}
   #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded)>button:not([data-warehouse-tab=overview],[data-warehouse-tab=movement],[data-warehouse-tab=stocktake],[data-warehouse-tab=receiving],.is-active,.warehouse-mobile-more),
   #inventory .warehouse-w2-primary:not(.warehouse-mobile-expanded):not(:has([data-warehouse-tab=overview].is-active))>button:is([data-warehouse-tab=receiving]):not(.is-active) {display:none!important}
