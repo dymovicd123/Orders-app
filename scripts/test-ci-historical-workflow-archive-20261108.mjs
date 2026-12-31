@@ -6,6 +6,29 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const historical = [
+  "main-dds-controlled-publish-20261110.yml",
+  "main-dds-expense-detail-release-20261228.yml",
+  "main-dds-supervisor-controlled-release-20261117.yml",
+  "main-editor-exact-sku-20261128.yml",
+  "main-kerbez-length-controlled-release-20261118.yml",
+  "main-legacy-mixed-prior-issued-controlled-release-20261118.yml",
+  "main-manager-net-receipts-release-20261218.yml",
+  "main-plan-report-period-release-20261218.yml",
+  "main-recorded-payment-method-release-20261218.yml",
+  "main-resolver-h2-controlled-release-20261120.yml",
+  "main-resolver-optional-dimensions-controlled-release-20261118.yml",
+  "main-resolver-report-followup-controlled-release-20261118.yml",
+  "main-resolver-return-identity-controlled-release-20261118.yml",
+  "main-resolver-ux-followup-controlled-release-20261118.yml",
+  "main-retail-promotions-release-20261217.yml",
+  "main-return-v2-final-worker-release-20261117.yml",
+  "main-shipping-preflight-controlled-release-20261118.yml",
+  "main-supervisor-attendance-controlled-release-20261120.yml",
+  "main-timesheet-autosave-controlled-release-20261121.yml",
+  "main-timesheet-controlled-publish-20261110.yml",
+  "main-timesheet-header-cleanup-release-20261121.yml",
+  "main-warehouse-reports-controlled-publish-20261111.yml",
+  "wholesale-manager-role-release-20261215.yml",
   "auth-production-migrations-0080-0081.yml",
   "catalog-reference-production-schema-0090-0105.yml",
   "client-zammler-production-migration-0075.yml",
@@ -43,6 +66,7 @@ for (const filename of historical) {
 }
 for (const filename of [
   'quality-check.yml',
+  'publish-main.yml',
   'cloudflare-deploy-monitor.yml',
   'resolver-shipping-acceptance-20261027.yml',
   'main-order-source-picker-acceptance-20261106.yml',
@@ -94,8 +118,20 @@ for (const [filename, expectedJob] of [
 }
 
 
-// Native Cloudflare Builds is the only production publisher. GitHub watches exact
-// build SHA/branch and reads the active deployment, but never deploys itself.
+// Only the dedicated owner-approved workflow may promote a new main version.
+assert(monitor.includes('if: false'), 'The native monitor must remain disabled')
+const publisher = readFileSync('.github/workflows/publish-main.yml','utf8')
+assert(publisher.includes("github.event_name == 'workflow_dispatch'") && publisher.includes("inputs.approved_sha == github.sha"))
+assert(publisher.includes("github.run_attempt == 1") && publisher.includes("github.actor_id == '278886646'"))
+assert(publisher.includes('python3 -I .github/release.py main publish'))
+for (const name of active) {
+  if (name === 'publish-main.yml' || name.startsWith('cloudflare-branch2-')) continue
+  const source = readFileSync(join('.github/workflows',name),'utf8')
+  for (const line of source.split('\n')) {
+    if (line.includes('--dry-run') || line.trimStart().startsWith('#')) continue
+    assert(!/\bwrangler\s+(?:versions\s+)?deploy\b|npm run deploy\b|release\.py\s+main\s+publish/.test(line), 'Unexpected parallel publisher: '+name)
+  }
+}
 assert(monitor.includes('cloudflare-build/$GITHUB_REF_NAME'),
   'Cloudflare monitoring must report build status rather than claiming upload or deployment')
 assert(monitor.includes('Cloudflare build successful; inspect active deployment in log'),
