@@ -11,7 +11,7 @@ assert(app.includes("const canManageOrderEdit = isAdmin || authUser?.employeeRol
 assert(app.includes('return projectOrderOperationalState(order, { isAdmin: canManageOrderEdit })'),
  'full order fetch must use same permission as button')
 assert(app.includes('createOrderEditSessionActions({\n    isAdmin: canManageOrderEdit,'))
-assert(app.includes('createOrderEditPersistenceActions({\n    isAdmin: canManageOrderEdit,'),
+assert.match(app, /createOrderEditPersistenceActions\(\{[^}]*\bisAdmin:\s*canManageOrderEdit\s*,/,
  'save must use same permission as opening editor')
 assert(app.includes('isAdmin: canManageOrderEdit, isArchivedOrderRecord'))
 assert(session.includes('if (!projection.canEdit)'))

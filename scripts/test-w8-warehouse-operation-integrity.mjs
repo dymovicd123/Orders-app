@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { movementParts } from '../src/features/inventory/movementBatch.ts'
 import { readFileSync } from 'node:fs'
 import { warehouseOperationFeedback } from '../worker/domains/warehouse-operation-feedback.ts'
 
@@ -52,8 +53,20 @@ assert.ok(!section.includes("inventoryDraft.movementType === 'arrival') return")
 assert.ok(panel.includes('saveError={ctx.inventoryMovementError ||'), 'Show exact save errors within review')
 assert.ok(panel.includes('ctx.clearInventoryMovementError()'),'Changing input clears old errors')
 assert.ok(view.includes('w8-operation-save-error') && view.includes('Обновить актуальные остатки'),'Actionable error local to review')
-assert.ok(view.includes("const limit=mode==='transfer'?60:100"),'Respect transfer-specific 60-variant server limit')
-assert.ok(view.includes('if(changed>limit)'), 'Count existing and new SKU lines')
+for (const transfer of [true,false]) {
+ const limit=transfer?60:100
+ for (const count of [1,limit,limit+1,limit*3+1]) {
+  const items=Array.from({length:count},(_,i)=>i%2?{variantId:i}:{productName:'new '+i})
+  const parts=movementParts(items,'movement-1',transfer)
+  assert.equal(parts.length,Math.ceil(count/limit))
+  assert(parts.every((p,i)=>p.items.length<=limit&&p.offset===limit*i))
+  assert.deepEqual(parts.flatMap(p=>p.items),items)
+  assert.equal(new Set(parts.map(p=>p.id)).size,parts.length)
+  assert.deepEqual(movementParts(items,'movement-1',transfer),parts)
+ }
+}
+assert.match(movement,/movementParts\(cleanItems,rootId,isTransfer\)/)
+assert.match(view,/partCount>1/,'Show split before confirmation')
 assert.ok(view.includes("(mode === 'arrival' || mode==='manual_set')"),'Correction can now add a new size using shared picker')
 assert.ok(!view.includes("{mode !== 'writeoff' && mode !== 'transfer' &&"),'Dead correction + size removed')
 assert.ok(view.includes("mode==='transfer'?'Комментарий к перемещению (необязательно)'"),'Correct transfer comment label')

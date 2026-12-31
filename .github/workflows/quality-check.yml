@@ -136,6 +136,7 @@ jobs:
           node scripts/test-target-creatives-20261211.mjs
           node scripts/test-creative-editors-20261211.mjs
           node scripts/test-compact-warehouse-20261211.mjs
+          node scripts/test-mobile-workspace-20261214.mjs
 
       - name: Build application
         run: npm run build
