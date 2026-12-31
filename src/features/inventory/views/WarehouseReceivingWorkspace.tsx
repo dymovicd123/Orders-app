@@ -10,11 +10,12 @@ type Props = {
   exchangeInbox: ReceivingInbox<ExchangeHistoryEntry>
   loadReturns: (append?: boolean) => Promise<void>
   loadExchanges: (append?: boolean) => Promise<void>
+  askConfirmation: (message:string)=>Promise<boolean>
   receiveItem: ReceivePhysicalItem
 }
 
 export function WarehouseReceivingWorkspace({
-  mode, onModeChange, returnInbox, exchangeInbox, loadReturns, loadExchanges, receiveItem,
+  mode, onModeChange, returnInbox, exchangeInbox, loadReturns, loadExchanges, receiveItem, askConfirmation,
 }: Props) {
   const [destinations, setDestinations] = useState<Record<string, ReceivingDestination>>({})
   const [receivingKey, setReceivingKey] = useState<string | null>(null)
@@ -24,7 +25,6 @@ export function WarehouseReceivingWorkspace({
   const items = mode === 'return'
     ? pendingReturnPhysicalItems(returnInbox.rows)
     : pendingExchangePhysicalItems(exchangeInbox.rows)
-  const loadedQuantity = items.reduce((sum, item) => sum + Math.max(0, item.quantity), 0)
   const total = Math.max(0, Number(returnInbox.pendingQuantity || 0))
     + Math.max(0, Number(exchangeInbox.pendingQuantity || 0))
   const isRefreshing = returnInbox.busy || exchangeInbox.busy
@@ -37,6 +37,9 @@ export function WarehouseReceivingWorkspace({
     setFeedback('')
     setReceivingKey(item.key)
     try {
+      if(item.quantity>1 && !await askConfirmation(
+        'Заказ '+item.externalId+' · '+item.productName+' · '+item.characteristics+'\nПолучены все '+item.quantity+' шт.? Если пришла только часть, отмените приёмку. Позиция останется в ожидании.'
+      ))return
       const accepted = await receiveItem({
         operationType: item.kind,
         operationId: item.operationId,
@@ -132,7 +135,7 @@ export function WarehouseReceivingWorkspace({
                 </label>
                 <button type="button" className="primary" disabled={busy || item.quantity <= 0}
                   onClick={() => void receive(item)}>
-                  {receivingKey === item.key ? 'Принимаю…' : 'Принять товар'}
+                  {receivingKey === item.key ? 'Принимаю…' : item.quantity>1?'Принять '+item.quantity+' шт.':'Принять товар'}
                 </button>
               </div>
             </article>
@@ -142,7 +145,7 @@ export function WarehouseReceivingWorkspace({
           : null}
         {!items.length && !inbox.busy && !inbox.error && inbox.pendingQuantity > 0
           ? <div className="warehouse-receiving-empty">Позиции есть в очереди. Загрузите следующую страницу.</div> : null}
-        {inbox.hasMore && loadedQuantity < Number(inbox.pendingQuantity || 0)
+        {inbox.hasMore
           ? <button type="button" className="secondary warehouse-receiving-more"
               disabled={inbox.busy || receivingKey !== null}
               onClick={() => void (mode === 'return' ? loadReturns(true) : loadExchanges(true))}>

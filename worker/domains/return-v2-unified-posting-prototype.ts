@@ -361,9 +361,11 @@ export async function postUnifiedReturnV2Prototype(db:D1Database,input:Input){
           ON up.order_id=r.order_id AND up.request_id=?
         WHERE r.id=? AND r.order_id=? AND r.amount=?
           AND COALESCE(r.status,'completed')='completed'
+          AND (SELECT COUNT(*) FROM exchanges e WHERE e.refund_return_id=r.id
+            AND COALESCE(e.status,'completed')<>'cancelled')=?
           AND NOT EXISTS(SELECT 1 FROM return_v2_legacy_baseline_returns prior
             WHERE prior.return_id=r.id)`)
-        .bind(wanted.requestId,old.id,wanted.orderId,old.amount))
+        .bind(wanted.requestId,old.id,wanted.orderId,old.amount,old.linked_exchange))
       statements.push(changed(db,'legacy_baseline_return'))
     }
     for(const old of baseline.lines){

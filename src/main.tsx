@@ -1,3 +1,5 @@
+import {Connection} from './components/mobile/Connection'
+import { MobileViewport } from './components/mobile/MobileWorkspace'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
@@ -19,6 +21,8 @@ window.addEventListener('vite:preloadError', (event) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <MobileViewport />
+    <Connection />
     <App />
   </StrictMode>,
 )

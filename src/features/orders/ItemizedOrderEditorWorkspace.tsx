@@ -25,6 +25,12 @@ type Props={
 
 export function ItemizedOrderEditorWorkspace({orderId,wholesaleMode=false,draft,setDraft,updateItem,removeItem,saving,formatMoney,sourceLabel,suggestions,onBlockedChange}:Props){
  const [editingIndex,setEditingIndex]=useState<number|null>(null)
+ const [browse,setBrowse]=useState(false)
+ const showItems=()=>{
+  setBrowse(false)
+  if(window.matchMedia('(max-width:820px)').matches)
+   requestAnimationFrame(()=>document.getElementById('edit-items')?.scrollIntoView({block:'start'}))
+ }
  const [pickerPending,setPickerPending]=useState(false)
  const [modalSource,setModalSource]=useState<ManualSource>('warehouse')
  const [modalPreset,setModalPreset]=useState<ManualOrderPreset|null>(null)
@@ -60,6 +66,7 @@ export function ItemizedOrderEditorWorkspace({orderId,wholesaleMode=false,draft,
    return
   }
   setEditingIndex(index)
+  showItems()
  }
  const beginManualEdit=(index:number)=>{
   if(saving)return
@@ -110,6 +117,7 @@ export function ItemizedOrderEditorWorkspace({orderId,wholesaleMode=false,draft,
     current.items.map((old,index)=>index===editingIndex?next:old)
    return {...current,items}
   })
+  showItems()
   setFeedback(editingIndex===null?'Товар добавлен в изменения заказа.':'Товар в позиции заменён. Проверьте состав перед сохранением.')
   setEditingIndex(null)
  }
@@ -133,12 +141,14 @@ export function ItemizedOrderEditorWorkspace({orderId,wholesaleMode=false,draft,
   })
   setFeedback(target===null?'Товар добавлен. Наличие уточнится при сохранении.':'Позиция изменена. Наличие уточнится при сохранении.')
   setEditingIndex(null)
+  showItems()
   closeManual()
   setPickerRevision(revision=>revision+1)
  }
  const saveManualMany=(items:WorkshopOrderFields[])=>{
   if(saving||editingIndex!==null)return
   setDraft(current=>current?{...current,items:[...current.items,...items.map(item=>({...item,audienceType:item.audienceType==='ДЕТСКИЙ'?'ДЕТСКИЙ' as const:'ВЗРОСЛЫЙ' as const}))]}:current)
+  showItems()
   setFeedback('Добавлено позиций в цех: '+items.length);closeManual();setPickerRevision(n=>n+1)
  }
  const cancelModal=()=>{
@@ -164,7 +174,11 @@ export function ItemizedOrderEditorWorkspace({orderId,wholesaleMode=false,draft,
    <span>Вы меняете позицию {editingIndex+1}: <strong>{editing?.productName||'товар'}</strong>. Остальные позиции не затронуты.</span>
    <button type="button" className="secondary compact" onClick={cancelEdit} disabled={saving}>Отменить замену</button>
   </div>}
-  <div className="main-sale-workspace itemized-editor-layout">
+  <div className="main-sale-workspace itemized-editor-layout" data-basket={draft.items.length>0&&!browse&&editingIndex===null&&!pickerPending}>
+   {draft.items.length>0&&editingIndex===null&&<button className="secondary mobile-basket-toggle" type="button"
+     disabled={saving||blocking} onClick={()=>browse?showItems():setBrowse(true)}>
+     {browse?'← В заказ · '+draft.items.length:'+ Добавить товар'}
+   </button>}
    <div className="main-sale-picker-pane">
     <MainClothingSourcePicker
      key={orderId+'-'+pickerRevision}

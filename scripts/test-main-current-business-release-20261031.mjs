@@ -87,6 +87,7 @@ const tests=[
  'scripts/test-return-v2-unified-line-evidence-20261114.mjs',
  'scripts/test-return-v2-unified-posting-prototype-20261114.mjs',
  'scripts/test-return-v2-unified-finance-20261114.mjs',
+ 'scripts/test-movement-recovery.mjs',
 ]
 let completed=0
 const started=Date.now()

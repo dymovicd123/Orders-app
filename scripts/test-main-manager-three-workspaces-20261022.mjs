@@ -36,7 +36,7 @@ const orderCreation = readFileSync('src/features/orders/orderCreationActions.ts'
 const gate = app.slice(app.indexOf('const syncSectorFromHash = () => {'), app.indexOf('window.addEventListener(\'hashchange\', syncSectorFromHash)'))
 assert(gate.includes('!canOpenWorkspaceSector(authUser.role, nextSector)'), 'Deep links are not checked against authenticated role')
 assert(gate.includes('window.history.replaceState(') && gate.includes('#orders'), 'Forbidden hash must be replaced with orders, without a back-loop')
-assert(app.includes('[authUser?.id, authUser?.role, authUser?.mustChangePassword,isTargetOnly,wholesaleAuthorized,wholesaleOnly]'), 'Role changes must recheck navigation')
+assert(app.includes('[authUser?.id, authUser?.role, authUser?.employeeRole, authUser?.managerId, authUser?.mustChangePassword,isTargetOnly,wholesaleAuthorized,wholesaleOnly]'), 'Role changes must recheck navigation')
 assert(gate.includes("if(wholesaleOnly&&!['wholesale','wholesale-editor','workshop'].includes(rawHash))"), 'Wholesale-only users must stay in allowed views')
 assert(gate.includes('wholesaleHash && !wholesaleAuthorized'), 'Unauthorized wholesale deep links must be denied')
 assert(app.includes('workspaceModules.filter((module) => wholesaleMenu(module.id)&&canSeeWorkspaceMenuItem(accessRole, module.id))'), 'Sidebar must use shared role policy')

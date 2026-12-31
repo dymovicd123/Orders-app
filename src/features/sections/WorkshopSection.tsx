@@ -1,5 +1,7 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {CompareTable} from '../../components/mobile/CompareTable'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import {MobileFold,usePhone} from '../../components/mobile/MobileWorkspace'
 import { LinkedTableScroll } from '../../components/tables/LinkedTableScroll'
 import { WorkshopSettlementsPanel } from '../workshop/WorkshopSettlementsPanel'
 
@@ -8,6 +10,8 @@ type WorkshopChannel = 'regular' | 'kaspi' | 'wholesale' | 'settlements'
 type WorkshopPanel = 'orders' | 'invoice'
 
 export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
+  const phone=usePhone()
+  const [expandedTask,setExpandedTask]=useState<number|null>(null)
   const {
     activeWorkshopTasks,
     applyWorkshopPeriodPreset,
@@ -199,7 +203,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           <div className="card-label">Цех</div>
           <div className="card-meta">Рабочая очередь производства и накладные — отдельно для обычных заказов и Kaspi магазина.</div>
         </div>
-        <span className={`workshop-load-state ${workshopBusy ? 'is-busy' : ''}`}>{workshopBusy ? 'Обновление…' : 'Данные актуальны'}</span>
+        <span className={`workshop-load-state ${workshopBusy ? 'is-busy' : ''}`}>{ctx.workshopFailure?'Ошибка обновления':workshopBusy||ctx.stale?'Обновление…':'Данные актуальны'}</span>
       </div>
 
       <div className="workshop-channel-tabs" hidden={!!ctx.wholesaleOnly} style={ctx.wholesaleOnly?{display:"none"}:undefined} role="tablist" aria-label="Тип заказов цеха">
@@ -208,7 +212,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           className={`workshop-channel-tab ${workshopChannel === 'regular' ? 'is-active' : ''}`}
           onClick={() => changeChannel('regular')}
         >
-          <span>Обычные заказы</span>
+          <span>{phone?'Розница':'Обычные заказы'}</span>
           <small>Основная очередь цеха</small>
         </button>
         <button
@@ -216,23 +220,28 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           className={`workshop-channel-tab is-kaspi ${workshopChannel === 'kaspi' ? 'is-active' : ''}`}
           onClick={() => changeChannel('kaspi')}
         >
-          <span>Kaspi магазин</span>
+          <span>{phone?'Kaspi':'Kaspi магазин'}</span>
           <small>Отдельная приоритетная очередь</small>
         </button>
-        {ctx.wholesalePreview && <button type="button" className={'workshop-channel-tab '+(workshopChannel === 'wholesale' ? 'is-active' : '')} onClick={() => changeChannel('wholesale')}><span>Оптовые заказы</span></button>}
+        {ctx.wholesalePreview && <button type="button" className={'workshop-channel-tab '+(workshopChannel === 'wholesale' ? 'is-active' : '')} onClick={() => changeChannel('wholesale')}><span>{phone?'Оптовка':'Оптовые заказы'}</span></button>}
         {canSeeSettlements && <button type="button" className={'workshop-channel-tab is-settlements ' + (workshopChannel === 'settlements' ? 'is-active' : '')} onClick={() => changeChannel('settlements')} aria-pressed={workshopChannel === 'settlements'}>
-          <span>Расчёты с Цехом {unpricedCount !== null && unpricedCount > 0 ? <em className="ws-unpriced-tab-count">{unpricedCount} без цены</em> : null}</span>
+          <span>{phone?'Расчёты':'Расчёты с Цехом'} {unpricedCount !== null && unpricedCount > 0 ? <em className="ws-unpriced-tab-count">{unpricedCount} без цены</em> : null}</span>
           <small>Готовые изделия, выплаты и долги</small>
         </button>}
       </div>
 
       {canReviewUnpriced && unpricedCount !== null && unpricedCount > 0 ? (
         <div className="ws-unpriced-attention" role="status">
+          {phone ? <>
+            <button className="secondary compact" type="button" onClick={showUnpricedQueue}>Без себестоимости · {unpricedCount} →</button>
+            <details><summary>Почему нужна цена</summary>До указания цены готовые изделия не входят в долг перед цехом.</details>
+          </> : <>
           <div>
             <strong>Не определена себестоимость: {unpricedCount} {unpricedCount === 1 ? 'позиция' : 'позиций'}</strong>
             <span>Готовые изделия пока не включены в задолженность перед цехом. Нужно назначить цену или проверить соответствие каталогу.</span>
           </div>
           <button className="secondary compact" type="button" onClick={showUnpricedQueue}>Разобрать позиции →</button>
+          </>}
         </div>
       ) : null}
       {canReviewUnpriced && unpricedReadError ? (
@@ -248,7 +257,10 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           openCatalogPrice={ctx.openWorkshopCatalogPrice} isAdmin={Boolean(ctx.isAdmin)}
           askActionConfirmation={ctx.askActionConfirmation}
           askActionTextPrompt={ctx.askActionTextPrompt}/>
-      ) : <>
+      ) : phone&&(ctx.stale||ctx.workshopFailure||workshopBusy)?<div role="status" className="mobile-read">
+        {ctx.workshopFailure?<button className="secondary" type="button" onClick={ctx.retryRead}>Повторить загрузку очереди</button>:'Обновляем очередь…'}
+      </div>: <>
+      {phone&&workshopChannel==='kaspi'&&<p>Срочные позиции Kaspi — во вкладке «Заказы». Для печати откройте «Накладная».</p>}
       <div className="workshop-section-tabs" role="tablist" aria-label="Раздел цеха">
         <button type="button" className={workshopPanel === 'orders' ? 'is-active' : ''} onClick={openOrders}>Заказы</button>
         <button type="button" className={workshopPanel === 'invoice' ? 'is-active' : ''} onClick={openInvoice}>Накладная</button>
@@ -277,6 +289,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
               </div>
             </div>
 
+            <MobileFold title={workshopFilters.q||workshopFilters.period!=='all'?'Поиск и период · фильтр':'Поиск и период'}>
             <div className="workshop-control-row">
               <label className="workshop-search-field">
                 <span>Поиск</span>
@@ -338,6 +351,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
                 </label>
               </div>
             ) : null}
+            </MobileFold>
           </section>
 
           <div className="workshop-list-head">
@@ -360,10 +374,13 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
               </thead>
               <tbody>
                 {visibleWorkshopTasks.length ? visibleWorkshopTasks.map((task: any) => (
-                  <tr className={`${task.urgent ? 'is-urgent' : ''} ${task.comment ? 'has-comment' : ''}`.trim()} key={`workshop-task-${task.id}`}>
+                  <tr data-open={expandedTask===task.id} className={`${task.urgent ? 'is-urgent' : ''} ${task.comment ? 'has-comment' : ''}`.trim()} key={`workshop-task-${task.id}`}>
                     <td>
                       <div className="order-cell-stack workshop-order-ref">
                         <strong>{task.externalOrderId}</strong>
+                        {phone&&<button className="mobile-task-expand" type="button" aria-expanded={expandedTask===task.id} onClick={()=>setExpandedTask(expandedTask===task.id?null:task.id)}>
+                          {expandedTask===task.id?'Свернуть':'Клиент и действия'}
+                        </button>}
                         {task.customerRefused ? <span className="status-pill status-warning" title="Клиентская покупка отменена; цеховое задание и расчёт с цехом сохранены.">Отказ клиента · работа цеха сохранена</span> : null}
                         <span>{formatDateShort(task.orderDate)}</span>
                         <span>{task.managerName || '—'}</span>
@@ -540,7 +557,7 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
           </div>
 
           <div className="table-shell workshop-invoice-table-shell">
-            <table className="data-table workshop-simple-invoice-table">
+            <CompareTable className="data-table mobile-metrics workshop-simple-invoice-table">
               <thead>
                 <tr>
                   <th>Изделие</th>
@@ -554,18 +571,18 @@ export function WorkshopSection({ ctx }: { ctx: SectionContext }) {
               <tbody>
                 {workshopInvoiceRows.length ? workshopInvoiceRows.map((row: any) => (
                   <tr className={`${row.isSpecialOrder ? 'is-special-order' : ''} ${row.priority === 0 ? 'is-urgent' : row.priority === 1 ? 'has-comment' : ''}`.trim()} key={row.key}>
-                    <td><strong>{row.productName}</strong></td>
-                    <td>{row.characteristics || '—'}</td>
-                    <td>{row.quantity} шт.</td>
-                    <td>{workshopInvoiceIsKaspi ? getWorkshopInvoiceDeadlineLabel(row) : getWorkshopInvoiceImportanceLabel(row)}</td>
-                    <td>{row.comment || '—'}</td>
-                    <td>{row.orderRef || '—'}</td>
+                    <td data-metric="Изделие"><strong>{row.productName}</strong></td>
+                    <td data-metric="Характеристики">{row.characteristics || '—'}</td>
+                    <td data-metric="Кол-во">{row.quantity} шт.</td>
+                    <td data-metric={workshopInvoiceIsKaspi ? 'Срок' : 'Срочность'}>{workshopInvoiceIsKaspi ? getWorkshopInvoiceDeadlineLabel(row) : getWorkshopInvoiceImportanceLabel(row)}</td>
+                    <td data-metric="Комментарий">{row.comment || '—'}</td>
+                    <td data-metric="Заказ">{row.orderRef || '—'}</td>
                   </tr>
                 )) : (
                   <tr><td colSpan={6} className="empty-state">{workshopChannel === 'kaspi' ? 'Нет активных позиций Kaspi магазина за выбранный период.' : 'Нет позиций для накладной.'}</td></tr>
                 )}
               </tbody>
-            </table>
+            </CompareTable>
           </div>
         </>
       )}

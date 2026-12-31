@@ -1,5 +1,9 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
-import {useEffect,useState} from 'react'
+import {ClientLookup} from '../../components/mobile/ClientLookup'
+import {useStepBack,setHistoryStep} from '../../components/mobile/orderHistory'
+import {MobileFold,usePhone} from '../../components/mobile/MobileWorkspace'
+import {readDraft,saveDraft} from '../../components/mobile/orderDraft'
+import {useEffect,useState,useRef} from 'react'
 import {CreativePicker} from '../target/CreativePicker'
 import type {Promotion} from '../../../shared/promotions'
 import { DeliveryExpenseFields } from '../orders/DeliveryExpenseFields'
@@ -50,6 +54,35 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     updateCreatePayment,
   } = ctx
 
+  const phone=usePhone()
+  const [issue,setIssue]=useState('')
+  const [volatile,setVolatile]=useState(false)
+  const saving=useRef(false)
+  const [resume,setResume]=useState(()=>readDraft(ctx.draftUserId,wholesaleMode))
+  const [mobileStep,setMobileStep]=useState(resume?.step||1)
+  const initialDraft=useRef(createDraft)
+  useEffect(()=>{
+    if(!phone || (initialDraft.current===createDraft&&!resume) || orderBusy)return
+    setVolatile(!saveDraft(ctx.draftUserId,wholesaleMode,createDraft,mobileStep))
+  },[ctx.draftUserId,createDraft,mobileStep,wholesaleMode,orderBusy])
+  useStepBack(setMobileStep)
+  function goStep(step:number){
+    setIssue('')
+    if(phone&&step>mobileStep){
+      const error=!createDraft.customerName?.trim()?'Укажите имя клиента':!/\d/.test(createDraft.customerPhone||'')?'Укажите телефон':
+        !wholesaleMode&&!createDraft.managerId?'Выберите менеджера':!wholesaleMode&&!createDraft.creativeChoice?'Укажите крео, «Без таргета» или «Неизвестно»':
+        step>2&&!actualItems.length?'Добавьте товар':step===4&&createPricing?.blockers?.some(b=>['overpayment','invalid_payment'].includes(b.code))?'Проверьте способ и сумму каждой оплаты':''
+      if(error){
+        setIssue(error)
+        if(step>mobileStep+1)goToProblem(error==='Добавьте товар'?2:error.startsWith('Проверьте')?3:1)
+        return
+      }
+    }
+    goToProblem(step)
+  }
+  function goToProblem(step:number){
+    setHistoryStep(step,mobileStep)
+    setMobileStep(step);requestAnimationFrame(()=>document.querySelector('.mobile-create-steps')?.scrollIntoView({block:'start',behavior:'auto'}))}
   const [workshopOpen,setWorkshopOpen]=useState(false)
   const [manualSource,setManualSource]=useState<ManualSource>('workshop')
   const [manualPreset,setManualPreset]=useState<ManualOrderPreset|null>(null)
@@ -69,7 +102,13 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     const timer=setTimeout(()=>setNotice(null),2200)
     return ()=>clearTimeout(timer)
   },[notice])
-  const notify=(message:string)=>setNotice({message,id:Date.now()})
+  const [browse,setBrowse]=useState(false)
+  function showBasket(){
+    setBrowse(false)
+    if(window.matchMedia('(max-width:820px)').matches)requestAnimationFrame(()=>
+      document.querySelector('.mobile-create-steps')?.scrollIntoView({block:'start',behavior:'instant'}))
+  }
+  const notify=(message:string)=>{setNotice({message,id:Date.now()});showBasket()}
   const deliveryTotal=(createDraft.deliveryExpenses||[]).reduce((sum:number,row:any)=>sum+(Number(row.amount)||0),0)
   const actualItems=createDraft.items.filter((item:any)=>item.catalogVariantId||String(item.productName||'').trim())
   const [editingIndex,setEditingIndex]=useState<number|null>(null)
@@ -103,7 +142,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     setCreateDraft((current:any)=>({...current,items:[...current.items.filter((old:any)=>old.catalogVariantId||String(old.productName||'').trim()),...items]}))
     notify('Добавлено позиций в цех: '+items.length);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null)
   }
-  const chooseVariant=(choice:OrderPickerChoice,source:SourceKey|'workshop',fields:any,insufficient:boolean)=>{
+  const chooseVariant=(choice:OrderPickerChoice,source:SourceKey|'workshop',fields:any,insufficient:boolean,keepPicking=false)=>{
     const previous=editingIndex===null?null:createDraft.items[editingIndex]
     const own=previous&&Number(previous.catalogVariantId)===choice.variantId&&previous.sourceType===source
       ?Math.max(0,Number(previous.quantity)||0):0
@@ -134,12 +173,16 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
         ?current.items.map((existing:any,index:number)=>index===editingIndex?item:existing)
         :[...current.items.filter((existing:any)=>existing.catalogVariantId||String(existing.productName||'').trim()),item],
     }))
-    notify(editingIndex===null?'Товар добавлен в заказ':'Позиция обновлена')
+    if(keepPicking&&phone&&editingIndex===null){
+      setBrowse(true)
+      setNotice({message:choice.productName+' · '+choice.size+' добавлен в заказ',id:Date.now()})
+    }else notify(editingIndex===null?'Товар добавлен в заказ':'Позиция обновлена')
     setEditingIndex(null)
   }
 
   return (
-    <article className="card wide sector-orders" id={wholesaleMode ? 'wholesale-create' : 'create'} style={{ ...sectorStyle('orders'), ...orderPanelStyle(wholesaleMode ? 'wholesale-create' : 'create') }}>
+    <article className="card wide sector-orders mobile-create-workspace" data-mobile-step={mobileStep} id={wholesaleMode ? 'wholesale-create' : 'create'} style={{ ...sectorStyle('orders'), ...orderPanelStyle(wholesaleMode ? 'wholesale-create' : 'create') }}>
+              <div className="mobile-create-steps">{resume&&<div className="mobile-resume" role="status">Черновик восстановлен<button type="button" disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>{if(!confirm("Очистить данные и начать заново?"))return;resetCreateOrderDraft();setResume(null);goStep(1);setPickerRevision(x=>x+1)}}>Начать заново</button></div>}{volatile&&<strong role="alert">Память недоступна. Оставьте форму открытой.</strong>}<div className="mobile-create-title"><strong>{wholesaleMode?'Новый оптовый заказ':'Новый заказ'}</strong><span>Шаг {mobileStep} из 4</span></div><div className="mobile-create-progress" role="group" aria-label="Шаги создания заказа">{['Клиент','Товары','Оплата','Проверка'].map((label,i)=><button type="button" key={label} aria-current={mobileStep===i+1?'step':undefined} disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(i+1)}><span>{i+1}</span>{label}</button>)}</div></div>
               <div className="create-hero">
                 <div>
                   <div className="card-label">{wholesaleMode ? 'Новый оптовый заказ' : 'Новый заказ'}</div>
@@ -161,7 +204,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 </div>
               </div>
     
-              <section className="order-step-card" id="sale-client-details">
+              <section className="order-step-card" data-create-step="1" id="sale-client-details">
                 <div className="order-step-head">
                   <div className="order-step-index">1</div>
                   <div>
@@ -169,6 +212,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                     <p>Основные данные заказа. Итоговая цена теперь складывается из цен товарных позиций.</p>
                   </div>
                 </div>
+                {phone&&ctx.clientSearch&&!wholesaleMode&&<ClientLookup request={apiFetch} apply={item=>setCreateDraft(d=>({...d,customerName:item.name||'',customerPhone:item.phone||'',city:item.city||d.city}))}/>}
                 <div className="form-grid edit-grid">
                   <label>
                     <span>Дата</span>
@@ -196,7 +240,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   <label>
                     <span>Телефон клиента <b className="required-mark">*</b></span>
                     <input
-                      type="tel" required value={createDraft.customerPhone}
+                      type="tel" inputMode="tel" required value={createDraft.customerPhone}
                       onChange={(event) => updateCreateDraft('customerPhone', event.target.value)}
                       placeholder="Например: +7 777 123 45 67"
                     />
@@ -220,15 +264,16 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       options={suggestionValues.deliveryTypes}
                     />
                   </label>
+                  <MobileFold title="Комментарий и план оплаты" initial={!!(createDraft.comment||createDraft.orderPaymentMethod)}>
                   <label>
-                    <span>Способ оплаты заказа</span>
+                    <span>Планируемый способ оплаты</span>
                     <SmartPickerInput
                       value={createDraft.orderPaymentMethod}
                       onChange={(value) => updateCreateDraft('orderPaymentMethod', value)}
                       placeholder="Как клиент будет оплачивать заказ"
                       strictOptions options={suggestionValues.paymentMethods}
                     />
-                    <small>Выберите способ, которым клиент будет оплачивать заказ.</small>
+                    <small>Оплату внесите на шаге «Оплата». Здесь указывается только намерение клиента.</small>
                   </label>
                   <label className="wide-field">
                     <span>Комментарий</span>
@@ -238,10 +283,10 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       placeholder="Необязательно: адрес, пожелание, уточнение"
                     />
                   </label>
+                  </MobileFold>
                 </div>
               </section>
-    
-              <section className="order-step-card">
+              <section className="order-step-card" data-create-step="2">
                 <div className="order-step-head order-step-head-split">
                   <div className="order-step-head-main">
                     <div className="order-step-index">2</div>
@@ -252,10 +297,14 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                   
                 </div>
-                <div className="main-sale-workspace">
+                {phone&&notice&&<div className="phone-read" role="status">✓ {notice.message}</div>}<div className="main-sale-workspace" data-basket={actualItems.length>0&&!browse&&editingIndex===null&&!pickerPending}>
+                  {actualItems.length>0&&editingIndex===null&&<button type="button" className="secondary mobile-basket-toggle"
+                    disabled={pickerPending} onClick={()=>{setBrowse(!browse);if(browse)showBasket()}}>
+                    {browse?'← В заказ · '+actualItems.length:'+ Добавить ещё товар'}
+                  </button>}
                   <div className="main-sale-picker-pane">
                     {!wholesaleMode&&promotionError&&<p className="mini-panel-note" role="status">{promotionError}</p>}
-                    <MainClothingSourcePicker promotions={wholesaleMode?[]:promotions} key={pickerRevision} wholesaleMode={wholesaleMode} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
+                    <MainClothingSourcePicker promotions={wholesaleMode?[]:promotions} key={pickerRevision} allowNextSize={phone} wholesaleMode={wholesaleMode} allocated={allocated} onCommit={chooseVariant} onManual={startManual}
                       onVariantsLoaded={setCatalogChoices}
                       onPendingChange={setPickerPending}
                       editing={editingIndex===null||!createDraft.items[editingIndex]?null:{index:editingIndex,item:createDraft.items[editingIndex]}}
@@ -300,7 +349,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       {item.workshopComment&&item.sourceType==='workshop'&&<p className="main-basket-comment">Цеху: {item.workshopComment}</p>}
                       <div className="main-basket-actions">
                         <button type="button" className="secondary compact" onClick={()=>{
-                          if(item.catalogVariantId)setEditingIndex(index)
+                          if(item.catalogVariantId){setEditingIndex(index);goStep(2)}
                           else editManual(index)
                         }}>Изменить товар</button>
                         <button type="button" className="ghost danger compact" onClick={()=>{removeCreateItem(index);setEditingIndex(null)}}>Убрать</button>
@@ -316,7 +365,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                   <button type="button" className="primary" style={{width:'100%'}}
                     disabled={editingIndex!==null||pickerPending}
-                    onClick={()=>document.getElementById('sale-payments')?.scrollIntoView({behavior:'smooth',block:'start'})}>
+                    onClick={()=>{if(window.matchMedia('(max-width:820px)').matches)goStep(3);else document.getElementById('sale-payments')?.scrollIntoView({behavior:'smooth',block:'start'})}}>
                     Перейти к оплатам
                   </button>
                   </aside>
@@ -324,7 +373,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 
               </section>
     
-              <section className="order-step-card" id="sale-payments">
+              <section className="order-step-card" data-create-step="3" id="sale-payments">
                 <div className="order-step-head order-step-head-split">
                   <div className="order-step-head-main">
                     <div className="order-step-index">3</div>
@@ -333,6 +382,11 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       <p>Можно добавить несколько способов оплаты, включая КАСПИ МАГАЗИН. Неоплаченная часть останется в долге.</p>
                     </div>
                   </div>
+                  {phone&&<div className="phone-read" aria-live="polite">
+                    <span>Заказ <b>{createPricing?.totalAmount===null?'—':formatMoney(createTotals.totalAmount)}</b></span>
+                    <span>Получено <b>{formatMoney(createTotals.receivedAmount)}</b></span>
+                    <span>Долг <b>{createPricing?.debtAmount===null?'—':formatMoney(createTotals.debtAmount)}</b></span>
+                  </div>}
                   <button className="secondary compact" type="button" onClick={addCreatePayment}>+ Добавить оплату</button>
                 </div>
                 <div className="stack">
@@ -340,24 +394,32 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                       <div className="mini-item order-payment-card" key={`create-payment-${index}`}>
                         <div className="mini-item-head"><strong>Оплата {index + 1}</strong><button className="ghost danger compact" type="button" onClick={() => removeCreatePayment(index)}>Удалить</button></div>
                         <div className="subgrid order-payment-grid">
-                          <label><span>Дата</span><input type="date" value={payment.paymentDate} onChange={(event) => updateCreatePayment(index, 'paymentDate', event.target.value)} /></label>
-                          <label><span>Способ оплаты</span><SmartPickerInput value={payment.method} onChange={(value) => updateCreatePayment(index, 'method', value)} placeholder="Выберите способ" strictOptions options={suggestionValues.paymentMethods} /></label>
-                          <label><span>Сумма</span><FriendlyNumberInput type="number" min="0" value={payment.amount ?? 0} onChange={(event) => updateCreatePayment(index, 'amount', Number(event.target.value))} /></label>
+                          <label><span>Дата</span><input aria-label={'Дата оплаты '+(index+1)} type="date" value={payment.paymentDate} onChange={(event) => updateCreatePayment(index, 'paymentDate', event.target.value)} /></label>
+                          <label><span>Способ оплаты</span>{phone?<select aria-label={'Способ оплаты '+(index+1)} value={payment.method||''} onChange={e=>updateCreatePayment(index,'method',e.target.value)}><option value="">Выберите</option>{suggestionValues.paymentMethods.map(v=><option key={v}>{v}</option>)}</select>:<SmartPickerInput value={payment.method} onChange={(value) => updateCreatePayment(index, 'method', value)} placeholder="Выберите способ" strictOptions options={suggestionValues.paymentMethods} />}</label>
+                          <label><span>Полученная сумма</span><FriendlyNumberInput aria-label={'Полученная сумма '+(index+1)} type="number" min="0" value={payment.amount ?? 0} onChange={(event) => updateCreatePayment(index, 'amount', Number(event.target.value))} /></label>
+                          {phone&&payment.method&&!Number(payment.amount)&&<p role="status">Сумма не введена. Оплата не учтена.</p>}
+                          {phone&&createTotals.debtAmount>0&&payment.method&&<button className="secondary" type="button" onClick={()=>updateCreatePayment(index,'amount',Number(payment.amount||0)+Number(createTotals.debtAmount))}>Внести остаток · {formatMoney(createTotals.debtAmount)}</button>}
                         </div>
                       </div>
                     ))}
                   </div>
               </section>
-              <section className="order-step-card">
+              <section className="order-step-card" data-create-step="3">
+                <MobileFold title={deliveryTotal?'Расход на доставку · '+formatMoney(deliveryTotal):'Добавить расход на доставку'} initial={deliveryTotal>0}>
                 <DeliveryExpenseFields step={4} entries={createDraft.deliveryExpenses||[]} methods={suggestionValues.paymentMethods}
                   defaultDate={createDraft.orderDate} disabled={orderBusy}
                   onChange={entries=>updateCreateDraft('deliveryExpenses',entries)}/>
+                </MobileFold>
               </section>
-              <section className="order-step-card">
+              <section className="order-step-card" data-create-step="4">
                 <div className="order-step-head">
                   <div className="order-step-index">5</div>
                   <div>
                     <h3>Проверка заказа</h3>
+                    <div className="mobile-order-review"><strong>{createDraft.customerName} · {createDraft.customerPhone}</strong>
+                      <span>{[createDraft.city,createDraft.deliveryType,createDraft.orderDate].filter(Boolean).join(' · ')}</span>
+                      <div className="phone-buttons"><button className="secondary compact" type="button" disabled={orderBusy} onClick={()=>goStep(1)}>Данные</button><button className="secondary compact" type="button" disabled={orderBusy} onClick={()=>goStep(3)}>Оплата</button></div>
+                    </div>
                     <p>Перед сохранением сверьте цены позиций и оплаты. Итог заказа и долг рассчитываются автоматически.</p>
                   </div>
                 </div>
@@ -419,7 +481,13 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
     
                 {createPricing?.status === 'blocked' ? (
                   <div className="order-manager-required" role="alert">
-                    Перед сохранением проверьте отмеченные цены позиций и оплаты. Цена продажи обязательна для каждой заполненной позиции.
+                    {(createPricing.blockers || []).map((blocker:any, index:number) => <div key={index}>{
+                      blocker.code === 'invalid_payment' ? 'Оплата '+(Number(blocker.paymentIndex)+1)+': укажите корректную сумму и выберите способ оплаты из справочника.'
+                        : blocker.code === 'overpayment' ? 'Сумма оплат превышает итог заказа.'
+                        : blocker.code === 'empty_items' ? 'Добавьте хотя бы один товар.'
+                        : blocker.code === 'invalid_quantity' ? 'Позиция '+(Number(blocker.itemIndex)+1)+': проверьте количество.'
+                        : 'Позиция '+(Number(blocker.itemIndex)+1)+': проверьте цену продажи.'
+                    }</div>)}
                   </div>
                 ) : null}
 
@@ -432,13 +500,18 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 <div className="actions order-create-actions form-bottom-actions">
                   <button
                     className="primary"
-                    onClick={()=>void createOrderFromDraft()}
+                    onClick={async()=>{
+                      if(saving.current||orderBusy)return
+                      if(phone&&createTotals.debtAmount>0&&!confirm('После сохранения останется долг '+formatMoney(createTotals.debtAmount)+'. Сохранить заказ?'))return
+                      saving.current=true
+                      try{await createOrderFromDraft()}finally{saving.current=false}
+                    }}
                     disabled={(wholesaleMode && !wholesaleCreateEnabled) || orderBusy || (!wholesaleMode && !Number(createDraft.managerId || 0)) || !String(createDraft.customerName || '').trim() || !/\d/.test(String(createDraft.customerPhone || '')) || (!wholesaleMode&&!createDraft.creativeChoice) || editingIndex!==null || pickerPending || workshopOpen}
                     title={wholesaleMode && !wholesaleCreateEnabled ? 'Создание оптовых заказов пока недоступно' : !wholesaleMode && !Number(createDraft.managerId || 0) ? 'Сначала выберите менеджера' : !String(createDraft.customerName || '').trim() ? 'Укажите имя клиента' : !/\d/.test(String(createDraft.customerPhone || '')) ? 'Укажите номер телефона клиента' : !wholesaleMode&&!createDraft.creativeChoice ? 'Выберите крео или рекламный источник' : undefined}
                   >
                     {orderBusy ? 'Создаю...' : 'Сохранить заказ'}
                   </button>
-                  <button className="secondary" type="button" onClick={()=>{setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);resetCreateOrderDraft()}}>
+                  <button className="secondary" type="button" disabled={orderBusy} onClick={()=>{if(phone&&!confirm("Очистить введённые данные?"))return;setEditingIndex(null);setPickerPending(false);setPickerRevision(x=>x+1);setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null);setNotice(null);goStep(1);setResume(null);resetCreateOrderDraft()}}>
                     Очистить форму
                   </button>
                   <button className="secondary back-action" type="button" onClick={() => setOrderPanel(wholesaleMode ? 'wholesale-list' : 'list')} disabled={orderBusy}>
@@ -446,6 +519,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                   </button>
                 </div>
               </section>
+              <div className="mobile-create-footer">{issue&&<strong role="alert" className="phone-step-error">{issue}</strong>}<div><small>Итого</small><strong>{createPricing?.totalAmount===null?'—':formatMoney(createTotals.totalAmount)}</strong></div>{mobileStep>1&&<button type="button" className="secondary" disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(mobileStep-1)}>Назад</button>}{mobileStep<4&&<button type="button" className="primary" disabled={orderBusy||pickerPending||editingIndex!==null||workshopOpen} onClick={()=>goStep(mobileStep+1)}>Далее</button>}</div>
               {workshopOpen&&<MainWorkshopOrderModal
                 initial={workshopEditing===null?null:createDraft.items[workshopEditing]}
                 source={manualSource}
@@ -455,7 +529,7 @@ export function CreateOrderSection({ ctx }: { ctx: SectionContext }) {
                 promotions={wholesaleMode?[]:promotions}
                 onClose={()=>{setWorkshopOpen(false);setWorkshopEditing(null);setManualPreset(null)}}
                 onSave={saveWorkshop} onSaveMany={workshopEditing===null?saveWorkshopMany:undefined}/>}
-              {notice&&<div className="main-sale-toast" role="status" aria-live="polite" key={notice.id}>
+              {notice&&!phone&&<div className="main-sale-toast" role="status" aria-live="polite" key={notice.id}>
                 <span aria-hidden="true">✓</span>{notice.message}
               </div>}
             </article>

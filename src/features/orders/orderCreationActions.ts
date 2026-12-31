@@ -1,3 +1,4 @@
+import {clearDraft} from '../../components/mobile/orderDraft'
 import type { Dispatch, SetStateAction } from 'react'
 import type { AppSector, AuthUser, CatalogResponse, EditorDraft, EditorItem, EditorPayment, OrderPanel, OrderRecord, ReferenceData } from '../../app/types'
 import {
@@ -221,6 +222,7 @@ export function createOrderCreationActions({
   }
 
   function resetCreateOrderDraft() {
+    if(authUser) clearDraft(authUser.id,orderPanel==='wholesale-create')
     setCreateDraft(createOrderDraftWithDefaultManager())
   }
 

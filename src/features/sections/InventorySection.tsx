@@ -1,3 +1,6 @@
+import '../../styles/196-mobile-warehouse-20261117.css'
+import { useDesign } from '../../design/Workspace'
+import { useStockReturn } from '../../design/Stock'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { selectStockOverviewModels } from '../inventory/stockOverviewSelectors'
 import { loadOperationStockSources } from '../inventory/loadOperationStockSources'
@@ -281,6 +284,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     source: 'warehouse' | 'boutique'; status: 'loading' | 'ready' | 'error'
   } | null>(null)
   const simpleStockSourceRequestRef = useRef(0)
+  const [mobileWarehouseMore,setMobileWarehouseMore]=useState(false)
   const [stockOverviewRetryBusy, setStockOverviewRetryBusy] = useState(false)
   const [simpleStockSearch, setSimpleStockSearch] = useState('')
   const [simpleStockAvailabilityFilter, setSimpleStockAvailabilityFilter] = useState<'all' | 'withStock'>('withStock')
@@ -1869,24 +1873,19 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
   // Separate unsaved movement drafts by operation and physical location. Switching
   // Warehouse/Boutique must not turn into a destructive reset of entered counts.
   // This cache is UI-only; nothing is posted until the employee confirms.
-  const operationSourceDraftsRef = useRef<Record<string, { items: any[]; comment: string }>>({})
+  const fallbackDrafts = useRef<Record<string,{items:any[];comment:string}>>({})
+  const operationSourceDraftsRef = ctx.movementBackup?.parked ?? fallbackDrafts
   const operationDraftKey = (mode: string, source: string) => mode + ':' + source
 
   const changeInventoryOperationSource = (nextSource: 'warehouse' | 'boutique') => {
-    setInventoryDraft((current: any) => {
-      if (current.source === nextSource) return current
-      operationSourceDraftsRef.current[operationDraftKey(current.movementType, current.source)] = {
-        items: current.items, comment: current.comment,
-      }
-      const prior = operationSourceDraftsRef.current[operationDraftKey(current.movementType, nextSource)]
-      return {
-        ...current,
-        source: nextSource,
-        targetSource: current.targetSource === nextSource ? (nextSource === 'warehouse' ? 'boutique' : 'warehouse') : current.targetSource,
-        items: prior?.items || [createEmptyInventoryItem()],
-        comment: prior?.comment || '',
-      }
-    })
+    const current = inventoryDraft
+    if (current.source === nextSource) return
+    const prior = operationSourceDraftsRef.current[operationDraftKey(current.movementType,nextSource)]
+    operationSourceDraftsRef.current = {
+      [operationDraftKey(current.movementType,current.source)]:{items:current.items,comment:current.comment},
+    }
+    setInventoryDraft({...current,source:nextSource,targetSource:current.source,
+      items:prior?.items || [createEmptyInventoryItem()],comment:prior?.comment || ''})
   }
 
   const swapInventoryTransferDirection = () => {
@@ -2033,6 +2032,10 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     </div>
   )
 
+  const {inventory: stockDesign} = useDesign()
+  const stockB = stockDesign && ['overview','movement','history'].includes(inventoryPanel)
+  const stockReturn = useStockReturn(stockB && activeSector==='inventory', inventoryPanel, simpleStockOpenProductKey, simpleStockSource,
+    openSimpleStockProduct, () => openInventoryPanel('overview'), () => setSimpleStockDetail(null), !!simpleStockDetail)
   const inventoryModuleVisible = activeSector === 'inventory'
 
   // Step 190.6E: these legacy controller hook values are intentionally retained to preserve accepted hook order;
@@ -2198,14 +2201,17 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
     (row: any) => row.source === simpleStockSource && row.data?.ok === true
   ) && (simpleStockSourceRefresh?.source !== simpleStockSource || simpleStockSourceRefresh.status === 'ready')
 
+  const focusModel = stockB && inventoryPanel==='overview' && !!simpleStockOpenProductKey &&
+    simpleStockGroups.some(group=>'key' in group && group.key===simpleStockOpenProductKey) && simpleStockSnapshotReady
   return (
-    <section className="card wide sector-inventory unified-inventory" id="inventory" style={inventoryModuleVisible ? undefined : { display: 'none' }}>
-              <div className="inventory-compact-title">
+    <section className={stockB?'b-stock':'card wide sector-inventory unified-inventory'} data-panel={inventoryPanel} data-focused={focusModel||undefined} id="inventory" style={inventoryModuleVisible ? undefined : { display: 'none' }}>
+              {!stockB && <div className="inventory-compact-title">
                 <div className="card-label">Склад</div>
-              </div>
-
-              <div className="warehouse-w2-navigation" data-w2-human-warehouse="task-navigation" data-cleanup-navigation="true">
-                <div className="warehouse-w2-primary" aria-label="Разделы склада">
+              </div>}
+              {stockB && inventoryPanel==='history' && historyVariantFilter && simpleStockOpenProductKey &&
+                <button type="button" className="b-history-return" onClick={stockReturn.backFromHistory}>← {historyVariantFilter.productName} · К модели</button>}
+              <div className={stockB?'b-stock-nav':'warehouse-w2-navigation'} data-w2-human-warehouse="task-navigation" data-cleanup-navigation="true">
+                <div className={(stockB?'b-tabs b-stock-tabs':'warehouse-w2-primary')+(mobileWarehouseMore?' warehouse-mobile-expanded':'')} aria-label="Разделы склада">
                   {[
                     { value: 'overview' as const, label: 'Остатки', hint: 'Что сейчас есть на складе и в бутике' },
                     ...(isAdmin ? [{ value: 'catalog' as const, label: 'Товары', hint: 'Каталог, цвета, размеры и характеристики' }] : []),
@@ -2216,26 +2222,45 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
                     { value: 'statistics' as const, label: 'Статистика', hint: 'Популярность товаров, цветов и размеров' },
                     ...(isFinanceAdmin ? [{ value: 'reports' as const, label: 'Финансы склада', hint: 'Капитал, потенциальная выручка и замороженные средства' }] : []),
                   ].map((entry) => (
-                    <button key={entry.value} type="button" className={inventoryPanel === entry.value ? 'is-active' : ''} onClick={() => openInventoryPanel(entry.value)} title={entry.hint}>
-                      <strong>{entry.label}</strong>
+                    <button key={entry.value} data-warehouse-tab={entry.value} aria-pressed={inventoryPanel===entry.value} type="button" className={inventoryPanel === entry.value ? 'is-active' : ''} onClick={() => {openInventoryPanel(entry.value);setMobileWarehouseMore(false)}} title={entry.hint}>
+                      <strong>{entry.value==='stocktake'?'Ревизия':entry.value==='catalog'?'Каталог':entry.label}</strong>
+                      <small className="warehouse-choice-hint">{entry.hint}</small>
                       {entry.value === 'receiving' && warehousePhysicalReceivingCount > 0 ? <b className="warehouse-receiving-nav-count" aria-label={`${warehousePhysicalReceivingCount} товаров ждут приёмки`}>{warehousePhysicalReceivingCount}</b> : null}
                     </button>
                   ))}
+                  <button type="button" className="warehouse-mobile-more" aria-expanded={mobileWarehouseMore} onClick={()=>setMobileWarehouseMore(v=>!v)}><strong>{mobileWarehouseMore?'Свернуть':'Ещё на складе'}</strong></button>
                 </div>
+                {(mobileWarehouseMore||inventoryPanel==='overview')&&<div className={stockB?'b-shortcuts':'phone-operations'}>
+                  {([['arrival','Приход'],['transfer','Перемещение'],['writeoff','Списание'],['manual_set','Корректировка']] as const)
+                    .filter(([id])=>isAdmin||id!=='arrival').map(([id,label])=>
+                    <button type="button" className={stockB&&id==='arrival'?'b-primary':'secondary'} key={id} disabled={inventoryMovementBusy} onClick={async()=>{
+                      if(inventoryDraft.movementType!==id){
+                        if(ctx.movementBackup?.pending){openInventoryPanel('movement');setMobileWarehouseMore(false);return}
+                        if((inventoryArrivalSummary.rows||inventoryDraft.comment||inventoryDraft.items.some((i:any)=>i.variantId||i.touched))
+                          &&!await askActionConfirmation('Сменить операцию и очистить несохранённые количества?'))return
+                        clearInventoryMovementError()
+                        resetInventoryArrivalForm()
+                        selectInventoryOperationMode(id)
+                      }
+                      openInventoryPanel('movement')
+                      setMobileWarehouseMore(false)
+                    }}>{label}</button>)}
+                </div>}
                 {(warehousePendingIntakeCount > 0 || warehouseClarificationCount > 0) ? (
-                  <div className="warehouse-w2-secondary">
+                  <details className="warehouse-queues" open={inventoryPanel==='attention'||!window.matchMedia('(max-width:820px)').matches}><summary>Уточнения и учёт · {warehousePendingIntakeCount + warehouseClarificationCount}</summary><div className="warehouse-w2-secondary">
                     {warehousePendingIntakeCount > 0 ? <button type="button" className={`warehouse-w2-recovery warehouse-w3-intake ${inventoryPanel === 'attention' && attentionCategory === 'intake' ? 'is-active' : ''}`} onClick={() => { setAttentionCategory('intake'); openInventoryPanel('attention') }} title="Физически полученные вещи, по которым осталось завершить складской учёт">
                       <span>Завершить учёт</span><b>{warehousePendingIntakeCount}</b>
                     </button> : null}
                     {warehouseClarificationCount > 0 ? <button type="button" className={`warehouse-w2-recovery ${inventoryPanel === 'attention' && attentionCategory !== 'intake' ? 'is-active' : ''}`} onClick={() => { setAttentionCategory(Number(warehouseAttention?.counts?.handover || 0) > 0 ? 'handover' : 'identify'); openInventoryPanel('attention') }} title="Позиции, где нужно уточнить товар или фактическое движение">
                       <span>Нужно уточнить</span><b>{warehouseClarificationCount}</b>
                     </button> : null}
-                  </div>
+                  </div></details>
                 ) : null}
               </div>
 
               {isAdmin && inventoryPanel === 'receiving' ? <div style={inventoryPanelStyle('receiving')}>
                 <WarehouseReceivingWorkspace
+                  askConfirmation={askActionConfirmation}
                   mode={inventoryReceivingMode}
                   onModeChange={setInventoryReceivingMode}
                   returnInbox={returnPendingInbox}
@@ -2355,6 +2380,7 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
       })}
     
               {simpleStockSnapshotReady ? renderInventoryOverviewPanel({
+        stockB, stockReturn, focusModel,
         SmartPickerInput,
         applyQuickStocktake,
         cycleCountBusy,
@@ -2369,7 +2395,10 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
         isAdmin,
         openInventoryPanel,
         openOrderFromFinance,
-        openSimpleStockHistory,
+        openSimpleStockHistory: (detail: Parameters<typeof openSimpleStockHistory>[0]) => {
+          if (focusModel) stockReturn.fromModel()
+          openSimpleStockHistory(detail)
+        },
         openSimpleStockRowsDetail,
         productCategoryLabel,
         quickStocktakeBusy,
@@ -2640,7 +2669,9 @@ export function InventorySection({ ctx }: { ctx: SectionContext }) {
         visibleCatalogProducts
       })}
     
+              {inventoryPanel==='movement' && ctx.movementBackup?.notice && <div role="status" className="stocktake-inline-notice">{ctx.movementBackup.notice}</div>}
               {renderInventoryMovementPanel({
+        batchProgress:ctx.movementBackup?.pending,
         askActionConfirmation,
         onInlineArrivalVariant,
         onInlineCorrectionVariant,

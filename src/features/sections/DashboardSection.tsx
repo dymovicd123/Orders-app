@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {usePhone, SectionJump} from '../../components/mobile/MobileWorkspace'
 import { useMemo, useState } from 'react'
 import { formatLocalDateInput } from '../../app/utils'
 import '../../styles/dashboard-workshop-attention-r1.css'
@@ -145,19 +146,43 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
   const workshopAgeLimit = Number(dashboardInsights?.thresholds.workshopAgeLimit ?? 7)
   const workshopOrders = useMemo(() => buildWorkshopOrderCards(dashboardWorkshopWarnings), [dashboardWorkshopWarnings])
 
+  const phone=usePhone()
+  const quickActions=(<section className="mini-panel dashboard-actions-panel">
+          <div className="mini-panel-head">
+            <div>
+              <h3>Быстрые действия</h3>
+              <p className="mini-panel-note">Самые частые переходы без поиска по меню.</p>
+            </div>
+          </div>
+          <div className="dashboard-action-grid">
+            <button type="button" onClick={() => { setOrderPanel('create'); window.location.hash = '#orders' }}>Создать заказ</button>
+            <button type="button" onClick={() => { setOrderPanel('list'); window.location.hash = '#orders' }}>Список заказов</button>
+            <button type="button" onClick={() => window.location.hash = '#workshop'}>Цех</button>
+            {isAdmin ? (<>
+              <button type="button" onClick={() => { openInventoryPanel('movement'); window.location.hash = '#inventory' }}>Приход</button>
+              <button type="button" onClick={() => { setInventoryDraft((current) => ({ ...current, movementType: 'writeoff' })); openInventoryPanel('movement'); window.location.hash = '#inventory' }}>Списание</button>
+              <button type="button" onClick={() => { setInventoryDraft((current) => ({ ...current, movementType: 'transfer' })); openInventoryPanel('movement'); window.location.hash = '#inventory' }}>Перемещение</button>
+              <button type="button" onClick={() => { openInventoryPanel('catalog'); window.location.hash = '#inventory' }}>Товары</button>
+            </>) : null}
+            <button type="button" onClick={() => window.location.hash = '#reports'}>Отчёты</button>
+          </div>
+        </section>)
   return (
     <section className="card wide sector-overview dashboard-home" id="dashboard" style={sectorStyle('overview')}>
-      <div className="dashboard-hero">
+      {phone&&!dashboardInsights&&<div className="mobile-read" role="status">{busy?'Получаем показатели…':<button type="button" onClick={()=>void loadOverviewDashboard()}>Загрузить показатели</button>}</div>}
+      {(!phone||!!dashboardInsights)&&<>
+      <SectionJump sections={[[ "dashboard-month","За месяц" ],["dashboard-day","За день"],["dashboard-pace","Прогноз"]]} />
+      <div className="dashboard-hero" id="dashboard-month">
         <div>
           <div className="card-label">Инфопанель</div>
-          <h2>Дэшборд месяца</h2>
+          <h2>Итоги месяца</h2>
           <p>Главные цифры месяца и незавершённый цех. Просроченные и срочные заказы выносятся вперёд.</p>
         </div>
         <div className="dashboard-hero-actions">
           <span className="soft-badge">Этот месяц</span>
-          <button className="secondary compact" type="button" onClick={() => void loadOverviewDashboard()} disabled={busy}>
+          {!phone && <button className="secondary compact" type="button" onClick={() => void loadOverviewDashboard()} disabled={busy}>
             {busy ? 'Обновляю...' : 'Обновить'}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -175,7 +200,9 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
         <div className="summary-card warning-card"><span>Цех активные</span><strong>{dashboardSummary.workshopActiveTotal ?? workshopData?.activeCount ?? summary.workshop ?? 0}</strong></div>
       </div>
 
-      <section className="mini-panel dashboard-pace-panel">
+      </>}
+      {phone&&<details className="phone-list-summary"><summary>Быстрые действия</summary>{quickActions}</details>}
+      <section id="dashboard-pace" className="mini-panel dashboard-pace-panel">
         <div className="mini-panel-head">
           <div>
             <h3>Темп и прогноз</h3>
@@ -207,7 +234,7 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
         </>}
       </section>
 
-      <section className="mini-panel dashboard-daily-panel">
+      <section id="dashboard-day" className="mini-panel dashboard-daily-panel">
         <div className="mini-panel-head">
           <div>
             <h3>День работы</h3>
@@ -229,26 +256,7 @@ export function DashboardSection({ ctx }: { ctx: SectionContext }) {
       </section>
 
       <div className="dashboard-workspace">
-        <section className="mini-panel dashboard-actions-panel">
-          <div className="mini-panel-head">
-            <div>
-              <h3>Быстрые действия</h3>
-              <p className="mini-panel-note">Самые частые переходы без поиска по меню.</p>
-            </div>
-          </div>
-          <div className="dashboard-action-grid">
-            <button type="button" onClick={() => { setOrderPanel('create'); window.location.hash = '#orders' }}>Создать заказ</button>
-            <button type="button" onClick={() => { setOrderPanel('list'); window.location.hash = '#orders' }}>Список заказов</button>
-            <button type="button" onClick={() => window.location.hash = '#workshop'}>Цех</button>
-            {isAdmin ? (<>
-              <button type="button" onClick={() => { openInventoryPanel('movement'); window.location.hash = '#inventory' }}>Приход</button>
-              <button type="button" onClick={() => { setInventoryDraft((current) => ({ ...current, movementType: 'writeoff' })); openInventoryPanel('movement'); window.location.hash = '#inventory' }}>Списание</button>
-              <button type="button" onClick={() => { setInventoryDraft((current) => ({ ...current, movementType: 'transfer' })); openInventoryPanel('movement'); window.location.hash = '#inventory' }}>Перемещение</button>
-              <button type="button" onClick={() => { openInventoryPanel('catalog'); window.location.hash = '#inventory' }}>Товары</button>
-            </>) : null}
-            <button type="button" onClick={() => window.location.hash = '#reports'}>Отчёты</button>
-          </div>
-        </section>
+        {!phone && quickActions}
 
         <section className="mini-panel dashboard-attention-panel dashboard-workshop-attention-panel">
           <div className="mini-panel-head">

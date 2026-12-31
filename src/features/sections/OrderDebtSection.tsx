@@ -1,7 +1,12 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import {useState} from 'react'
+import {MobileFold,usePhone} from '../../components/mobile/MobileWorkspace'
 type SectionContext = Record<string, any>
 
 export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
+  const phone=usePhone()
+  const [full,setFull]=useState(false)
+  const compact=phone&&!full
   const {
     addDebtPayment,
     closeDebtForm,
@@ -42,7 +47,8 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
               <div className="card-label">Закрытие долга</div>
               <div className="card-meta">Найдите заказ с долгом, добавьте одну или несколько оплат и сохраните. Остаток долга пересчитывается автоматически.</div>
     
-              <div className="editor-summary debt-summary-panel">
+              <MobileFold key={debtSelectedOrder?.id||0} title={debtSelectedOrder?'Выбрать другой заказ':'Заказы с долгом'} initial={!debtSelectedOrder}>
+              <MobileFold title="Сводка долгов"><div className="editor-summary debt-summary-panel">
                 <div className="editor-summary-grid">
                   <div>
                     <span>Заказов с долгом</span>
@@ -61,8 +67,7 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                     <strong>{formatMoney(debtOverview.historyAmount)}</strong>
                   </div>
                 </div>
-              </div>
-    
+              </div></MobileFold>
               <div className="orders-filter-panel debt-filter-panel">
                 <div className="orders-filter-grid debt-filter-grid">
                   <label>
@@ -114,11 +119,12 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                 </div>
     
+                {phone&&<button type="button" aria-pressed={full} className="mobile-fold" onClick={()=>setFull(!full)}>{full?'Кратко':'Все столбцы'}</button>}
                 <div className="table-shell">
-                  <table className="data-table debt-order-table">
+                  <table className="data-table debt-order-table" data-compact={compact}>
                     <thead>
                       <tr>
-                        <th>Дата / заказ</th>
+                        <th>{compact?'Клиент / заказ':'Дата / заказ'}</th>
                         <th>Менеджер</th>
                         <th>Клиент</th>
                         <th>Город</th>
@@ -136,6 +142,7 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                           className={debtSelectedOrder?.id === order.id ? 'debt-order-row is-selected' : 'debt-order-row'}
                         >
                           <td>
+                            {compact&&<button className="secondary" type="button" onClick={()=>handleSelectDebtOrder(order.id)}>{order.customer_name || order.customer_phone || 'Выбрать'} ›</button>}
                             <strong>{order.order_date}</strong>
                             <div className="table-subtext">{order.external_id}</div>
                           </td>
@@ -170,6 +177,7 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                 ) : null}
               </section>
     
+              </MobileFold>
               <section className="mini-panel debt-form-panel" ref={debtFormRef}>
                 <div className="mini-panel-head">
                   <h3>Оплаты по долгу</h3>
@@ -234,13 +242,13 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                               />
                             </label>
                             <label>
-                              <span>Способ оплаты</span>
+                              <span>Способ оплаты</span>{window.matchMedia('(max-width:820px)').matches?<select value={payment.method||''} onChange={e=>updateDebtPayment(index,'method',e.target.value)}><option value="">Выберите способ</option>{suggestionValues.paymentMethods.map(v=><option key={v}>{v}</option>)}</select>:
                               <SmartPickerInput
                                 value={payment.method}
                                 onChange={(value) => updateDebtPayment(index, 'method', value)}
                                 placeholder="Выберите способ"
                                 strictOptions options={suggestionValues.paymentMethods}
-                              />
+                              />}
                             </label>
                             <label>
                               <span>Сумма</span>
@@ -293,6 +301,7 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                 )}
               </section>
     
+              <MobileFold title="История оплат по долгу">
               <section className="mini-panel debt-history-panel">
                 <div className="mini-panel-head">
                   <h3>История закрытий</h3>
@@ -332,7 +341,7 @@ export function OrderDebtSection({ ctx }: { ctx: SectionContext }) {
                     </tbody>
                   </table>
                 </div>
-              </section>
+              </section></MobileFold>
             </article>
   )
 }

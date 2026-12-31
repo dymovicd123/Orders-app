@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { usePhone } from '../../components/mobile/MobileWorkspace'
 import type { Dispatch, FormEvent, SetStateAction, ReactNode } from 'react'
 import type { AuthUser } from '../../app/types'
 
@@ -27,6 +29,18 @@ type AuthGateProps = {
   submitAuth: (event: FormEvent<HTMLFormElement>) => void | Promise<void>
   submitPasswordChange: (event?: FormEvent<HTMLFormElement>) => void | Promise<void>
   logout: () => void | Promise<void>
+}
+
+function PasswordField({label, ...input}: React.InputHTMLAttributes<HTMLInputElement> & {label:string}) {
+  const phone = usePhone()
+  const [visible, setVisible] = useState(false)
+  if (!phone) return <label><span>{label}</span><input {...input} /></label>
+  return <div className="auth-secret">
+    <label htmlFor={input.id}>{label}</label>
+    <button type="button" aria-controls={input.id} aria-pressed={visible}
+      onClick={() => setVisible(v => !v)}>{visible ? 'Скрыть' : 'Показать'}</button>
+    <input {...input} type={visible ? 'text' : 'password'} />
+  </div>
 }
 
 export function AuthGate({
@@ -112,10 +126,7 @@ export function AuthGate({
             <span>{authHasUsers ? 'Логин' : 'Новый логин'}</span>
             <input id="auth-username" name="username" value={authLogin} onChange={(event) => setAuthLogin(event.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={3} maxLength={32} placeholder="Например: admin" />
           </label>
-          <label>
-            <span>{authHasUsers ? 'Пароль' : 'Новый пароль'}</span>
-            <input id="auth-password" name="password" value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} type="password" autoComplete={authHasUsers ? 'current-password' : 'new-password'} required minLength={8} placeholder="Минимум 8 символов" />
-          </label>
+          <PasswordField label={authHasUsers ? 'Пароль' : 'Новый пароль'} id="auth-password" name="password" value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} type="password" autoComplete={authHasUsers ? 'current-password' : 'new-password'} required minLength={8} placeholder="Минимум 8 символов" />
           <button className="primary" type="submit" disabled={authBusy}>
             {authBusy ? 'Проверяю...' : authHasUsers ? 'Войти' : 'Создать администратора'}
           </button>
@@ -145,14 +156,8 @@ export function AuthGate({
             <span>Логин</span>
             <input id="auth-change-username" name="username" value={authUser.login} autoComplete="username" readOnly />
           </label>
-          <label>
-            <span>Текущий временный пароль</span>
-            <input id="auth-current-password" name="current-password" value={passwordChangeDraft.currentPassword} onChange={(event) => setPasswordChangeDraft((draft) => ({ ...draft, currentPassword: event.target.value }))} type="password" autoComplete="current-password" required />
-          </label>
-          <label>
-            <span>Новый пароль</span>
-            <input id="auth-new-password" name="new-password" value={passwordChangeDraft.newPassword} onChange={(event) => setPasswordChangeDraft((draft) => ({ ...draft, newPassword: event.target.value }))} type="password" autoComplete="new-password" required minLength={8} />
-          </label>
+          <PasswordField label="Текущий временный пароль" id="auth-current-password" name="current-password" value={passwordChangeDraft.currentPassword} onChange={(event) => setPasswordChangeDraft((draft) => ({ ...draft, currentPassword: event.target.value }))} type="password" autoComplete="current-password" required />
+          <PasswordField label="Новый пароль" id="auth-new-password" name="new-password" value={passwordChangeDraft.newPassword} onChange={(event) => setPasswordChangeDraft((draft) => ({ ...draft, newPassword: event.target.value }))} type="password" autoComplete="new-password" required minLength={8} />
           <button className="primary" type="submit" disabled={passwordChangeBusy}>
             {passwordChangeBusy ? 'Сохраняю...' : 'Сменить пароль и войти'}
           </button>

@@ -11,7 +11,8 @@ type Origin=SourceKey|'workshop'
 type SaleFields={promotionPrice?:number|null;quantity:number;unitPrice:number;comment:string;urgent:boolean;dueDate:string;dueTime:string}
 type Props={
  allocated:ReadonlyMap<string,number>
- onCommit:(choice:OrderPickerChoice,source:Origin,fields:SaleFields,insufficient:boolean)=>void
+ onCommit:(choice:OrderPickerChoice,source:Origin,fields:SaleFields,insufficient:boolean,keepPicking?:boolean)=>void
+ allowNextSize?:boolean
  onManual:(source:Origin,preset?:ManualOrderPreset)=>void
  editing?:{index:number;item:OrderItem}|null
  onCancelEdit?:()=>void
@@ -33,7 +34,7 @@ const marker=(value:OrderPickerChoice)=>[
  value.category,value.gender,value.material,value.color,value.length,sizeIdentity(value.size)
 ].map(norm).join('¦')
 const EMPTY_SIZE_FILTER='@EMPTY_CATALOG_SIZE'
-const gender=(value:string)=>norm(value)==='ЖЕН'?'Женский':norm(value)==='МУЖ'?'Мужской':value||'Пол не указан'
+const gender=(value:string)=>norm(value)==='ЖЕН'?'Женский':norm(value)==='МУЖ'?'Мужской':norm(value)==='БЕЗ ПОЛА'?'Без пола':value||'Пол не указан'
 const length=(value:string)=>!value?'Длина не указана':norm(value)==='СТАНДАРТ'?'Обычная длина':value
 const material=(value:string)=>!value?'Материал не указан':norm(value)==='СТАНДАРТ'?'Стандарт':value
 export function formatClothingSize(value:OrderPickerChoice,allVariants:readonly OrderPickerChoice[]){
@@ -136,7 +137,7 @@ export function sourceColorGroups(variants:readonly OrderPickerChoice[]){
   .map(([name,rows]):ColorGroup=>({name,rows}))
 }
 
-export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,onCancelEdit,onPendingChange,onVariantsLoaded,allowManualWhileEditing=false,initialVariants,wholesaleMode=false,promotions=[]}:Props){
+export function MainClothingSourcePicker({allocated,allowNextSize=false,onCommit,onManual,editing,onCancelEdit,onPendingChange,onVariantsLoaded,allowManualWhileEditing=false,initialVariants,wholesaleMode=false,promotions=[]}:Props){
  const [source,setSource]=useState<SourceKey>('warehouse')
  const [showAll,setShowAll]=useState(false)
  const [variants,setVariants]=useState<OrderPickerChoice[]>(initialVariants||[])
@@ -332,10 +333,14 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
   if(!price.trim()||!Number.isFinite(amount)||amount<0){setError('Укажите цену продажи.');return}
   if(itemSource==='workshop'&&!comment.trim()){setError('Для Цеха необходимо задание.');return}
   if(itemSource==='workshop'&&urgent&&!dueDate){setError('Укажите дату срочного изготовления.');return}
+  const target=(event.nativeEvent as SubmitEvent).submitter
+  const addNext=allowNextSize&&!editing&&target instanceof HTMLButtonElement&&target.value==='next-size'
+  const group=addNext?target.closest('.clothing-source-size-row'):null
   onCommit(selected,itemSource,{quantity:qty,unitPrice:amount,promotionPrice:promotion?.price??null,comment,
    urgent:itemSource==='workshop'&&urgent,dueDate:itemSource==='workshop'?dueDate:'',
-   dueTime:itemSource==='workshop'?dueTime:''},itemSource!=='workshop'&&qty>available)
+   dueTime:itemSource==='workshop'?dueTime:''},itemSource!=='workshop'&&qty>available,addNext)
   discardSelection()
+  if(group)requestAnimationFrame(()=>group.querySelector('.clothing-source-sizes')?.scrollIntoView({block:'center'}))
  }
 
  return <section className="clothing-source-picker" aria-label="Каталог одежды для заказа">
@@ -407,7 +412,7 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
          </button>
         })}
        </div>:materials.length===1?<div className="clothing-source-single-material">Материал: <strong>{material(model.rows[0].material)}</strong></div>:null}
-       <div className="clothing-source-own-variant">
+       <details className="clothing-source-own-variant"><summary>Другие параметры и ручной ввод</summary>
         <div>
          <strong>{selectedMaterial===null?'Нет нужного материала?':'Не нашли подходящий вариант?'}</strong>
          <small>Для другого размера используйте кнопку ниже. Для другого цвета сначала выберите размер похожего товара.</small>
@@ -415,7 +420,7 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
         <button type="button" onClick={()=>openManualForModel(model)}>
          Указать вручную
         </button>
-       </div>
+       </details>
        {selectedMaterial===null&&<p className="clothing-source-info">Выберите материал или добавьте свой вариант этой модели.</p>}
        {selectedMaterial!==null&&<>
         {refinements.visible&&<div className="clothing-source-refinements" aria-label="Фильтры внутри материала">
@@ -483,12 +488,13 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
              <div className="clothing-source-size-name"><strong>{lineLabel}</strong></div>
              <div className="clothing-source-sizes">{items.slice().sort(sortSize).map(item=>{
               const free=sourceFree(item,source,allocated,draftItem)
+              const inOrder=allowNextSize&&!editing?allocated.get(pickerKey(source,item.variantId))||0:0
               const bad=group.rows.filter(v=>marker(v)===marker(item)).length>1
               return <button type="button" key={item.variantId} disabled={bad}
-               aria-label={fullName(item,variants)+(bad?' · требуется уточнение':' · '+free+' свободно')}
+               aria-label={fullName(item,variants)+(bad?' · требуется уточнение':' · '+free+' свободно')+(inOrder?' · в заказе '+inOrder:'')}
                aria-pressed={pickedId===item.variantId} onClick={()=>selectVariant(item)}
                className={'clothing-source-size'+(formatClothingSize(item,variants)==='Без размера'?' is-nosize':'')+(pickedId===item.variantId?' is-selected':'')+(free===0?' is-zero':'')}>
-               <strong>{formatClothingSize(item,variants)}</strong><small>{bad?'Сверить':free===0?'0 шт.':free+' шт.'}</small>
+               <strong>{formatClothingSize(item,variants)}</strong><small>{bad?'Сверить':free===0?'0 шт.':free+' шт.'}</small>{inOrder>0&&<small className="picked-qty">✓ {inOrder}</small>}
               </button>
              })}</div>
              {(!editing||allowManualWhileEditing)&&<button type="button" className="clothing-source-quick-link"
@@ -510,7 +516,7 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
                {missing&&itemSource!=='workshop'&&<p className="clothing-source-alert">Товар не числится в {source==='warehouse'?'Складе':'Бутике'}. Можно оформить только с уточнением.</p>}
                <div className="clothing-source-fields">
                 <label>Количество<input type="number" min="1" step="1" value={quantity} onChange={event=>setQuantity(event.target.value)}/></label>
-                {promotion?<div className="clothing-source-price-field">
+                <div className="clothing-source-price-field">
                  <label>Цена за шт., ₸<input type="number" min="0" step="1" placeholder="Цена" value={price} onChange={event=>{setPriceEdited(true);setPrice(event.target.value)}}/></label>
                  {promotion&&<div className="clothing-source-promo-note" aria-live="polite">
                   <div className="clothing-source-price-line"><strong className="clothing-source-promo-tag">Акция</strong><strong>{money(promotion.price)}</strong></div>
@@ -521,10 +527,8 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
                    <small>{wholesaleMode?'Оптовая цена':'Обычная цена'}: <strong>{money(selected.salePrice)}</strong></small>
                    {price!==String(selected.salePrice)&&<button type="button" className="clothing-source-link" onClick={()=>{setPriceEdited(true);setPrice(String(selected.salePrice))}}> {promotion?'Применить обычную цену':'Подставить'}</button>}
                   </div>}
-                </div>:<label>Цена за шт., ₸<input type="number" min="0" step="1" placeholder="Цена" value={price} onChange={event=>{setPriceEdited(true);setPrice(event.target.value)}}/></label>}
+                </div>
                </div>
-               {!promotion&&(selected.salePrice===null?<small className="clothing-source-hint">{wholesaleMode?'Оптовая цена не задана. Укажите цену вручную.':'В каталоге цена не задана. Укажите цену продажи.'}</small>:
-                price!==String(selected.salePrice)&&<button type="button" className="clothing-source-link" onClick={()=>{setPriceEdited(true);setPrice(String(selected.salePrice))}}>Цена каталога: {money(selected.salePrice)} · Подставить</button>)}
                <div className="clothing-source-fulfillment">
                 <label><input type="radio" checked={itemSource===source} onChange={()=>setItemSource(source)}/> {stockName(source)}</label>
                 <label><input type="radio" checked={itemSource==='workshop'} onChange={()=>setItemSource('workshop')}/> Изготовить в Цехе</label>
@@ -544,6 +548,7 @@ export function MainClothingSourcePicker({allocated,onCommit,onManual,editing,on
                {shortage>0&&itemSource!=='workshop'&&<p className="clothing-source-alert">Нужно уточнить наличие {shortage} шт. · {stockName(source)}. Оформление разрешено.</p>}
                {error&&<p className="clothing-source-error" role="alert">{error}</p>}
                <button type="submit" className="clothing-source-add">{editing?'Сохранить изменение':itemSource!=='workshop'&&shortage>0?'Добавить с уточнением':'+ В заказ'}</button>
+               {allowNextSize&&!editing&&items.length>1&&itemSource!=='workshop'&&shortage===0&&<button type="submit" className="secondary add-next-size" value="next-size">Добавить и выбрать ещё размер</button>}
                {editing&&<button type="button" className="clothing-source-link" onClick={cancelEdit}>Отменить изменение</button>}
               </>}
              </form>}

@@ -56,7 +56,7 @@ export function OrderActivitySection({ ctx }: { ctx: SectionContext }) {
                 </div>
               </div>
               <div className="table-shell">
-                <table className="data-table">
+                <table className="data-table mobile-metrics mobile-order-journal">
                   <thead>
                     <tr>
                       <th>Дата</th>
@@ -69,20 +69,20 @@ export function OrderActivitySection({ ctx }: { ctx: SectionContext }) {
                   <tbody>
                     {activityLog.length ? activityLog.map((entry) => (
                       <tr key={entry.id}>
-                        <td>{formatDateShort(entry.createdAt)}</td>
-                        <td>
+                        <td data-metric="Дата">{formatDateShort(entry.createdAt)}</td>
+                        <td data-metric="Заказ">
                           <div className="order-cell-stack">
                             <strong>{entry.externalOrderId || '—'}</strong>
                             {entry.managerName ? <ManagerBadge name={entry.managerName} colorKey={entry.managerColor || managerColorFor(entry.managerName)} compact /> : <span>Менеджер не указан</span>}
                           </div>
                         </td>
-                        <td>
+                        <td data-metric="Действие">
                           <div className="order-cell-stack">
                             <strong>{entry.title}</strong>
                           </div>
                         </td>
-                        <td>{entry.details || '—'}</td>
-                        <td>{entry.amount ? formatMoney(entry.amount) : '—'}</td>
+                        <td data-metric="Детали">{entry.details || '—'}</td>
+                        <td data-metric="Сумма">{entry.amount ? formatMoney(entry.amount) : '—'}</td>
                       </tr>
                     )) : (
                       <tr><td colSpan={5}>По выбранным условиям действий по заказам нет.</td></tr>

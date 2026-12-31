@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import { build } from 'esbuild'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const read = (path) => fs.readFileSync(path, 'utf8')
 const check = (condition, message) => { if (!condition) throw new Error(message) }
@@ -37,14 +39,20 @@ try {
 
   // SSR actual extracted forms: the browser still sees the correct names,
   // form actions and autocomplete fields in every auth state.
-  const bundle = await build({
+  // AuthGate now renders a theme component with React hooks. The SSR renderer
+  // and AuthGate must load the same React instance, not an embedded duplicate.
+  // A temporary file under the repo resolves the installed external packages
+  // normally; a data: URL cannot resolve those bare package imports.
+  const dir=fs.mkdtempSync(join(process.cwd(),'.auth-ssr-'))
+  try {
+  const output=join(dir,'AuthGate.mjs')
+  await build({
     entryPoints:['src/features/auth/AuthGate.tsx'], bundle:true,
     platform:'node', format:'esm', target:'es2022', jsx:'automatic',
-    write:false, logLevel:'silent',
+    external:['react','react/*','react-dom','react-dom/*'],
+    outfile:output, logLevel:'silent',
   })
-  const { AuthGate } = await import(
-    'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64')
-  )
+  const { AuthGate } = await import(pathToFileURL(output).href)
   const props = {
     authUser: {id:1,login:'admin',role:'admin',mustChangePassword:true},
     authHasUsers:true, authLogin:'admin', authPassword:'',
@@ -69,6 +77,7 @@ try {
     'Loading state must not render an editable credential field')
 
   console.log('AUTH R6 PASSWORD MANAGER PASSED — permanent credentials are offered explicitly, temporary passwords are skipped, and both change-password forms carry username/current/new semantics.')
+  } finally { fs.rmSync(dir,{recursive:true,force:true}) }
 } catch (error) {
   console.error(`AUTH R6 PASSWORD MANAGER FAILED: ${error?.message || error}`)
   process.exit(1)

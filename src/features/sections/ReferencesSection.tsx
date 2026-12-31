@@ -1,4 +1,5 @@
 // @ts-nocheck -- view extracted from the legacy monolith; typed view-models are the next refactor stage.
+import { MobileFold, usePhone } from '../../components/mobile/MobileWorkspace'
 import { useEffect, useState } from 'react'
 import { ReferenceIntegrityPanel } from './ReferenceIntegrityPanel'
 import { ReferenceMergeWorkspace } from './ReferenceMergeWorkspace'
@@ -7,6 +8,14 @@ import '../../styles/reference-integrity-entry.css'
 type SectionContext = Record<string, any>
 
 export function ReferencesSection({ ctx }: { ctx: SectionContext }) {
+  const phone = usePhone()
+  const showEditor = () => {
+    if (phone) requestAnimationFrame(() => document.getElementById('reference-form')?.scrollIntoView({block:'start'}))
+  }
+  const selectRow = (item) => {
+    setReferenceDraft({id:item.id, value:item.value, sortOrder:String(item.sortOrder ?? 0), isActive:item.isActive})
+    showEditor()
+  }
   const {
     apiFetch,
     askActionConfirmation,
@@ -99,6 +108,11 @@ export function ReferencesSection({ ctx }: { ctx: SectionContext }) {
                 <span><strong>Команда</strong> — сотрудники и их доступ.</span>
               </div>
     
+              <label className="mobile-field">Справочник
+                <select value={referenceKind} onChange={event=>selectReferenceKind(event.target.value)}>
+                  {referenceGroups.map(group=><option key={group.kind} value={group.kind}>{group.label} · {group.count}</option>)}
+                </select>
+              </label>
               <div className="reference-kind-grid">
                 {referenceGroups.map((group) => (
                   <button
@@ -116,6 +130,7 @@ export function ReferencesSection({ ctx }: { ctx: SectionContext }) {
                 ))}
               </div>
     
+              <MobileFold title="Дубли и объединение">
               <div className="reference-maintenance-shortcuts" aria-label="Дополнительные действия со справочниками">
                 <span>Нужно исправить повторяющиеся значения?</span>
                 <div className="reference-maintenance-shortcut-actions">
@@ -131,7 +146,8 @@ export function ReferencesSection({ ctx }: { ctx: SectionContext }) {
                 </div>
               </div>
 
-              <div className="references-toolbar">
+              </MobileFold>
+              <div className="references-toolbar" id="reference-search">
                 <label className="inventory-search">
                   <span>Поиск</span>
                   <div className="references-search-shell">
@@ -193,7 +209,7 @@ export function ReferencesSection({ ctx }: { ctx: SectionContext }) {
                     <button
                       className="secondary compact"
                       type="button"
-                      onClick={() => resetReferenceDraft()}
+                      onClick={() => { resetReferenceDraft(); showEditor() }}
                     >
                       Новый элемент
                     </button>
@@ -209,14 +225,13 @@ export function ReferencesSection({ ctx }: { ctx: SectionContext }) {
                           className={`reference-row ${item.isActive ? '' : 'is-disabled'} ${referenceDraft.id === item.id ? 'is-selected' : ''}`}
                           role="button"
                           tabIndex={0}
-                          onClick={() =>
-                            setReferenceDraft({
-                              id: item.id,
-                              value: item.value,
-                              sortOrder: String(item.sortOrder ?? 0),
-                              isActive: item.isActive,
-                            })
-                          }
+                          onClick={() => selectRow(item)}
+                          onKeyDown={event => {
+                            if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                              event.preventDefault()
+                              selectRow(item)
+                            }
+                          }}
                         >
                           <div className="reference-row-main">
                             <div className="reference-row-title">
@@ -238,12 +253,7 @@ export function ReferencesSection({ ctx }: { ctx: SectionContext }) {
                                   type="button"
                                   onClick={(event) => {
                                     event.stopPropagation()
-                                    setReferenceDraft({
-                                      id: item.id,
-                                      value: item.value,
-                                      sortOrder: String(item.sortOrder ?? 0),
-                                      isActive: item.isActive,
-                                    })
+                                    selectRow(item)
                                   }}
                                 >
                                   Править
@@ -271,7 +281,8 @@ export function ReferencesSection({ ctx }: { ctx: SectionContext }) {
                   </div>
                 </section>
     
-                <section className="mini-panel reference-editor-panel">
+                <section className="mini-panel reference-editor-panel" id="reference-form">
+                  {phone && <button className="secondary" type="button" onClick={() => document.getElementById('reference-search')?.scrollIntoView({block:'start'})}>← К списку</button>}
                   <div className="mini-panel-head">
                     <div>
                       <h3>{referenceDraft.id ? 'Редактирование' : 'Добавление'}</h3>
