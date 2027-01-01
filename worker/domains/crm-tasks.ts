@@ -53,8 +53,8 @@ export async function handleCrmTasksRoute(db:D1Database,request:Request,user:Aut
    if(!titleOk(title)||!validCrmTaskDate(dueDate)||(state!=='open'&&state!=='done'))return fail('Проверьте данные задачи.')
    if(title.trim()===task.title&&dueDate===task.dueDate&&state===task.state)return json({ok:true,task})
    const now=new Date().toISOString()
-   const change=await db.prepare('UPDATE crm_tasks AS t SET title=?,due_date=?,state=?,completed_at=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE t.id=? AND t.revision=? AND EXISTS(SELECT 1 FROM crm_leads l WHERE l.id=t.lead_id AND '+s.sql+')').bind(title.trim(),dueDate,state,state==='done'?task.completedAt||now:null,now,user.id,user.displayName||user.login,id,task.revision,...s.args).run()
-   if(change.meta.changes!==1)return fail('Задача уже изменена или недоступна.',409)
+   const change=await db.prepare('UPDATE crm_tasks AS t SET title=?,due_date=?,state=?,completed_at=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE t.id=? AND t.revision=? AND EXISTS(SELECT 1 FROM crm_leads l WHERE l.id=t.lead_id AND '+s.sql+') RETURNING revision').bind(title.trim(),dueDate,state,state==='done'?task.completedAt||now:null,now,user.id,user.displayName||user.login,id,task.revision,...s.args).first<{revision:number}>()
+   if(!change)return fail('Задача уже изменена или недоступна.',409)
    const saved=await find(db,user,id);return saved?json({ok:true,task:saved}):fail('Задача недоступна.',404)
   }
   return fail('Действие не поддерживается.',405)

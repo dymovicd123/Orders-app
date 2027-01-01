@@ -43,7 +43,7 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  check(q('.crm-stage-new .crm-lead').textContent.includes('Айгуль'),'lead missing')
  check(q('.crm-shell[data-workspace=crm] .crm-sidebar a[href="#orders"]'),'separate CRM workspace / return switch missing')
  check(document.querySelectorAll('.crm-column').length===5,'active stages missing');check(!q('.crm-nav button[aria-label="Права CRM"]')&&!q('.crm-nav button[aria-label="Распределение"]')&&q('.crm-bell'),'navigation not simplified')
- if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Этапы сделок');await until(()=>q('input[aria-label="Название этапа working"]'),'pipeline settings missing');await change(q('input[aria-label="Название этапа working"]'),'Обработка');await click('Ниже working');await click('Сохранить воронку');await click('Сделки');await until(()=>q('.crm-stage-working .crm-column-head').textContent.includes('Обработка'),'stage rename missing');check(document.querySelectorAll('.crm-column')[1].classList.contains('crm-stage-contacted'),'stage order not changed');
+ if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Воронки и этапы');await until(()=>q('input[aria-label="Название этапа working"]'),'pipeline settings missing');await change(q('input[aria-label="Название этапа working"]'),'Обработка');await click('Ниже working');await click('Сохранить изменения');await click('Сделки');await until(()=>q('.crm-stage-working .crm-column-head').textContent.includes('Обработка'),'stage rename missing');check(document.querySelectorAll('.crm-column')[1].classList.contains('crm-stage-contacted'),'stage order not changed');
  await click('Список');await until(()=>q('.crm-list tbody tr'),'list missing')
  await click('Айгуль');await until(()=>q('.crm-deal-summary'),'detail missing');check(!inputFor('Этап'),'edit form exposed by default');await click('Редактировать сделку');await until(()=>inputFor('Этап'),'edit missing');await click('Задачи по сделке')
  await until(()=>q('.crm-task-panel .crm-task-row'),'task panel missing')
@@ -86,12 +86,14 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  check(q('.crm-demo-banner').textContent.includes('Вымышленные данные'),'demo boundary missing')
  if(window.innerWidth<=760&&!btn('Аналитика'))await click('Другие разделы CRM');await click('Аналитика');await until(()=>q('.crm-analytics-stage'),'demo analytics missing');check(q('.crm-analytics').textContent.includes('Демонстрационные данные'),'demo analytics boundary missing');await click('Заказы CRM');await until(()=>q('.crm-analytics').textContent.includes('Заказы обращений выбранной когорты'),'demo sales missing');await click('Сделки');
  await click('Уведомления');await until(()=>q('.crm-notification-row'),'demo notifications missing');if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Права CRM');await until(()=>q('.crm-permission-row input'),'demo permissions missing');check(q('.crm-permission-row input').checked,'live permission leaked into demo');await click('Сделки');
- if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Этапы сделок');await until(()=>q('input[aria-label="Название этапа working"]'),'demo pipeline settings missing');check(q('input[aria-label="Название этапа working"]').value==='В работе','live settings leaked into demo');await change(q('input[aria-label="Название этапа working"]'),'Демо обработка');await click('Сохранить воронку');await click('Сделки');await until(()=>q('.crm-stage-working .crm-column-head')?.textContent.includes('Демо обработка'),'demo pipeline not saved');
- await click('Настроить воронки');await click('+ Воронка')
- await change(inputFor('Название воронки'),'Примерки');await click('+ Этап')
+ if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Воронки и этапы');await until(()=>q('input[aria-label="Название этапа working"]'),'demo pipeline settings missing');check(q('input[aria-label="Название этапа working"]').value==='В работе','live settings leaked into demo');await change(q('input[aria-label="Название этапа working"]'),'Демо обработка');await click('Сохранить изменения');await click('Сделки');await until(()=>q('.crm-stage-working .crm-column-head')?.textContent.includes('Демо обработка'),'demo pipeline not saved');
+ await click('+ Создать воронку')
+ await change(inputFor('Название воронки'),'Примерки');await click('+ Добавить этап')
  await change(q('input[placeholder="Название этапа"][aria-label^="Название этапа s_"]'),'В бутике')
  check(document.documentElement.scrollWidth<=window.innerWidth+2,'pipeline editor overflow')
- await click('Сохранить воронку');await click('Сделки')
+ await click('Создать воронку')
+ await until(()=>q('select[aria-label="Воронка продаж"]')?.selectedOptions[0].text==='Примерки','new board not selected')
+ await change(q('select[aria-label="Воронка продаж"]'),'default')
  await until(()=>q('.crm-stage-new .crm-lead'),'demo board missing')
  q('.crm-stage-new .crm-lead').click();await click('Редактировать сделку')
  const flow=inputFor('Воронка');check(flow.options[1].text==='Примерки','pipeline label missing')
