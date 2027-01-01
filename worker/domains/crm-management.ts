@@ -18,7 +18,7 @@ export function crmWritePermission(path:string,method:string):CrmPermission|null
  if(/^\/api\/crm\/leads\/[^/]+$/.test(path)&&method==='PATCH')return 'edit'
  if(/^\/api\/crm\/leads\/[^/]+\/notes$/.test(path)&&method==='POST')return 'notes'
  if((path==='/api/crm/tasks'&&method==='POST')||(/^\/api\/crm\/tasks\/[^/]+$/.test(path)&&method==='PATCH'))return 'tasks'
- if((path==='/api/crm/media/upload'&&method==='PUT')||(/^\/api\/crm\/inbox\/[^/]+\/messages$/.test(path)&&method==='POST'))return 'send'
+ if((path==='/api/crm/media/upload'&&method==='PUT')||(/^\/api\/crm\/inbox\/[^/]+\/(?:messages|retry)$/.test(path)&&method==='POST'))return 'send'
  return null
 }
 export async function checkCrmWrite(db:D1Database,user:AuthUser,path:string,method:string):Promise<Response|null>{

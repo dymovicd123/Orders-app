@@ -1,3 +1,4 @@
+import {receiveChannelEvents,dispatchNext} from '../worker/domains/crm-adapters.ts'
 import {automationFixture} from './crm-automation-fixture.mjs'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
@@ -13,7 +14,7 @@ sql.exec(readFileSync('migrations/0160_crm_pipeline_settings.sql','utf8'))
 sql.exec(readFileSync('migrations/0166_crm_positions.sql','utf8'))
 sql.exec(readFileSync('migrations/0167_crm_details.sql','utf8'))
 automationFixture(sql)
-function stmt(query,args=[]){return{bind(...v){return stmt(query,v)},async first(){return sql.prepare(query).get(...args)||null},async all(){return{results:sql.prepare(query).all(...args)}},async run(){return{meta:{changes:Number(sql.prepare(query).run(...args).changes)}}}}}
+function stmt(query,args=[]){return{bind(...v){return stmt(query,v)},async first(){return sql.prepare(query).get(...args)||null},async all(){return{results:sql.prepare(query).all(...args)}},async run(){if(/^(SELECT|WITH)\s/i.test(query.trim()))return this.all();return{meta:{changes:Number(sql.prepare(query).run(...args).changes)}}}}}
 const db={prepare:query=>stmt(query),async batch(statements){sql.exec('SAVEPOINT inbox_test');try{const results=[];for(const s of statements)results.push(await s.run());sql.exec('RELEASE inbox_test');return results}catch(e){sql.exec('ROLLBACK TO inbox_test; RELEASE inbox_test');throw e}}}
 const admin={id:20,role:'admin',login:'admin',displayName:'Админ'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',login:'one',displayName:'А'},two={...one,id:12,managerId:2,login:'two'},target={...one,employeeRole:'Таргетолог'}
 const call=async(path,method='GET',user=admin,body)=>{const r=await handleCrmRoute(db,new Request('https://local.invalid/api/crm/'+path,{method,...(body?{body:JSON.stringify(body)}:{})}),user);return {status:r.status,data:await r.json()}}
@@ -129,6 +130,78 @@ const stats=await mediaJson('stats');assert.equal(stats.usedBytes,1000000);asser
 const textWhileFull=crypto.randomUUID();await ok('inbox/'+id+'/messages','POST',one,{id:textWhileFull,body:'Текст при заполненном хранилище'},202)
 assert.equal((await ok('inbox/'+id,'GET',one)).messages.find(m=>m.id===textWhileFull).body,'Текст при заполненном хранилище')
 console.log('CRM_MEDIA_PRIVATE_UPLOAD_DEDUP_RANGE_SCOPE_QUOTA_SHARED_DELETE_HISTORY_PASS')
+
+// Multiple accounts and trusted adapter boundary. No real HTTP or customer data.
+const requestForAdapter=new Request('https://local.invalid/synthetic')
+const draftAccount={id:crypto.randomUUID(),revision:0,channel:'instagram',label:'Второй магазин',mode:'enabled'}
+assert.equal((await call('channels','GET',one)).status,403)
+assert.equal((await call('channels','POST',one,draftAccount)).status,403)
+await ok('channels','POST',admin,draftAccount)
+await ok('channels','POST',admin,draftAccount)
+assert.equal((await ok('channels')).accounts.find(a=>a.id===draftAccount.id).state,'disconnected')
+assert.equal((await ok('channels','PATCH',admin,{...draftAccount,revision:1,mode:'archived'})).revision,2)
+assert.ok(!(await ok('inbox')).accounts.some(a=>a.id===draftAccount.id))
+assert.equal((await call('channels','PATCH',admin,{...draftAccount,revision:1,label:'Старое'})).status,409)
+const account={id:'account-b',revision:0,channel:'instagram',label:'Магазин',mode:'paused'}
+const event={type:'message',message:{...base,eventId:'insta',messageId:'insta',body:'Новая заявка'}}
+const adapter={channel:'instagram',verifyAndDecode:async()=>({externalAccountId:'external-b',events:[event]}),send:async()=>({kind:'failed',reason:'recipient'})}
+const receive=a=>receiveChannelEvents(db,account.id,a,requestForAdapter)
+await assert.rejects(()=>receive({...adapter,verifyAndDecode:async()=>null}))
+await assert.rejects(()=>receive({...adapter,verifyAndDecode:async()=>({externalAccountId:'external-a',events:[event]})}))
+await assert.rejects(()=>receive({...adapter,channel:'whatsapp'}))
+await assert.rejects(()=>dispatchNext(db,draftAccount.id,adapter))
+await ok('channels','PATCH',admin,account)
+await assert.rejects(()=>receive(adapter))
+assert.equal((await ok('inbox/'+separate.conversationId)).conversation.accountState,'disconnected')
+await ok('channels','PATCH',admin,{...account,revision:1,mode:'enabled'})
+await receive(adapter);await receive(adapter)
+assert.equal((await ok('inbox?account=account-b')).conversations.length,1)
+const cid=separate.conversationId
+assert.equal((await ok('inbox/'+cid)).messages.filter(x=>x.body==='Новая заявка').length,1)
+if(!(await ok('inbox/'+cid)).conversation.leadId)await ok('inbox/'+cid+'/lead','POST',admin,{leadId:otherLead})
+const sendTest=async()=>{const uid=crypto.randomUUID();await ok('inbox/'+cid+'/messages','POST',two,{id:uid,body:'Синтетический ответ'},202);return uid}
+const retryId=await sendTest()
+await dispatchNext(db,account.id,adapter)
+const issues=await ok('channels?account=account-b')
+assert.equal(issues.issues[0].reason,'Адресат недоступен')
+assert.equal(issues.accounts.find(a=>a.id===account.id).failed,1)
+assert.equal(JSON.stringify(issues).includes('external-b'),false)
+const pathRetry='inbox/'+cid+'/retry',attempt={id:retryId,attempts:1}
+assert.equal((await call(pathRetry,'POST',one,attempt)).status,404)
+sql.exec("INSERT INTO crm_manager_permissions VALUES(12,15,1,20,'Админ','now')")
+assert.equal((await call(pathRetry,'POST',two,attempt)).status,403)
+sql.exec('UPDATE crm_manager_permissions SET mask=31 WHERE user_id=12')
+await ok('channels','PATCH',admin,{...account,revision:2})
+assert.equal((await call(pathRetry,'POST',two,attempt)).status,409)
+await ok('channels','PATCH',admin,{...account,revision:3,mode:'enabled'})
+await ok(pathRetry,'POST',two,attempt,202)
+assert.equal((await call(pathRetry,'POST',two,attempt)).status,409)
+assert.equal(sql.prepare('SELECT count(*) AS n FROM crm_retry_events').get().n,1)
+let sentId=''
+await dispatchNext(db,account.id,{...adapter,send:async job=>{sentId=job.id;return {kind:'accepted',externalMessageId:'verified-1'}}})
+assert.equal(sentId,retryId)
+const receipt={type:'receipt',receipt:{eventId:'receipt-1',messageId:'verified-1',status:'delivered',occurredAt:new Date().toISOString()}}
+await receive({...adapter,verifyAndDecode:async()=>({externalAccountId:'external-b',events:[receipt]})})
+assert.equal((await ok('inbox/'+cid)).messages.find(x=>x.id===retryId).status,'delivered')
+const unknown=await sendTest()
+await dispatchNext(db,account.id,{...adapter,send:async()=>{throw Error('PRIVATE_PAYLOAD')}})
+assert.equal((await call(pathRetry,'POST',admin,{id:unknown,attempts:1})).status,409)
+assert.equal((await ok('channels?check=1','POST')).issues.some(i=>i.id===unknown&&i.status==='uncertain'),true)
+assert.equal(JSON.stringify(await ok('channels')).includes('PRIVATE_PAYLOAD'),false)
+const expired=await sendTest()
+await claimCrmOutbox(db,account.id)
+sql.prepare("UPDATE crm_outbox SET lease_until='2000-01-01T00:00:00Z' WHERE message_id=?").run(expired)
+assert.ok((await ok('channels?check=1','POST')).issues.some(i=>i.id===expired&&i.status==='uncertain'))
+const waitingMsg=await sendTest(),laterMsg=await sendTest()
+await dispatchNext(db,account.id,{...adapter,send:async()=>({kind:'retry',reason:'rate'})})
+assert.equal(await claimCrmOutbox(db,account.id),null)
+sql.prepare("UPDATE crm_outbox SET retry_at='2000-01-01T00:00:00Z' WHERE message_id=?").run(waitingMsg)
+const retriedJob=await claimCrmOutbox(db,account.id)
+assert.equal(retriedJob.id,waitingMsg)
+assert.equal(await claimCrmOutbox(db,account.id),null)
+await settleCrmOutbox(db,retriedJob,{kind:'accepted',externalMessageId:'recovered'})
+assert.equal((await claimCrmOutbox(db,account.id)).id,laterMsg)
+console.log('CRM_CHANNELS_ADAPTER_PAUSE_ACCESS_RETRY_UNKNOWN_PASS')
 
 sql.prepare("UPDATE crm_channel_accounts SET state='disconnected' WHERE id='account-a'").run()
 assert.equal((await call('inbox/'+id+'/messages','POST',one,{id:crypto.randomUUID(),body:'Нет канала'})).status,409)

@@ -59,10 +59,10 @@ export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config
     {rules.members.filter(m=>!saved.managers.some(x=>x.id===m)).map(m=><button type="button" key={m} className="secondary compact" onClick={()=>change({members:toggle(rules.members,m)})}>Убрать недоступного менеджера №{m}</button>)}
    </section>
    <section className="card"><h3>Ожидание ответа</h3>
-    <small>Напомнить в уведомлениях CRM, если клиент ждёт ответа. Укажите 0, чтобы отключить.</small>
+    <small>Через сколько минут напомнить о сообщении без ответа. Укажите 0, чтобы отключить.</small>
     <div className="crm-rule-pair">
-     <label>Менеджер · минуты<input type="number" min="0" max="1440" required value={Number.isNaN(rules.managerMinutes)?"":rules.managerMinutes} onChange={e=>change({managerMinutes:e.target.valueAsNumber})}/></label>
-     <label>Администратор · минуты<input type="number" min="0" max="1440" required value={Number.isNaN(rules.adminMinutes)?"":rules.adminMinutes} onChange={e=>change({adminMinutes:e.target.valueAsNumber})}/></label>
+     <label>Менеджеру<input type="number" min="0" max="1440" required value={Number.isNaN(rules.managerMinutes)?"":rules.managerMinutes} onChange={e=>change({managerMinutes:e.target.valueAsNumber})}/></label>
+     <label>Администратору<input type="number" min="0" max="1440" required value={Number.isNaN(rules.adminMinutes)?"":rules.adminMinutes} onChange={e=>change({adminMinutes:e.target.valueAsNumber})}/></label>
     </div>
    </section>
    <section className="card"><h3>Задачи при переходе на этап</h3>

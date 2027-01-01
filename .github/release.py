@@ -185,6 +185,34 @@ def ensure_crm_automation(target, execute):
     print('CRM automation schema verified on', target['name'], flush=True)
 
 
+def ensure_crm_channels(target, execute):
+    require(target == TARGETS['branch2'] and target['db'] != TARGETS['main']['db'], 'Wrong CRM target')
+    file = Path(__file__).resolve().parent.parent / 'migrations/0169_crm_channels.sql'
+    require(hashlib.sha256(file.read_bytes()).hexdigest() ==
+            '4c53279346e787a4c1c62515c976b33eed3da2c715ded602bce36d41a5f35505', 'Unexpected CRM channel schema')
+    expected = {'crm_channel_events', 'crm_channel_apply', 'crm_channel_status', 'crm_retry_events',
+                'crm_retry_apply', 'idx_crm_channel_messages', 'idx_crm_delivery_issues'}
+
+    def schema():
+        return {r['name'] for r in execute("SELECT name FROM sqlite_master "
+                                           "WHERE name LIKE 'crm_%' OR name LIKE 'idx_crm_%'")}
+
+    have = schema()
+    if expected.issubset(have):
+        return
+    require({'crm_channel_accounts', 'crm_messages', 'crm_outbox', 'crm_rules'}.issubset(have),
+            'Missing CRM channel tables')
+    statement = ''
+    for line in file.read_text().splitlines(True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            execute(statement)
+            statement = ''
+    require(expected.issubset(schema()), 'Incomplete CRM channel schema')
+    execute('SELECT state,mode,revision FROM crm_channel_status LIMIT 0')
+    print('CRM channels schema verified on', target['name'], flush=True)
+
+
 def main(branch, mode):
     target, env = TARGETS[branch], os.environ
     require(mode in ('config', 'dry', 'publish', 'inspect'), 'Invalid mode')
@@ -217,6 +245,7 @@ def main(branch, mode):
                 return data['result'][0]['results']
             ensure_crm_positions(target, execute)
             ensure_crm_automation(target, execute)
+            ensure_crm_channels(target, execute)
             ensure_head(branch)
         cmd = ['node_modules/.bin/wrangler', 'versions', command, '--name', target['worker'],
                '--config', str(config), '--message', branch + ' ' + env['GITHUB_SHA'], *args]

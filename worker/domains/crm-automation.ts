@@ -39,9 +39,9 @@ export async function handleAutomation(db:D1Database,request:Request,user:AuthUs
     JOIN managers m ON m.id=u.manager_id LEFT JOIN crm_manager_permissions perm ON perm.user_id=u.id
     WHERE u.is_active=1 AND u.role='manager' AND m.is_active=1 AND m.role='Менеджер'
     AND (COALESCE(perm.mask,31) & 16)<>0 ORDER BY name,u.id`).all<Automation['managers'][number]>(),
-   db.prepare(`SELECT a.id,a.channel||' · '||a.label AS name,
+   db.prepare(`SELECT a.id,(CASE a.channel WHEN 'whatsapp' THEN 'WhatsApp' WHEN 'instagram' THEN 'Instagram' WHEN 'telegram' THEN 'Telegram' ELSE 'Другой канал' END)||' · '||a.label AS name,
     (SELECT r.pipeline_id FROM crm_rules r,json_each(r.settings,'$.accounts') j WHERE j.value=a.id AND r.pipeline_id<>?) AS otherPipeline
-    FROM crm_channel_accounts a ORDER BY name,a.id`).bind(pipelineId).all<Automation['accounts'][number]>()
+    FROM crm_channel_status a WHERE a.mode<>'archived' ORDER BY name,a.id`).bind(pipelineId).all<Automation['accounts'][number]>()
   ])
   const data:Automation={pipelineId,revision:row?.revision??0,rules:row?JSON.parse(row.settings):defaultRules(),managers:staff.results,accounts:channels.results}
   const result=()=>json({ok:true,...data},{headers:{'Cache-Control':'no-store'}})
@@ -58,9 +58,10 @@ export async function handleAutomation(db:D1Database,request:Request,user:AuthUs
     AND COALESCE((SELECT revision FROM crm_rules WHERE pipeline_id=?),0)=?
     AND NOT EXISTS(SELECT 1 FROM crm_rules r,json_each(r.settings,'$.accounts') a
       JOIN json_each(?,'$.accounts') b ON a.value=b.value WHERE r.pipeline_id<>?)
+    AND NOT EXISTS(SELECT 1 FROM crm_channel_status a JOIN json_each(?,'$.accounts') b ON b.value=a.id WHERE a.mode='archived')
    ON CONFLICT(pipeline_id) DO UPDATE SET revision=excluded.revision,settings=excluded.settings,
     actor_id=excluded.actor_id,updated_at=excluded.updated_at RETURNING revision`)
-   .bind(pipelineId,data.revision+1,settings,user.id,new Date().toISOString(),cfg.revision,pipelineId,data.revision,settings,pipelineId)
+   .bind(pipelineId,data.revision+1,settings,user.id,new Date().toISOString(),cfg.revision,pipelineId,data.revision,settings,pipelineId,settings)
    .first<{revision:number}>()
   if(!saved)return conflict()
   data.revision=saved.revision

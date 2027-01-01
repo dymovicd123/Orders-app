@@ -5,7 +5,12 @@ import path from 'node:path'
 import {spawn,spawnSync} from 'node:child_process'
 import {build} from 'esbuild'
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'crm-ui-'))
+// Load the same base styles as the host. ERP .card defaults affect the CRM toolbars.
+const appCss=[...fs.readFileSync('src/App.tsx','utf8').matchAll(/^import '(\.\/[^']+\.css)'/gm)]
+ .map(([,file])=>"import './src/"+file.slice(2)+"'").join('\n')
 const fixture=String.raw`
+import './src/index.css'
+${appCss}
 import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {CrmSection} from './src/features/crm/CrmSection'
@@ -24,11 +29,15 @@ const customer={id:12,name:'Айгуль',phone:'77001111111',city:'Алматы
 const closed=l=>['won','lost'].includes(l.stage)
 const mockTasks=createDemoTasks(leads)
 const mockPipeline=createDemoPipeline()
+const profiles=[]
 let mockRules={revision:0,rules:{mode:'manual',members:[],accounts:[],schedule:false,tasks:[],managerMinutes:0,adminMinutes:0}}
 const mockManagement=createDemoManagement(leads,owners,[],mockTasks)
 const mockAnalytics=createDemoAnalytics(leads,owners,events,[],mockTasks)
 const mockDistribution=createDemoDistribution(leads,owners,()=>{})
-async function apiFetch(input,init={}){const u=new URL(input,location.href),p=u.searchParams,m=init.method||'GET',body=typeof init.body==='string'?JSON.parse(init.body):{},key=u.pathname.split('/')[4];window.calls.push({path:u.pathname+u.search,method:m,body});if(u.pathname==='/api/crm/automation'){
+async function apiFetch(input,init={}){const u=new URL(input,location.href),p=u.searchParams,m=init.method||'GET',body=typeof init.body==='string'?JSON.parse(init.body):{},key=u.pathname.split('/')[4];window.calls.push({path:u.pathname+u.search,method:m,body});if(u.pathname==='/api/crm/channels'){
+ if(m==='POST'&&!p.has('check'))profiles.push({...body,revision:1,draft:true,state:'disconnected',pending:0,failed:0,sending:0,uncertain:0})
+ return Response.json({ok:true,accounts:profiles,issues:[],hasMore:false})
+}if(u.pathname==='/api/crm/automation'){
  if(m==='PATCH')mockRules={revision:body.revision+1,rules:body.rules}
  return Response.json({ok:true,pipelineId:p.get('pipeline'),managers:owners,accounts:[],...mockRules})
 }if(u.pathname==='/api/crm/analytics')return mockAnalytics(u);if(u.pathname.startsWith('/api/crm/permissions')||u.pathname.startsWith('/api/crm/notifications'))return mockManagement(u,init);if(u.pathname==='/api/crm/pipeline')return mockPipeline(u,init);if(u.pathname==='/api/crm/distribution')return mockDistribution(u,init);if(u.pathname==='/api/crm/tasks'||u.pathname.startsWith('/api/crm/tasks/'))return mockTasks(u,init);if(u.pathname==='/api/crm/media/stats')return Response.json({ok:true,enabled:true,d1Bytes:200000000,d1Limit:10000000000,usedBytes:window.mediaFiles.reduce((n,f)=>n+f.bytes,0),reservedBytes:0,budgetBytes:10000000000,hardLimit:true,retentionDays:0,byKind:[{kind:'video',bytes:window.mediaFiles.reduce((n,f)=>n+f.bytes,0),count:window.mediaFiles.length}]});if(u.pathname==='/api/crm/media/files')return Response.json({ok:true,files:window.mediaFiles,hasMore:false});if(u.pathname==='/api/crm/media/files/media-fixture'&&m==='DELETE'){window.mediaFiles=[];return Response.json({ok:true,freedBytes:8500000000})}if(u.pathname==='/api/crm/media/capability')return Response.json({ok:true,enabled:true});if(u.pathname==='/api/crm/inbox')return Response.json({ok:true,accounts:window.inboxConnected?[{id:'account-a',channel:'whatsapp',label:'Тест WhatsApp',state:'connected'}]:[],conversations:window.inboxConnected?[{...convo,unread:window.inboxRead?0:1}]:[],hasMore:false});if(u.pathname==='/api/crm/inbox/thread-a/read'){window.inboxRead=body.throughSeq;return Response.json({ok:true})}if(u.pathname==='/api/crm/inbox/thread-a/messages'){if(!window.inboxMessages.some(x=>x.id===body.id))window.inboxMessages.push({seq:window.inboxMessages.length+1,id:body.id,direction:'out',body:body.body,kind:'text',origin:'crm',status:'queued',occurredAt:now,actorName:'Менеджер А',replyToId:body.replyToId});return Response.json({ok:true,messageId:body.id},{status:202})}if(u.pathname==='/api/crm/inbox/thread-a')return Response.json({ok:true,conversation:{...convo,unread:window.inboxRead?0:1},messages:window.inboxMessages,hasMore:false});if(u.pathname==='/api/clients')return Response.json({ok:true,clients:[customer],count:1});if(u.pathname==='/api/clients/12')return Response.json(details);if(u.pathname.endsWith('/customer'))return Response.json({ok:true,customer:key===id?details:null,ambiguous:false,linkedOrders:key===id?[{id:42,externalId:'O42',status:'active',shippingStatus:'not_sent',totalAmount:42000,customerChanged:0}]:[],hasMore:false});if(!key&&m==='GET'){const filtered=leads.filter(l=>(p.get('status')==='closed'?closed(l):p.get('status')==='all'?true:!closed(l))&&(!p.get('task')||p.get('task')==='overdue'&&l.dueDate==='2025-12-01')&&(!p.get('source')||p.get('source')===l.source)&&(!p.get('q')||l.name.toLowerCase().includes(p.get('q').toLowerCase())));const counts={};filtered.forEach(l=>counts[l.stage]=(counts[l.stage]||0)+1);return Response.json({ok:true,leads:filtered,owners,counts,total:filtered.length,hasMore:false})}if(!key&&m==='POST'){const lead={...body,ownerName:owners.find(x=>x.id===body.ownerId)?.name||'',revision:1,createdAt:now,updatedAt:now};leads.push(lead);events[lead.id]=[];return Response.json({ok:true,lead})}let lead=leads.find(l=>l.id===key);if(u.pathname.endsWith('/notes')){events[key].unshift({id:body.id,kind:'note',actorName:'Менеджер А',body:body.body,createdAt:now});return Response.json({ok:true})}if(m==='PATCH'){if(body.revision!==lead.revision)return Response.json({ok:false,message:'Конфликт'},{status:409});Object.assign(lead,body,{revision:lead.revision+1,ownerName:owners.find(x=>x.id===(body.ownerId??lead.ownerId))?.name||''});return Response.json({ok:true,lead})}return Response.json({ok:true,lead,events:events[key],hasMore:false})}
@@ -47,7 +56,11 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  check(q('.crm-stage-new .crm-lead').textContent.includes('Айгуль'),'lead missing')
  check(q('.crm-shell[data-workspace=crm] .crm-sidebar a[href="#orders"]'),'separate CRM workspace / return switch missing')
  check(document.querySelectorAll('.crm-column').length===5,'active stages missing');check(!q('.crm-nav button[aria-label="Права CRM"]')&&!q('.crm-nav button[aria-label="Распределение"]')&&q('.crm-bell'),'navigation not simplified')
- if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Автоматизация')
+ if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Каналы связи')
+ await click('+ Добавить канал');await change(inputFor('Название аккаунта'),'Розница')
+ await click('Добавить');await until(()=>q('.crm-channel-state')?.textContent==='Ожидает подключения','draft account is not offline')
+ check(document.documentElement.scrollWidth<=window.innerWidth+2,'wide channels page')
+ await click('Выбрать воронку')
  await until(()=>inputFor('Способ назначения'),'rules not loaded')
  await change(inputFor('Способ назначения'),'round')
  await until(()=>q('.crm-rule-members input'),'managers missing');q('.crm-rule-members input').click()
@@ -55,6 +68,8 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  await until(()=>q('.crm-automation [role=alertdialog]'),'confirmation missing')
  await click('Отмена');check(inputFor('Задача').value==='Позвонить','task draft lost');await click('Сохранить правила')
  await until(()=>q('.crm-automation [role=status]'),'automation was not saved')
+ const toolbar=q('.crm-rule-head')
+ check(getComputedStyle(toolbar).flexDirection==='row'&&Math.abs(toolbar.getBoundingClientRect().left-toolbar.firstChild.getBoundingClientRect().left)<25,'misaligned automation toolbar')
  check(q('.crm-automation').scrollWidth<=q('.crm-automation').clientWidth+1,'automation overflow')
  await click('← Настройки');await click('Автоматизация');await until(()=>inputFor('Задача')?.value==='Позвонить','task missing after reload')
  await click('← Настройки');await click('Воронки и этапы');await until(()=>q('input[aria-label="Название этапа working"]'),'pipeline settings missing');await change(q('input[aria-label="Название этапа working"]'),'Обработка');await click('Ниже working');await click('Сохранить изменения');await click('Сделки');await until(()=>q('.crm-stage-working .crm-column-head').textContent.includes('Обработка'),'stage rename missing');check(document.querySelectorAll('.crm-column')[1].classList.contains('crm-stage-contacted'),'stage order not changed');

@@ -1,19 +1,27 @@
 // Internal transport contract. No scheduled dispatcher or network calls until a real adapter is configured.
-export type OutboxJob={id:string;accountId:string;threadId:string;body:string;replyExternalId:string|null;attempts:number;leaseToken:string;attachmentKey:string|null;attachmentMime:string|null;attachmentBytes:number|null;attachmentName:string|null}
-type Outcome={kind:'accepted';externalMessageId:string}|{kind:'retry';reason:string}|{kind:'failed'|'uncertain';reason:string}
+export type OutboxJob={id:string;hasAttachment:number;accountId:string;threadId:string;body:string;replyExternalId:string|null;attempts:number;leaseToken:string;attachmentKey:string|null;attachmentMime:string|null;attachmentBytes:number|null;attachmentName:string|null}
+export type Outcome={kind:'accepted';externalMessageId:string}|{kind:'retry';reason:string}|{kind:'failed'|'uncertain';reason:string}
 const leaseGuard="EXISTS(SELECT 1 FROM crm_outbox o WHERE o.message_id=crm_messages.id AND o.state='sending' AND o.lease_token=?)"
+export async function expireCrmLeases(db:D1Database,accountId?:string){
+ const now=new Date().toISOString()
+ const filter=accountId?' AND message_id IN (SELECT id FROM crm_messages WHERE account_id=?)':''
+ const values=accountId?[now,accountId]:[now]
+ // A timed-out submission may have been accepted. Never automatically resend it.
+ await db.batch([
+  db.prepare("UPDATE crm_messages SET status='uncertain' WHERE id IN (SELECT message_id FROM crm_outbox WHERE state='sending' AND lease_until<=?"+filter+")").bind(...values),
+  db.prepare("UPDATE crm_outbox SET state='uncertain',lease_token=NULL,lease_until=NULL,last_error='timeout' WHERE state='sending' AND lease_until<=?"+filter).bind(...values)
+ ])
+}
 export async function claimCrmOutbox(db:D1Database,accountId:string):Promise<OutboxJob|null>{
  const now=new Date().toISOString(),leaseToken=crypto.randomUUID(),until=new Date(Date.now()+60000).toISOString()
- // An expired in-flight call may have succeeded remotely: never automatically resend it.
- await db.batch([
-  db.prepare("UPDATE crm_messages SET status='uncertain' WHERE id IN (SELECT message_id FROM crm_outbox WHERE state='sending' AND lease_until<=?) AND account_id=?").bind(now,accountId),
-  db.prepare("UPDATE crm_outbox SET state='uncertain',lease_token=NULL,lease_until=NULL,last_error='Delivery outcome unknown' WHERE state='sending' AND lease_until<=? AND message_id IN (SELECT id FROM crm_messages WHERE account_id=?)").bind(now,accountId)
- ])
- const row=await db.prepare(`SELECT o.message_id AS id FROM crm_outbox o JOIN crm_messages m ON m.id=o.message_id JOIN crm_channel_accounts a ON a.id=m.account_id WHERE m.account_id=? AND a.state='connected' AND o.state='pending' AND o.retry_at<=? ORDER BY o.retry_at,m.seq LIMIT 1`).bind(accountId,now).first<{id:string}>()
+ await expireCrmLeases(db,accountId)
+ const row=await db.prepare(`SELECT o.message_id AS id FROM crm_outbox o JOIN crm_messages m ON m.id=o.message_id JOIN crm_channel_status a ON a.id=m.account_id WHERE m.account_id=? AND a.state='connected' AND o.state='pending' AND o.retry_at<=? AND NOT EXISTS(
+  SELECT 1 FROM crm_messages x JOIN crm_outbox y ON y.message_id=x.id WHERE x.conversation_id=m.conversation_id
+  AND y.state IN ('pending','sending') AND x.seq<m.seq) ORDER BY o.retry_at,m.seq LIMIT 1`).bind(accountId,now).first<{id:string}>()
  if(!row)return null
- const updated=await db.prepare("UPDATE crm_outbox SET state='sending',attempts=attempts+1,lease_token=?,lease_until=? WHERE message_id=? AND state='pending' AND retry_at<=? AND EXISTS(SELECT 1 FROM crm_messages m JOIN crm_channel_accounts a ON a.id=m.account_id WHERE m.id=crm_outbox.message_id AND a.id=? AND a.state='connected')").bind(leaseToken,until,row.id,now,accountId).run()
+ const updated=await db.prepare("UPDATE crm_outbox SET state='sending',attempts=attempts+1,lease_token=?,lease_until=? WHERE message_id=? AND state='pending' AND retry_at<=? AND EXISTS(SELECT 1 FROM crm_messages m JOIN crm_channel_status a ON a.id=m.account_id WHERE m.id=crm_outbox.message_id AND a.id=? AND a.state='connected')").bind(leaseToken,until,row.id,now,accountId).run()
  if(!updated.meta.changes)return null
- return db.prepare(`SELECT m.id,m.account_id AS accountId,c.external_thread_id AS threadId,m.body,COALESCE(canonical.external_message_id,reply.external_message_id) AS replyExternalId,o.attempts,o.lease_token AS leaseToken,f.object_key AS attachmentKey,f.mime AS attachmentMime,f.bytes AS attachmentBytes,f.name AS attachmentName FROM crm_outbox o JOIN crm_messages m ON m.id=o.message_id JOIN crm_conversations c ON c.id=m.conversation_id LEFT JOIN crm_messages reply ON reply.id=m.reply_to_id LEFT JOIN crm_messages canonical ON canonical.id=reply.merged_into_id LEFT JOIN crm_media_links k ON k.message_id=m.id LEFT JOIN crm_media_files f ON f.id=k.file_id AND f.state='ready' WHERE o.message_id=? AND o.lease_token=? AND o.state='sending'`).bind(row.id,leaseToken).first<OutboxJob>()
+ return db.prepare(`SELECT m.id,(m.kind<>'text') AS hasAttachment,m.account_id AS accountId,c.external_thread_id AS threadId,m.body,COALESCE(canonical.external_message_id,reply.external_message_id) AS replyExternalId,o.attempts,o.lease_token AS leaseToken,f.object_key AS attachmentKey,f.mime AS attachmentMime,f.bytes AS attachmentBytes,f.name AS attachmentName FROM crm_outbox o JOIN crm_messages m ON m.id=o.message_id JOIN crm_conversations c ON c.id=m.conversation_id LEFT JOIN crm_messages reply ON reply.id=m.reply_to_id LEFT JOIN crm_messages canonical ON canonical.id=reply.merged_into_id LEFT JOIN crm_media_links k ON k.message_id=m.id LEFT JOIN crm_media_files f ON f.id=k.file_id AND f.state='ready' WHERE o.message_id=? AND o.lease_token=? AND o.state='sending'`).bind(row.id,leaseToken).first<OutboxJob>()
 }
 export async function settleCrmOutbox(db:D1Database,job:OutboxJob,outcome:Outcome){
  const now=new Date().toISOString(),token=job.leaseToken
