@@ -38,6 +38,25 @@ export async function handleCrmAnalytics(db:D1Database,request:Request,user:Auth
  const scoped=`WITH scoped AS (SELECT l.*,CASE WHEN l.owner_user_id IS NULL THEN 'Без ответственного' ELSE COALESCE(NULLIF(u.display_name,''),u.login,'Сотрудник #'||l.owner_user_id) END AS ownerName FROM crm_leads l LEFT JOIN app_users u ON u.id=l.owner_user_id WHERE ${clauses.join(' AND ')})`
  const cohort=scoped+", cohort AS (SELECT * FROM scoped WHERE created_at>=? AND created_at<? AND created_at<=?)"
  const cohortArgs=[...args,start,end,now]
+ const firstReplies=` first_in AS (
+  SELECT c.id AS conversationId,c.lead_id,m.seq,m.occurred_at,ROW_NUMBER() OVER(PARTITION BY c.id ORDER BY m.occurred_at,m.seq) AS rn
+  FROM cohort l JOIN crm_conversations c ON c.lead_id=l.id JOIN crm_messages m ON m.conversation_id=c.id
+  WHERE m.direction='in' AND m.merged_into_id IS NULL AND m.occurred_at>=? AND m.occurred_at<? AND m.occurred_at<=?
+ ),
+ first_match AS (
+  SELECT f.lead_id,f.occurred_at,
+   (SELECT m.seq FROM crm_messages m WHERE m.conversation_id=f.conversationId AND m.direction='out' AND m.merged_into_id IS NULL AND m.status IN ('sent','delivered','read') AND (m.occurred_at>f.occurred_at OR (m.occurred_at=f.occurred_at AND m.seq>f.seq)) AND m.occurred_at<? AND m.occurred_at<=? ORDER BY m.occurred_at,m.seq LIMIT 1) AS replySeq
+  FROM first_in f WHERE f.rn=1
+ ),
+ replies AS (
+  SELECT f.lead_id,f.occurred_at,m.occurred_at AS replyAt,CASE WHEN m.origin='crm' THEN m.actor_id END AS responder
+  FROM first_match f LEFT JOIN crm_messages m ON m.seq=f.replySeq
+ )`
+ const authors=cohort+','+firstReplies+`
+ SELECT r.responder AS id,CASE WHEN r.responder IS NULL THEN 'Вне CRM' ELSE COALESCE(NULLIF(u.display_name,''),u.login,'Сотрудник #'||r.responder) END AS name,
+  COUNT(*) AS answered,SUM(unixepoch(r.replyAt)-unixepoch(r.occurred_at)) AS replySeconds
+ FROM replies r LEFT JOIN app_users u ON u.id=r.responder WHERE r.replyAt IS NOT NULL
+ GROUP BY r.responder ORDER BY answered DESC,name,r.responder`
  const aggregation=cohort+','+orderFacts+`,
  order_totals AS (
   SELECT o.lead_id,SUM(CASE WHEN valid=1 THEN 1 ELSE 0 END) AS orders,SUM(CASE WHEN valid=0 THEN 1 ELSE 0 END) AS excludedOrders,
@@ -48,16 +67,7 @@ export async function handleCrmAnalytics(db:D1Database,request:Request,user:Auth
  task_totals AS (
   SELECT t.lead_id,SUM(CASE WHEN t.state='open' THEN 1 ELSE 0 END) AS tasksOpen,SUM(CASE WHEN t.state='open' AND t.due_date<? THEN 1 ELSE 0 END) AS tasksOverdue,SUM(CASE WHEN t.state='done' THEN 1 ELSE 0 END) AS tasksDone FROM crm_tasks t JOIN cohort l ON l.id=t.lead_id GROUP BY t.lead_id
  ),
- first_in AS (
-  SELECT c.id AS conversationId,c.lead_id,m.seq,m.occurred_at,ROW_NUMBER() OVER(PARTITION BY c.id ORDER BY m.occurred_at,m.seq) AS rn
-  FROM cohort l JOIN crm_conversations c ON c.lead_id=l.id JOIN crm_messages m ON m.conversation_id=c.id
-  WHERE m.direction='in' AND m.merged_into_id IS NULL AND m.occurred_at>=? AND m.occurred_at<? AND m.occurred_at<=?
- ),
- replies AS (
-  SELECT f.lead_id,f.occurred_at,
-   (SELECT MIN(m.occurred_at) FROM crm_messages m WHERE m.conversation_id=f.conversationId AND m.direction='out' AND m.merged_into_id IS NULL AND m.status IN ('sent','delivered','read') AND (m.occurred_at>f.occurred_at OR (m.occurred_at=f.occurred_at AND m.seq>f.seq)) AND m.occurred_at<? AND m.occurred_at<=?) AS replyAt
-  FROM first_in f WHERE f.rn=1
- ),
+${firstReplies},
  response_totals AS (
   SELECT lead_id,COUNT(*) AS threads,COUNT(replyAt) AS answered,COALESCE(SUM(unixepoch(replyAt)-unixepoch(occurred_at)),0) AS replySeconds FROM replies GROUP BY lead_id
  ),
@@ -95,7 +105,8 @@ export async function handleCrmAnalytics(db:D1Database,request:Request,user:Auth
    db.prepare(stagesSql).bind(...cohortArgs,pipeline,now),
    db.prepare(reasonsSql).bind(...cohortArgs),
    db.prepare(scoped+','+orderFacts+' SELECT '+moneyProjection+' FROM order_facts WHERE valid=1 AND orderDate>=? AND orderDate<=?').bind(...args,filter.from,filter.to),
-   db.prepare(ownerSql).bind(...(user.role==='admin'?[]:[user.id]))
+   db.prepare(ownerSql).bind(...(user.role==='admin'?[]:[user.id])),
+   ...(user.role==='admin'?[db.prepare(authors).bind(...cohortArgs,start,end,now,end,now)]:[])
   ])
   if(result.some(r=>!r.success))throw Error('Incomplete report')
   const rows=result[0].results as Group[],stageRows=result[1].results as {id:CrmStage;current:number;reached:number}[],reasons=result[2].results as CrmAnalytics['lossReasons']
@@ -103,7 +114,7 @@ export async function handleCrmAnalytics(db:D1Database,request:Request,user:Auth
   const dayRows=group('day'),byDay=analyticsDays(filter).map(key=>dayRows.find(r=>r.key===key)||{key,label:key,...emptyMetric()})
   const periodOrders=emptyMoney(),moneyRow=result[3].results[0] as Partial<AnalyticsMoney>|undefined
   for(const key of Object.keys(periodOrders) as (keyof AnalyticsMoney)[])periodOrders[key]=Number(moneyRow?.[key]||0)
-  const data:CrmAnalytics={ok:true,filter,asOf:now,summary,bySource:group('source').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byOwner:group('owner').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byDay,stages:[...crmStages.map(([id])=>stageRows.find(r=>r.id===id)||{id,current:0,reached:0}),...stageRows.filter(r=>r.id.startsWith('s_'))],lossReasons:reasons,otherLosses:Math.max(0,summary.lost-reasons.reduce((n,r)=>n+r.count,0)),periodOrders,owners:result[4].results as CrmAnalytics['owners']}
+  const data:CrmAnalytics={ok:true,responders:result[5]?.results as CrmAnalytics['responders'],filter,asOf:now,summary,bySource:group('source').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byOwner:group('owner').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byDay,stages:[...crmStages.map(([id])=>stageRows.find(r=>r.id===id)||{id,current:0,reached:0}),...stageRows.filter(r=>r.id.startsWith('s_'))],lossReasons:reasons,otherLosses:Math.max(0,summary.lost-reasons.reduce((n,r)=>n+r.count,0)),periodOrders,owners:result[4].results as CrmAnalytics['owners']}
   return json(data,{headers:{'Cache-Control':'no-store'}})
  }catch(e){console.error('CRM analytics failed',e instanceof Error?e.message:'unknown');return fail('Не удалось рассчитать аналитику CRM. Попробуйте обновить отчёт.',503)}
 }

@@ -71,7 +71,26 @@ function notificationQuery(user:AuthUser){
   parts.push("SELECT 'assignment:'||e.id,'assignment',l.id,NULL,'Вам назначено обращение',l.name,e.created_at,2 FROM crm_leads l JOIN crm_events e ON e.lead_id=l.id WHERE "+active+" AND l.owner_user_id=? AND e.to_owner=? AND e.actor_id<>? AND e.created_at>=? AND (e.kind='created' OR (e.kind='changed' AND e.from_owner IS NOT e.to_owner)) AND e.id=(SELECT x.id FROM crm_events x WHERE x.lead_id=l.id AND x.to_owner IS NOT NULL AND (x.kind='created' OR (x.kind='changed' AND x.from_owner IS NOT x.to_owner)) ORDER BY x.created_at DESC,x.id DESC LIMIT 1)")
   args.push(user.id,user.id,user.id,since)
  }
- const cte='WITH alerts AS ('+parts.join(' UNION ALL ')+')'
+ // Waiting starts with the first unanswered inbound, even if it was read.
+ const threshold=admin?'$.adminMinutes':'$.managerMinutes'
+ parts.push(`SELECT 'waiting:'||c.id||':'||first.seq,'waiting',l.id,c.id,'Клиент ждёт ответа',
+  l.name||' · '||CAST((unixepoch('now')-unixepoch(first.occurred_at))/60 AS INTEGER)||' мин',first.occurred_at,1
+  FROM crm_enabled_rules r JOIN crm_leads l ON l.pipeline_id=r.pipeline_id
+  JOIN crm_conversations c ON c.lead_id=l.id
+  LEFT JOIN crm_messages last_sent ON last_sent.seq=(
+    SELECT o.seq FROM crm_messages o WHERE o.conversation_id=c.id AND o.direction='out'
+     AND o.merged_into_id IS NULL AND o.status IN ('sent','delivered','read')
+    ORDER BY o.occurred_at DESC,o.seq DESC LIMIT 1)
+  JOIN crm_messages first ON first.seq=(
+    SELECT i.seq FROM crm_messages i WHERE i.conversation_id=c.id AND i.direction='in' AND i.merged_into_id IS NULL
+    AND (i.occurred_at,i.seq)>(COALESCE(last_sent.occurred_at,''),COALESCE(last_sent.seq,0))
+    ORDER BY i.occurred_at,i.seq LIMIT 1)
+  WHERE ${active} AND ${leadScope} AND json_extract(r.settings,'${threshold}')>0
+   AND unixepoch(first.occurred_at)+60*json_extract(r.settings,'${threshold}')<=unixepoch('now')`)
+ args.push(...scopeArgs)
+ // D1 accepts at most five terms in each compound SELECT.
+ const waiting=parts.pop()
+ const cte='WITH base_alerts AS ('+parts.join(' UNION ALL ')+'), alerts AS (SELECT * FROM base_alerts UNION ALL '+waiting+')'
  return {cte,args}
 }
 export async function handleCrmNotifications(db:D1Database,request:Request,user:AuthUser):Promise<Response>{

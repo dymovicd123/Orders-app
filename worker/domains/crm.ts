@@ -1,3 +1,4 @@
+import {handleAutomation} from './crm-automation.ts'
 import {emptyDetails,parseDetails,searchableDetails,tagKey} from '../../shared/crm-details.ts'
 import type {DistributionLead,DistributionOwner,DistributionList} from '../../shared/crm-distribution.ts'
 import {handleCrmAnalytics} from './crm-analytics.ts'
@@ -60,6 +61,7 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(!url.pathname.startsWith('/api/crm/'))return null
  if(!user)return response('Войдите в систему.',401)
  if(!canUseCrm(user))return response('CRM доступна администраторам и менеджерам по продажам.',403)
+ if(url.pathname==='/api/crm/automation')return handleAutomation(db,request,user)
  if(url.pathname==='/api/crm/analytics')return handleCrmAnalytics(db,request,user)
  if(url.pathname==='/api/crm/permissions'||url.pathname==='/api/crm/permissions/me')return handleCrmPermissions(db,request,user)
  if(url.pathname==='/api/crm/notifications'||url.pathname==='/api/crm/notifications/read')return handleCrmNotifications(db,request,user)
@@ -141,8 +143,8 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(path==='/api/crm/leads'&&method==='POST'){
   const input=await request.json() as Record<string,unknown>;if(!isId(input.id))error('Неверный идентификатор обращения.')
   const f=await fields(db,{...input,stage:'new'}),assigned=await owner(db,user,input.ownerId),now=new Date().toISOString()
-  await db.prepare(`INSERT INTO crm_leads(id,name,phone,source,stage,owner_user_id,search_text,subject,next_action,due_date,loss_reason,created_at,updated_at,actor_id,actor_name,pipeline_id,details_json)
-   SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM crm_pipeline_settings WHERE id=1 AND revision=? ON CONFLICT(id) DO NOTHING`).bind(input.id,f.name,f.phone,f.source,f.stage,assigned,f.searchText,f.subject,f.nextAction,f.dueDate,'',now,now,user.id,user.displayName||user.login,f.pipelineId,f.detailsJson,f.configRevision).run()
+  await db.prepare(`INSERT INTO crm_leads(id,name,phone,source,stage,owner_user_id,search_text,subject,next_action,due_date,loss_reason,created_at,updated_at,actor_id,actor_name,pipeline_id,details_json,auto_route)
+   SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM crm_pipeline_settings WHERE id=1 AND revision=? ON CONFLICT(id) DO NOTHING`).bind(input.id,f.name,f.phone,f.source,f.stage,assigned,f.searchText,f.subject,f.nextAction,f.dueDate,'',now,now,user.id,user.displayName||user.login,f.pipelineId,f.detailsJson,assigned===null&&input.autoRoute===true?1:0,f.configRevision).run()
   const lead=await getLead(db,user,input.id as string);return lead?json({ok:true,lead}):response('Настройки изменились или обращение недоступно. Обновите страницу.',409)
  }
  const match=path.match(/^\/api\/crm\/leads\/([^/]+)(\/notes|\/customer)?$/)

@@ -1,3 +1,4 @@
+import {automationFixture} from './crm-automation-fixture.mjs'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
@@ -9,6 +10,7 @@ sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE managers(id INTEGER PRIMARY KEY,r
 for(const f of ['0155_crm_foundation.sql','0156_crm_order_links.sql','0157_crm_inbox.sql','0158_crm_media.sql','0159_crm_tasks.sql','0160_crm_pipeline_settings.sql','0161_crm_management.sql','0161_crm_management.sql'])sql.exec(readFileSync('migrations/'+f,'utf8'))
 sql.exec(readFileSync('migrations/0166_crm_positions.sql','utf8'))
 sql.exec(readFileSync('migrations/0167_crm_details.sql','utf8'))
+automationFixture(sql)
 function stmt(q,args=[]){return {bind(...v){return stmt(q,v)},async first(){return sql.prepare(q).get(...args)||null},async all(){return {results:sql.prepare(q).all(...args)}},async run(){return {meta:{changes:Number(sql.prepare(q).run(...args).changes)}}}}}
 const db={prepare:q=>stmt(q),async batch(ss){sql.exec('SAVEPOINT t');try{const r=[];for(const s of ss)r.push(await s.run());sql.exec('RELEASE t');return r}catch(e){sql.exec('ROLLBACK TO t; RELEASE t');throw e}}}
 const admin={id:20,role:'admin',login:'admin',displayName:'Админ'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',login:'one',displayName:'А'},two={...one,id:12,managerId:2,login:'two'},stock={...one,id:13,managerId:3,employeeRole:'Завсклад'}
@@ -67,3 +69,71 @@ sql.exec(readFileSync('migrations/0161_crm_management.sql','utf8'))
 assert.equal(sql.prepare('SELECT COUNT(*) n FROM crm_permission_events').get().n,2)
 assert.equal(sql.prepare('SELECT COUNT(*) n FROM orders').get().n,1)
 console.log('CRM_MANAGEMENT_PERMISSIONS_AUDIT_SCOPE_NOTIFICATIONS_READ_TRANSFER_PASS')
+assert.equal((await call('automation','GET',one)).status,403)
+const settings=await ok('automation')
+assert.equal(settings.rules.mode,'manual')
+const config={...settings.rules,mode:'round',members:[11,12],accounts:['account'],managerMinutes:15,adminMinutes:30,tasks:[{stage:'working',title:'Позвонить',days:1}]}
+const saveRules=(rules,revision)=>ok('automation','PATCH',admin,{revision,rules})
+assert.equal((await call('automation','PATCH',one,{revision:0,rules:config})).status,403)
+assert.equal((await call('automation','PATCH',admin,{revision:0,rules:{...config,members:[13]}})).status,400)
+assert.equal((await saveRules(config,0)).revision,1)
+assert.equal((await saveRules(config,0)).revision,1)
+assert.equal((await call('automation','PATCH',admin,{revision:0,rules:settings.rules})).status,409)
+const createAuto=async(extra={})=>(await ok('leads','POST',admin,{id:crypto.randomUUID(),name:'Доставка',autoRoute:true,...extra})).lead
+const first=await createAuto()
+assert.equal(first.ownerId,11)
+assert.equal((await createAuto({id:first.id})).ownerId,11)
+assert.equal((await createAuto({ownerId:11})).ownerId,11)
+assert.equal((await createAuto({autoRoute:false})).ownerId,null)
+assert.equal((await createAuto()).ownerId,12)
+assert.equal((await createAuto()).ownerId,11)
+const moved=(await ok('leads/'+first.id,'PATCH',one,{revision:first.revision,stage:'working'})).lead
+await ok('leads/'+first.id,'PATCH',one,{revision:moved.revision,subject:'Срочно'})
+assert.equal(sql.prepare('SELECT count(*) n FROM crm_tasks WHERE lead_id=?').get(first.id).n,1)
+await saveRules({...config,schedule:true},1)
+assert.equal((await createAuto()).ownerId,null)
+sql.exec("INSERT INTO team_timesheet VALUES(1,date('now','+5 hours'),NULL),(2,date('now','+5 hours'),NULL); INSERT INTO team_attendance_marks VALUES(2,date('now','+5 hours'),'absent',NULL)")
+assert.equal((await createAuto()).ownerId,11)
+sql.exec("UPDATE team_timesheet SET work_until='00:00'")
+assert.equal((await createAuto()).ownerId,null)
+await saveRules({...config,mode:'load'},2)
+for(let n=0;n<4;n++)await createAuto({ownerId:11})
+assert.equal((await createAuto()).ownerId,12)
+const event={accountId:'account',eventId:'in-1',threadId:'conversation',contactId:'contact',contactName:'Имя',messageId:'in-1',direction:'in',body:'Здравствуйте',kind:'text',occurredAt:new Date(Date.now()-20*60000).toISOString()}
+const conv=(await ingestCrmMessage(db,event)).conversationId
+const linked=cid=>sql.prepare('SELECT lead_id FROM crm_conversations WHERE id=?').get(cid).lead_id
+const routed=linked(conv)
+assert.ok(routed)
+assert.equal((await ok('leads/'+routed)).lead.ownerId,12)
+const logCount=()=>sql.prepare('SELECT count(*) n FROM crm_routing_log').get().n
+const beforeAuto=logCount()
+await ingestCrmMessage(db,event)
+const again=await ingestCrmMessage(db,{...event,eventId:'in-2',threadId:'next',messageId:'in-2'})
+assert.equal(linked(again.conversationId),routed)
+assert.equal(logCount(),beforeAuto)
+const waitingFor=async user=>(await ok('notifications','GET',user)).items.find(n=>n.kind==='waiting'&&n.conversationId===conv)
+assert.ok(await waitingFor(two))
+assert.ok(!await waitingFor(one))
+assert.ok(!await waitingFor(admin))
+sql.prepare("UPDATE crm_messages SET occurred_at=? WHERE conversation_id=?").run(new Date(Date.now()-40*60000).toISOString(),conv)
+assert.ok(await waitingFor(admin))
+assert.equal((await call('inbox/'+conv+'/messages','POST',two,{id:crypto.randomUUID(),body:'Ответ'})).status,202)
+assert.ok(await waitingFor(two))
+await ingestCrmMessage(db,{...event,eventId:'out',messageId:'out',direction:'out',occurredAt:new Date().toISOString()})
+assert.ok(!await waitingFor(two))
+assert.ok(!await waitingFor(admin))
+console.log('CRM_RULES_ROTATION_WORKLOAD_SHIFTS_STAGE_TASKS_INBOUND_TIMERS_PASS')
+const secondId='p_'+'2'.repeat(32)
+const cfg=(await ok('pipeline')).config
+const otherPipeline={...cfg.pipelines[0],id:secondId,name:'Вторая'}
+await ok('pipeline','PATCH',admin,{revision:cfg.revision,pipelines:[...cfg.pipelines,otherPipeline]})
+const otherRules='automation?pipeline='+secondId
+assert.equal((await call(otherRules,'PATCH',admin,{revision:0,rules:config})).status,400)
+await ok(otherRules,'PATCH',admin,{revision:0,rules:{...config,members:[12],accounts:[]}})
+assert.equal((await createAuto({pipelineId:secondId})).ownerId,12)
+await ok('permissions','PATCH',admin,{id:12,mask:15,revision:0})
+assert.equal((await createAuto({pipelineId:secondId})).ownerId,null)
+assert.equal((await createAuto()).ownerId,11)
+assert.equal((await createAuto({ownerId:12})).ownerId,12)
+assert.equal(sql.prepare('SELECT count(*) n FROM crm_rule_history').get().n,4)
+console.log('CRM_RULES_CHANNEL_EXCLUSIVITY_SEPARATE_PIPELINES_PERMISSIONS_PASS')

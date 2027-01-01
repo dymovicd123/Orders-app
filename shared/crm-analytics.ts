@@ -5,7 +5,7 @@ export type AnalyticsMetric={leads:number;open:number;won:number;lost:number;wit
 export type AnalyticsRow=AnalyticsMetric&{key:string;label:string}
 export type AnalyticsStage={id:CrmStage;current:number;reached:number}
 export type AnalyticsMoney=Pick<AnalyticsMetric,'orders'|'totalAmount'|'receivedAmount'|'debtAmount'|'returnAmount'>
-export type CrmAnalytics={ok:true;filter:AnalyticsFilter;asOf:string;summary:AnalyticsMetric;bySource:AnalyticsRow[];byOwner:AnalyticsRow[];byDay:AnalyticsRow[];stages:AnalyticsStage[];lossReasons:{reason:string;count:number}[];otherLosses:number;periodOrders:AnalyticsMoney;owners:{id:number;name:string}[]}
+export type CrmAnalytics={ok:true;responders?:{id:number|null;name:string;answered:number;replySeconds:number}[];filter:AnalyticsFilter;asOf:string;summary:AnalyticsMetric;bySource:AnalyticsRow[];byOwner:AnalyticsRow[];byDay:AnalyticsRow[];stages:AnalyticsStage[];lossReasons:{reason:string;count:number}[];otherLosses:number;periodOrders:AnalyticsMoney;owners:{id:number;name:string}[]}
 export const emptyMetric=():AnalyticsMetric=>({leads:0,open:0,won:0,lost:0,withOrders:0,orders:0,excludedOrders:0,totalAmount:0,receivedAmount:0,debtAmount:0,returnAmount:0,tasksOpen:0,tasksOverdue:0,tasksDone:0,contactsOverdue:0,threads:0,answered:0,replySeconds:0})
 export const emptyMoney=():AnalyticsMoney=>({orders:0,totalAmount:0,receivedAmount:0,debtAmount:0,returnAmount:0})
 export const ratio=(n:number,d:number)=>d>0?100*n/d:null

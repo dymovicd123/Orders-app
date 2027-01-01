@@ -1,3 +1,4 @@
+import {automationFixture} from './crm-automation-fixture.mjs'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
@@ -6,6 +7,7 @@ import {crmTaskToday} from '../shared/crm-tasks.ts'
 const sqlite=new DatabaseSync(':memory:')
 sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE managers(id INTEGER PRIMARY KEY,role TEXT,is_active INTEGER); CREATE TABLE app_users(id INTEGER PRIMARY KEY,login TEXT,display_name TEXT,role TEXT,manager_id INTEGER,is_active INTEGER); INSERT INTO managers VALUES(1,'Менеджер',1),(2,'Менеджер',1); INSERT INTO app_users VALUES(11,'one','А','manager',1,1),(12,'two','Б','manager',2,1),(20,'admin','Админ','admin',NULL,1); CREATE TABLE orders(id INTEGER PRIMARY KEY); INSERT INTO orders VALUES(1);")
 for(const file of ['0155_crm_foundation.sql','0159_crm_tasks.sql','0159_crm_tasks.sql','0160_crm_pipeline_settings.sql','0166_crm_positions.sql','0167_crm_details.sql'])sqlite.exec(readFileSync('migrations/'+file,'utf8'))
+automationFixture(sqlite)
 sqlite.exec(readFileSync('migrations/0157_crm_inbox.sql','utf8'));sqlite.exec(readFileSync('migrations/0161_crm_management.sql','utf8'))
 const stmt=(sql,args=[])=>({bind(...a){return stmt(sql,a)},async all(){return{results:sqlite.prepare(sql).all(...args)}},async first(){return sqlite.prepare(sql).get(...args)||null},async run(){return{meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}}}})
 const db={prepare:sql=>stmt(sql)}
