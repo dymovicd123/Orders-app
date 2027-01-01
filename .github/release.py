@@ -1,5 +1,7 @@
 """Orders Workers. A version is never routed until its actual bindings pass."""
+import hashlib
 import json
+import sqlite3
 import os
 from pathlib import Path
 import re
@@ -117,6 +119,35 @@ def promote(branch, api, run, head, sleep=time.sleep):
     raise RuntimeError('Promotion not confirmed. Check active version before retrying')
 
 
+def ensure_crm_positions(target, execute):
+    """Apply only the reviewed additive schema, resuming interrupted D1 calls."""
+    require(target == TARGETS['branch2'] and target['db'] != TARGETS['main']['db'], 'Wrong CRM target')
+    file = Path(__file__).resolve().parent.parent / 'migrations/0166_crm_positions.sql'
+    require(hashlib.sha256(file.read_bytes()).hexdigest() ==
+            '10fecb35db7a68295e7e9b5bbc296881f942f1793635d5a2c5e6494f9f5f7c8f', 'Unexpected CRM schema')
+    probe = """SELECT name FROM pragma_table_info('crm_leads')
+               UNION ALL SELECT name FROM sqlite_master WHERE name IN
+               ('crm_position_events','idx_crm_pipeline_board','crm_position_created','crm_position_changed')"""
+    def schema():
+        return {row['name'] for row in execute(probe)}
+    have = schema()
+    require({'stage', 'revision', 'owner_user_id'}.issubset(have), 'Missing CRM foundation')
+    expected = {'pipeline_id', 'custom_stage', 'idx_crm_pipeline_board',
+                'crm_position_events', 'crm_position_created', 'crm_position_changed'}
+    if expected.issubset(have):
+        return
+    statement = ''
+    for line in file.read_text().splitlines(True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            if not any('ADD COLUMN ' + key + ' ' in statement and key in have
+                       for key in ('pipeline_id', 'custom_stage')):
+                execute(statement)
+            statement = ''
+    require(expected.issubset(schema()), 'Incomplete CRM schema')
+    print('CRM board schema verified on', target['name'], flush=True)
+
+
 def main(branch, mode):
     target, env = TARGETS[branch], os.environ
     require(mode in ('config', 'dry', 'publish', 'inspect'), 'Invalid mode')
@@ -136,6 +167,19 @@ def main(branch, mode):
     validate_bundle(target, json.loads(config.read_text()))
 
     def run(command, *args):
+        if command == 'deploy' and branch == 'branch2':
+            # Only after both active and candidate bindings have passed validation.
+            def execute(sql):
+                url = f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}/d1/database/{target['db']}/query"
+                req = Request(url, data=json.dumps({'sql': sql}).encode(), headers={
+                    'Authorization': 'Bearer ' + env['CLOUDFLARE_API_TOKEN'],
+                    'Content-Type': 'application/json', 'User-Agent': 'Orders-release'})
+                with urlopen(req, timeout=30) as response:
+                    data = json.load(response)
+                require(data['success'] and data['result'][0]['success'], 'CRM schema check failed')
+                return data['result'][0]['results']
+            ensure_crm_positions(target, execute)
+            ensure_head(branch)
         cmd = ['node_modules/.bin/wrangler', 'versions', command, '--name', target['worker'],
                '--config', str(config), '--message', branch + ' ' + env['GITHUB_SHA'], *args]
         if command == 'upload':

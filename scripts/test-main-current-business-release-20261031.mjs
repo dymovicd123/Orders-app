@@ -2,6 +2,12 @@
 // No byte-pinned historical release diff, no writes to Cloudflare, no moving Main assets.
 import {spawnSync} from 'node:child_process'
 const tests=[
+ 'scripts/test-crm-foundation-20261214.mjs',
+ 'scripts/test-crm-tasks-20261214.mjs',
+ 'scripts/test-crm-management-20261214.mjs',
+ 'scripts/test-crm-inbox-20261214.mjs',
+ 'scripts/test-crm-analytics-20261214.mjs',
+ 'scripts/test-crm-orders-20261214.mjs',
  'scripts/test-warehouse-scan-load.mjs',
  'scripts/test-order-scan.mjs',
  'scripts/test-movement-recovery.mjs',

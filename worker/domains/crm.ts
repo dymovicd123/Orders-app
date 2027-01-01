@@ -1,16 +1,17 @@
 import type {DistributionLead,DistributionOwner,DistributionList} from '../../shared/crm-distribution.ts'
 import {handleCrmAnalytics} from './crm-analytics.ts'
 import {checkCrmWrite,handleCrmPermissions,handleCrmNotifications} from './crm-management.ts'
-import {handleCrmPipeline} from './crm-pipeline.ts'
+import {canPlace} from '../../shared/crm-pipeline.ts'
+import {handleCrmPipeline,readPipeline} from './crm-pipeline.ts'
 import {handleCrmTasksRoute} from './crm-tasks.ts'
 import {handleCrmMediaRoute} from './crm-media.ts'
 import {handleCrmInboxRoute} from './crm-inbox.ts'
 import {readCrmLeadCustomer} from './crm-customer-history.ts'
 import {json} from '../core/http.ts'
 import type {AuthUser} from '../core/types.ts'
-import {canUseCrm,crmStages,crmSources,crmClosed,type CrmStage,type CrmSource,type CrmLead,type CrmEvent,type CrmOwner} from '../../shared/crm.ts'
+import {canUseCrm,crmSources,crmClosed,type CrmStage,type CrmSource,type CrmLead,type CrmEvent,type CrmOwner} from '../../shared/crm.ts'
 
-const leadProjection=`l.id,l.name,l.phone,l.source,l.stage,l.owner_user_id AS ownerId,
+const leadProjection=`l.id,l.name,l.phone,l.source,COALESCE(l.custom_stage,l.stage) AS stage,l.pipeline_id AS pipelineId,l.owner_user_id AS ownerId,
  COALESCE(NULLIF(u.display_name,''),u.login,'') AS ownerName,l.subject,l.next_action AS nextAction,
  l.due_date AS dueDate,l.loss_reason AS lossReason,l.revision,l.created_at AS createdAt,l.updated_at AS updatedAt`
 const leadFrom=' FROM crm_leads l LEFT JOIN app_users u ON u.id=l.owner_user_id '
@@ -33,13 +34,16 @@ async function owner(db:D1Database,user:AuthUser,v:unknown){
  if(!found)error('Ответственный не является активным менеджером.')
  return v as number
 }
-function fields(input:Record<string,unknown>){
+async function fields(db:D1Database,input:Record<string,unknown>,previous?:CrmLead){
  const name=field(input.name,160,'Имя'),phone=field(input.phone??'',80,'Контакт'),subject=field(input.subject??'',250,'Запрос'),nextAction=field(input.nextAction??'',250,'Следующее действие'),dueDate=asDate(input.dueDate??''),lossReason=field(input.lossReason??'',250,'Причина закрытия')
  if(!name)error('Укажите имя или название обращения.')
  const stage=input.stage??'new',source=input.source??'manual'
- if(!crmStages.some(s=>s[0]===stage)||!crmSources.some(s=>s[0]===source))error('Неизвестный этап или источник.')
+ const cfg=await readPipeline(db),pipelineId=input.pipelineId??'default'
+ if(typeof pipelineId!=='string'||!canPlace(cfg,pipelineId,stage as CrmStage,previous))error('Этап или воронка недоступны. Обновите страницу.')
+ if(!crmSources.some(s=>s[0]===source))error('Неизвестный источник.')
+ const custom=String(stage).startsWith('s_')?String(stage):null
  if(stage==='lost'&&!lossReason)error('Укажите причину закрытия.')
- return{name,phone,subject,nextAction,dueDate,lossReason:stage==='lost'?lossReason:'',stage:stage as CrmStage,source:source as CrmSource}
+ return{pipelineId,custom,base:custom?'working':stage,configRevision:cfg.revision,name,phone,subject,nextAction,dueDate,lossReason:stage==='lost'?lossReason:'',stage:stage as CrmStage,source:source as CrmSource}
 }
 export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser|null,bucket?:R2Bucket):Promise<Response|null>{
  const url=new URL(request.url)
@@ -93,6 +97,9 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(path==='/api/crm/leads'&&method==='GET'){
   const q=(url.searchParams.get('q')||'').trim().slice(0,160),status=url.searchParams.get('status')||'active',source=url.searchParams.get('source')||'',task=url.searchParams.get('task')||'',offset=pageOffset(url.searchParams.get('offset')),ownerFilter=url.searchParams.get('owner')||''
   const clauses=[s.sql],args:(string|number)[]=[...s.args]
+  const pipeline=url.searchParams.get('pipeline'),stage=url.searchParams.get('stage')
+  if(pipeline){clauses.push('l.pipeline_id=?');args.push(pipeline)}
+  if(stage){clauses.push('COALESCE(l.custom_stage,l.stage)=?');args.push(stage)}
   if(status==='active')clauses.push("l.stage NOT IN ('won','lost')")
   else if(status==='closed')clauses.push("l.stage IN ('won','lost')")
   else if(status!=='all')error('Неверный статус.')
@@ -103,7 +110,7 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
   const where='WHERE '+clauses.join(' AND '),limit=100
   const [rows,counts,owners]=await Promise.all([
    db.prepare('SELECT '+leadProjection+leadFrom+where+' ORDER BY l.updated_at DESC,l.id LIMIT ? OFFSET ?').bind(...args,limit+1,offset).all<CrmLead>(),
-   db.prepare('SELECT l.stage,COUNT(*) AS n FROM crm_leads l '+where+' GROUP BY l.stage').bind(...args).all<{stage:CrmStage;n:number}>(),
+   db.prepare('SELECT COALESCE(l.custom_stage,l.stage) AS stage,COUNT(*) AS n FROM crm_leads l '+where+' GROUP BY COALESCE(l.custom_stage,l.stage)').bind(...args).all<{stage:CrmStage;n:number}>(),
    user.role==='admin'?db.prepare(ownerSql+' ORDER BY name,u.id').all<CrmOwner>():Promise.resolve({results:[{id:user.id,name:user.displayName||user.login}]})
   ])
   const result=rows.results||[],byStage=Object.fromEntries((counts.results||[]).map(x=>[x.stage,x.n]))
@@ -111,10 +118,10 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  }
  if(path==='/api/crm/leads'&&method==='POST'){
   const input=await request.json() as Record<string,unknown>;if(!isId(input.id))error('Неверный идентификатор обращения.')
-  const f=fields({...input,stage:'new'}),assigned=await owner(db,user,input.ownerId),now=new Date().toISOString()
-  await db.prepare(`INSERT INTO crm_leads(id,name,phone,source,stage,owner_user_id,search_text,subject,next_action,due_date,loss_reason,created_at,updated_at,actor_id,actor_name)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).bind(input.id,f.name,f.phone,f.source,f.stage,assigned,[f.name,f.phone,f.subject].join(' ').toLowerCase(),f.subject,f.nextAction,f.dueDate,'',now,now,user.id,user.displayName||user.login).run()
-  const lead=await getLead(db,user,input.id as string);return lead?json({ok:true,lead}):response('Обращение недоступно.',404)
+  const f=await fields(db,{...input,stage:'new'}),assigned=await owner(db,user,input.ownerId),now=new Date().toISOString()
+  await db.prepare(`INSERT INTO crm_leads(id,name,phone,source,stage,owner_user_id,search_text,subject,next_action,due_date,loss_reason,created_at,updated_at,actor_id,actor_name,pipeline_id)
+   SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM crm_pipeline_settings WHERE id=1 AND revision=? ON CONFLICT(id) DO NOTHING`).bind(input.id,f.name,f.phone,f.source,f.stage,assigned,[f.name,f.phone,f.subject].join(' ').toLowerCase(),f.subject,f.nextAction,f.dueDate,'',now,now,user.id,user.displayName||user.login,f.pipelineId,f.configRevision).run()
+  const lead=await getLead(db,user,input.id as string);return lead?json({ok:true,lead}):response('Настройки изменились или обращение недоступно. Обновите страницу.',409)
  }
  const match=path.match(/^\/api\/crm\/leads\/([^/]+)(\/notes|\/customer)?$/)
  if(!match||!isId(match[1]))return response('Обращение не найдено.',404)
@@ -131,15 +138,15 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  }
  if(!match[2]&&method==='GET'){
   const offset=pageOffset(url.searchParams.get('offset')),limit=50
-  const rows=await db.prepare(`SELECT e.id,e.kind,e.actor_name AS actorName,e.body,e.from_stage AS fromStage,e.to_stage AS toStage,e.from_owner AS fromOwner,e.to_owner AS toOwner,e.created_at AS createdAt FROM crm_events e JOIN crm_leads l ON l.id=e.lead_id WHERE e.lead_id=? AND `+s.sql+' ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?').bind(id,...s.args,limit+1,offset).all<CrmEvent>()
+  const rows=await db.prepare(`SELECT e.id,e.kind,e.actor_name AS actorName,e.body,COALESCE(m.from_stage,e.from_stage) AS fromStage,COALESCE(m.to_stage,e.to_stage) AS toStage,m.from_pipeline AS fromPipeline,m.to_pipeline AS toPipeline,e.from_owner AS fromOwner,e.to_owner AS toOwner,e.created_at AS createdAt FROM crm_events e LEFT JOIN crm_position_events m ON m.event_id=e.id JOIN crm_leads l ON l.id=e.lead_id WHERE e.lead_id=? AND `+s.sql+' ORDER BY e.created_at DESC,e.id DESC LIMIT ? OFFSET ?').bind(id,...s.args,limit+1,offset).all<CrmEvent>()
   return json({ok:true,lead,events:(rows.results||[]).slice(0,limit),hasMore:(rows.results||[]).length>limit})
  }
  if(!match[2]&&method==='PATCH'){
   const input=await request.json() as Record<string,unknown>
   if(input.revision!==lead.revision)return response('Обращение уже изменено. Обновите карточку.',409)
-  const f=fields({...lead,...input}),assigned=input.ownerId===undefined||input.ownerId===lead.ownerId?lead.ownerId:await owner(db,user,input.ownerId)
+  const f=await fields(db,{...lead,...input},lead),assigned=input.ownerId===undefined||input.ownerId===lead.ownerId?lead.ownerId:await owner(db,user,input.ownerId)
   if(user.role!=='admin'&&input.ownerId!==undefined&&input.ownerId!==user.id)return response('Назначение ответственного доступно администратору.',403)
-  const result=await db.prepare(`UPDATE crm_leads AS l SET name=?,phone=?,source=?,stage=?,owner_user_id=?,search_text=?,subject=?,next_action=?,due_date=?,loss_reason=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND `+s.sql).bind(f.name,f.phone,f.source,f.stage,assigned,[f.name,f.phone,f.subject].join(' ').toLowerCase(),f.subject,crmClosed(f.stage)?'':f.nextAction,crmClosed(f.stage)?'':f.dueDate,f.lossReason,new Date().toISOString(),user.id,user.displayName||user.login,id,lead.revision,...s.args).run()
+  const result=await db.prepare(`UPDATE crm_leads AS l SET name=?,phone=?,source=?,stage=?,custom_stage=?,pipeline_id=?,owner_user_id=?,search_text=?,subject=?,next_action=?,due_date=?,loss_reason=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND (SELECT revision FROM crm_pipeline_settings WHERE id=1)=? AND `+s.sql).bind(f.name,f.phone,f.source,f.base,f.custom,f.pipelineId,assigned,[f.name,f.phone,f.subject].join(' ').toLowerCase(),f.subject,crmClosed(f.stage)?'':f.nextAction,crmClosed(f.stage)?'':f.dueDate,f.lossReason,new Date().toISOString(),user.id,user.displayName||user.login,id,lead.revision,f.configRevision,...s.args).run()
   if(result.meta.changes!==1)return response('Обращение уже изменено. Обновите карточку.',409)
   return json({ok:true,lead:await getLead(db,user,id)})
  }

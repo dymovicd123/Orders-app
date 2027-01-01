@@ -1,3 +1,4 @@
+import {canPlace} from '../../../shared/crm-pipeline'
 import {createDemoAnalytics} from './crmDemoAnalytics'
 import {createDemoManagement} from './crmDemoManagement'
 import {createDemoPipeline} from './crmDemoPipeline'
@@ -45,7 +46,7 @@ export function createCrmDemo(){
    conversations.push({leadId:l.id,messages,unread:l.stage==='new'?1:0})
   }
  }
- const event=(l:CrmLead,kind:CrmEvent['kind'],body='',old?:CrmLead)=>{(events[l.id]??=[]).unshift({id:crypto.randomUUID(),kind,actorName:'Демо менеджер',body,fromStage:old?.stage??null,toStage:l.stage,fromOwner:old?.ownerId??null,toOwner:l.ownerId,createdAt:stamp()})}
+ const event=(l:CrmLead,kind:CrmEvent['kind'],body='',old?:CrmLead)=>{(events[l.id]??=[]).unshift({id:crypto.randomUUID(),kind,actorName:'Демо менеджер',body,fromPipeline:old?.pipelineId??'default',toPipeline:l.pipelineId??'default',fromStage:old?.stage??null,toStage:l.stage,fromOwner:old?.ownerId??null,toOwner:l.ownerId,createdAt:stamp()})}
  const result=(body:unknown,status=200)=>Response.json(body,{status})
  const fail=(message:string,status=400)=>result({ok:false,message},status)
  const analytics=createDemoAnalytics(leads,owners,events,conversations,demoTasks)
@@ -65,13 +66,14 @@ export function createCrmDemo(){
   const body=init.body?JSON.parse(String(init.body)):{},id=match[1],l=leads.find(x=>x.id===id)
   if(!id&&m==='GET'){
    const q=(p.get('q')||'').toLowerCase(),status=p.get('status'),source=p.get('source'),owner=p.get('owner'),task=p.get('task'),offset=Number(p.get('offset')||0)
-   const rows=leads.filter(x=>(status==='closed'?crmClosed(x.stage):status==='all'||!crmClosed(x.stage))&&(!source||x.source===source)&&(!owner||(owner==='unassigned'?x.ownerId===null:x.ownerId===Number(owner)))&&(!q||[x.name,x.phone,x.subject].join(' ').toLowerCase().includes(q))&&(!task||!!x.dueDate&&(task==='today'?x.dueDate===day():task==='overdue'?x.dueDate<day():x.dueDate>day()))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))
+   const rows=leads.filter(x=>(!p.get('pipeline')||(x.pipelineId??'default')===p.get('pipeline'))&&(!p.get('stage')||x.stage===p.get('stage'))&&(status==='closed'?crmClosed(x.stage):status==='all'||!crmClosed(x.stage))&&(!source||x.source===source)&&(!owner||(owner==='unassigned'?x.ownerId===null:x.ownerId===Number(owner)))&&(!q||[x.name,x.phone,x.subject].join(' ').toLowerCase().includes(q))&&(!task||!!x.dueDate&&(task==='today'?x.dueDate===day():task==='overdue'?x.dueDate<day():x.dueDate>day()))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))
    const counts:Partial<Record<CrmStage,number>>={};rows.forEach(x=>counts[x.stage]=(counts[x.stage]||0)+1)
    return result({ok:true,leads:rows.slice(offset,offset+100),owners,counts,total:rows.length,hasMore:rows.length>offset+100})
   }
   if(!id&&m==='POST'){
    if(!String(body.name||'').trim())return fail('Укажите имя.')
    const existing=leads.find(x=>x.id===body.id);if(existing)return result({ok:true,lead:existing})
+   if(!canPlace(pipeline.current(),body.pipelineId??'default','new'))return fail('Воронка недоступна.')
    const created:CrmLead={...body,stage:'new',ownerName:owners.find(x=>x.id===body.ownerId)?.name||'',revision:1,createdAt:stamp(),updatedAt:stamp()}
    leads.unshift(created);event(created,'created');return result({ok:true,lead:created})
   }
@@ -84,6 +86,7 @@ export function createCrmDemo(){
   if(m==='PATCH'){
    if(body.revision!==l.revision)return fail('Обращение изменено. Обновите карточку.',409)
    const old={...l},next={...l,...body}
+   if(!canPlace(pipeline.current(),next.pipelineId??'default',next.stage,l))return fail('Этап недоступен.')
    if(!String(next.name||'').trim())return fail('Укажите имя.')
    if(next.stage==='lost'&&!String(next.lossReason||'').trim())return fail('Укажите причину закрытия.')
    Object.assign(l,next,{revision:l.revision+1,ownerName:owners.find(x=>x.id===next.ownerId)?.name||'',updatedAt:stamp(),...(crmClosed(next.stage)?{nextAction:'',dueDate:''}:{}),...(next.stage!=='lost'?{lossReason:''}:{})});event(l,'changed','',old);return result({ok:true,lead:l})

@@ -24,6 +24,24 @@ class Guards(unittest.TestCase):
             r['authorize']('branch2', env)
         r['authorize']('branch2', dict(env, GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/branch2'))
 
+    def test_crm_positions(self):
+        import sqlite3
+        for partial in (False, True):
+            db = sqlite3.connect(':memory:')
+            db.row_factory = sqlite3.Row
+            db.executescript(Path('migrations/0155_crm_foundation.sql').read_text())
+            db.execute("INSERT INTO crm_leads(id,name,source,created_at,updated_at,actor_id,actor_name) "
+                       "VALUES ('old','Test','manual','','',1,'A')")
+            if partial:
+                db.execute("ALTER TABLE crm_leads ADD COLUMN pipeline_id TEXT NOT NULL DEFAULT 'default'")
+            with self.assertRaises(ValueError):
+                r['ensure_crm_positions'](targets['main'], lambda _: self.fail('Unexpected main DB call'))
+            for _ in range(2):
+                r['ensure_crm_positions'](targets['branch2'], db.execute)
+            self.assertEqual(tuple(db.execute('SELECT pipeline_id,custom_stage,stage,revision FROM crm_leads').fetchone()),
+                             ('default', None, 'new', 1))
+            db.close()
+
     def test_bindings(self):
         for branch, target in targets.items():
             other = targets['main' if branch == 'branch2' else 'branch2']
