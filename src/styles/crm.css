@@ -219,3 +219,28 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
 @media(min-width:821px){.crm-phone-owner{display:none}}
 .crm-shell .crm-analytics-scroll table[data-compare]{min-width:0;width:100%;table-layout:fixed}
 .crm-shell .crm-analytics-scroll table[data-compare] :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:9px 4px;position:static;font-size:13px}
+
+/* Воронки */
+.crm-shell .crm-pipeline-settings{max-width:760px;width:100%;margin-inline:auto}
+.crm-flow-editor{border:0;padding:0;margin:0;min-width:0;display:grid;gap:10px}
+.crm-flow-bar,.crm-flow-actions,.crm-flow-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.crm-flow-bar{margin-bottom:8px}
+.crm-flow-actions{align-items:end}
+.crm-flow-actions>label,.crm-flow-actions>select{flex:1 1 150px;min-width:0}
+.crm-flow-bar select{width:auto;max-width:100%;min-width:0}
+.crm-flow-row{display:grid;grid-template-columns:30px minmax(0,1fr) 168px;align-items:center;gap:8px}
+.crm-flow-row input{min-width:0;width:100%}
+.crm-flow-row input[type=color]{width:30px;height:30px;cursor:pointer;border:none;padding:0;background:transparent}
+.crm-flow-row.is-archived>input{opacity:.65}
+.crm-flow-tools{justify-content:end}
+.crm-flow-tools button{min-width:34px}
+.crm-flow-tools button:last-child{min-width:78px}
+.crm-flow-row>small{text-align:right}
+.crm-stage-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.crm-shell .crm-column-head strong,.crm-shell .crm-stage-pill{overflow-wrap:anywhere;white-space:normal;min-width:0}
+@media(max-width:560px){
+ .crm-flow-row{grid-template-columns:30px minmax(0,1fr);gap:4px 8px;border-bottom:1px solid var(--crm-border);padding-bottom:6px}
+ .crm-flow-row>small,.crm-flow-tools{grid-column:2}
+ .crm-shell .crm-flow-bar select{flex:1 1 120px;width:0}
+ .crm-flow-editor .crm-flow-tools button{min-height:34px}
+}

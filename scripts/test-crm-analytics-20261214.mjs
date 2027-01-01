@@ -14,6 +14,7 @@ sql.exec(`PRAGMA foreign_keys=ON;
  CREATE TABLE retained_order_summaries(original_order_id INTEGER PRIMARY KEY,external_id TEXT,sales_channel TEXT,customer_id INTEGER,order_date TEXT,total_amount INTEGER,received_amount INTEGER,debt_amount INTEGER,return_amount INTEGER);
 `)
 for(const f of ['0155_crm_foundation.sql','0156_crm_order_links.sql','0157_crm_inbox.sql','0159_crm_tasks.sql','0160_crm_pipeline_settings.sql','0161_crm_management.sql','0162_crm_analytics_indexes.sql','0162_crm_analytics_indexes.sql'])sql.exec(readFileSync('migrations/'+f,'utf8'))
+sql.exec(readFileSync('migrations/0166_crm_positions.sql','utf8'))
 const stmt=(q,args=[])=>({q,args,bind(...v){return stmt(q,v)},async all(){return{success:true,results:sql.prepare(q).all(...args)}},async first(){return sql.prepare(q).get(...args)||null},async run(){return{success:true,meta:{changes:Number(sql.prepare(q).run(...args).changes)}}}})
 const db={prepare:q=>stmt(q),async batch(ss){sql.exec('SAVEPOINT analytics_test');try{const r=[];for(const s of ss)r.push(await s.all());sql.exec('RELEASE analytics_test');return r}catch(e){sql.exec('ROLLBACK TO analytics_test; RELEASE analytics_test');throw e}}}
 const admin={id:20,role:'admin',login:'admin',displayName:'Админ'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',login:'one',displayName:'А'},two={...one,id:12,managerId:2,login:'two'},stock={...one,id:13,managerId:3,employeeRole:'Завсклад'}
@@ -76,4 +77,12 @@ assert.equal((await call(admin,'&source=bogus')).status,400)
 sql.prepare('UPDATE crm_leads SET owner_user_id=12,revision=revision+1,updated_at=? WHERE id=?').run(at(90),a)
 assert.equal((await ok(one)).summary.leads,1);assert.equal((await ok(two)).summary.withOrders,2)
 assert.equal((await ok()).summary.totalAmount,60000)
+const custom='s_'+'c'.repeat(32),pipeline='p_'+'d'.repeat(32)
+sql.prepare("UPDATE crm_leads SET pipeline_id=?,stage='working',custom_stage=?,revision=revision+1,updated_at=? WHERE id=?").run(pipeline,custom,at(91),a)
+r=await ok(two,'&pipeline='+pipeline)
+assert.equal(r.summary.leads,1)
+assert.deepEqual(r.stages.find(x=>x.id===custom),{id:custom,current:1,reached:1})
+assert.equal(r.stages.find(x=>x.id==='working').current,0)
+assert.equal((await ok(one,'&pipeline='+pipeline)).summary.leads,0)
+assert.equal((await ok(admin,'&pipeline=default')).summary.leads,3)
 console.log('CRM_ANALYTICS_COHORT_SCOPE_STAGES_ORDER_DEDUP_EXCLUSIONS_PERIOD_RESPONSE_TASKS_PASS')

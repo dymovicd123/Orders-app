@@ -9,6 +9,7 @@ sqlite.exec(readFileSync('migrations/0155_crm_foundation.sql','utf8'))
 sqlite.exec(readFileSync('migrations/0155_crm_foundation.sql','utf8'))
 for(let i=0;i<2;i++)sqlite.exec(readFileSync('migrations/0160_crm_pipeline_settings.sql','utf8'))
 sqlite.exec(readFileSync('migrations/0157_crm_inbox.sql','utf8'));sqlite.exec(readFileSync('migrations/0161_crm_management.sql','utf8'))
+sqlite.exec(readFileSync('migrations/0166_crm_positions.sql','utf8'))
 const stmt=(sql,args=[])=>({bind(...a){return stmt(sql,a)},async all(){return{results:sqlite.prepare(sql).all(...args)}},async first(){return sqlite.prepare(sql).get(...args)||null},async run(){return{meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}}}})
 const db={prepare:sql=>stmt(sql)}
 const admin={id:20,role:'admin',displayName:'Администратор',login:'admin'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',displayName:'Менеджер А',login:'one'},two={...one,id:12,managerId:2,login:'two'},warehouse={...one,id:13,managerId:3,employeeRole:'Завсклад'},target={...one,employeeRole:'Таргетолог'},inactive={...one,employeeRole:''}
@@ -64,7 +65,7 @@ assert.equal((await request('distribution','PATCH',admin,{id:id2,revision:2,owne
 assert.equal((await request('distribution','PATCH',admin,{id,revision:4,ownerId:12})).status,409)
 assert.equal((await request('leads/'+id2,'GET',two)).data.lead.ownerId,12)
 r=await request('pipeline','GET',two);assert.equal(r.status,200);assert.equal(r.data.config.revision,1)
-const original=r.data.config,changed=structuredClone(original);changed.stages[1][1]='Обработка';[changed.stages[1],changed.stages[2]]=[changed.stages[2],changed.stages[1]]
+const original=r.data.config,changed={revision:original.revision,stages:structuredClone(original.stages)};changed.stages[1][1]='Обработка';[changed.stages[1],changed.stages[2]]=[changed.stages[2],changed.stages[1]]
 assert.equal((await request('pipeline','PATCH',two,changed)).status,403)
 assert.equal((await request('pipeline','PATCH',admin,{...changed,stages:changed.stages.slice(1)})).status,400)
 const bad=structuredClone(changed);bad.stages[0][1]=bad.stages[1][1];assert.equal((await request('pipeline','PATCH',admin,bad)).status,400)
@@ -76,4 +77,36 @@ assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM crm_pipeline_events').get().
 sqlite.exec(readFileSync('migrations/0160_crm_pipeline_settings.sql','utf8'))
 assert.equal((await request('pipeline','GET',admin)).data.config.revision,2)
 assert.equal((await request('leads/'+id,'GET',two)).data.lead.stage,'won')
+// A deal retains its ID, owner, history and outcome rules across pipelines.
+const cfg=(await request('pipeline','GET',admin)).data.config
+const flow=structuredClone(cfg.pipelines[0]),custom='s_'+'a'.repeat(32)
+flow.id='p_'+'b'.repeat(32);flow.name='Примерки';flow.colors[custom]='#0273ae'
+flow.stages.splice(2,0,[custom,'В бутике']);cfg.pipelines.push(flow)
+const save=async()=>request('pipeline','PATCH',admin,{revision:cfg.revision,pipelines:cfg.pipelines})
+assert.equal((await save()).status,200);cfg.revision++
+assert.equal((await save()).data.config.revision,cfg.revision)
+const route='leads/'+id2
+const update=async(revision,patch)=>request(route,'PATCH',two,{revision,...patch})
+assert.equal((await update(3,{stage:custom})).status,400)
+assert.equal((await update(3,{pipelineId:flow.id,stage:custom})).status,200)
+assert.equal((await update(3,{stage:'won'})).status,409)
+assert.equal((await request('leads?pipeline=default&stage='+custom,'GET',admin)).data.total,0)
+r=await request('leads?pipeline='+flow.id+'&stage='+custom,'GET',two)
+assert.equal(r.data.counts[custom],1);assert.equal(r.data.leads[0].ownerId,12)
+assert.equal((await request('leads?pipeline='+flow.id,'GET',one)).data.total,0)
+const moved=(await request(route,'GET',two)).data.events.find(e=>e.id===id2+':4')
+assert.deepEqual([moved.fromPipeline,moved.toPipeline,moved.toStage],['default',flow.id,custom])
+flow.hidden=['won'];assert.equal((await save()).status,400)
+flow.hidden=[custom];assert.equal((await save()).status,200);cfg.revision++
+assert.equal((await update(4,{subject:'Пальто'})).data.lead.stage,custom)
+assert.equal((await update(5,{stage:'working'})).status,200)
+assert.equal((await update(6,{stage:custom})).status,400)
+assert.equal((await update(6,{stage:'lost'})).status,400)
+assert.equal((await update(6,{stage:'lost',lossReason:'Размер'})).status,200)
+assert.equal((await request('leads?pipeline='+flow.id+'&status=closed','GET',two)).data.total,1)
+flow.archived=true;assert.equal((await save()).status,200);cfg.revision++
+assert.equal((await request('leads','POST',two,{...lead,id:crypto.randomUUID(),pipelineId:flow.id})).status,400)
+assert.equal((await update(7,{pipelineId:'default'})).data.lead.stage,'lost')
+cfg.pipelines.pop();assert.equal((await save()).status,400)
+assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM orders').get().n,1)
 console.log('CRM_FOUNDATION_SQLITE_ACCESS_OWNER_STAGE_NOTES_IDEMPOTENCY_FILTERS_DISTRIBUTION_PIPELINE_PASS')

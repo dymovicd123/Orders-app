@@ -33,6 +33,8 @@ export async function handleCrmAnalytics(db:D1Database,request:Request,user:Auth
  else if(filter.owner==='unassigned')clauses.push('l.owner_user_id IS NULL')
  else if(filter.owner){clauses.push('l.owner_user_id=?');args.push(Number(filter.owner))}
  if(filter.source){clauses.push('l.source=?');args.push(filter.source)}
+ const pipeline=new URL(request.url).searchParams.get('pipeline')
+ if(pipeline){clauses.push('l.pipeline_id=?');args.push(pipeline)}
  const scoped=`WITH scoped AS (SELECT l.*,CASE WHEN l.owner_user_id IS NULL THEN 'Без ответственного' ELSE COALESCE(NULLIF(u.display_name,''),u.login,'Сотрудник #'||l.owner_user_id) END AS ownerName FROM crm_leads l LEFT JOIN app_users u ON u.id=l.owner_user_id WHERE ${clauses.join(' AND ')})`
  const cohort=scoped+", cohort AS (SELECT * FROM scoped WHERE created_at>=? AND created_at<? AND created_at<=?)"
  const cohortArgs=[...args,start,end,now]
@@ -78,15 +80,19 @@ export async function handleCrmAnalytics(db:D1Database,request:Request,user:Auth
  SELECT dimension,key,label,`+selectMetrics+' FROM groups GROUP BY dimension,key,label'
  try{
   const stagesSql=cohort+`, visited AS (
-   SELECT l.id,l.stage AS stage FROM cohort l UNION SELECT e.lead_id,e.to_stage FROM crm_events e JOIN cohort l ON l.id=e.lead_id WHERE e.kind IN ('created','changed') AND e.to_stage IS NOT NULL AND e.created_at<=?
-  ), reach AS (SELECT stage,COUNT(*) AS reached FROM visited GROUP BY stage), current AS (SELECT stage,COUNT(*) AS current FROM cohort GROUP BY stage)
+   SELECT l.id,COALESCE(l.custom_stage,l.stage) AS stage FROM cohort l
+   UNION SELECT e.lead_id,COALESCE(m.to_stage,e.to_stage) FROM crm_events e JOIN cohort l ON l.id=e.lead_id
+   LEFT JOIN crm_position_events m ON m.event_id=e.id
+   WHERE (m.event_id IS NOT NULL OR e.kind='created' OR e.from_stage IS NOT e.to_stage)
+   AND (COALESCE(m.to_pipeline,'default')=l.pipeline_id OR ? IS NULL) AND e.kind IN ('created','changed') AND e.to_stage IS NOT NULL AND e.created_at<=?
+  ), reach AS (SELECT stage,COUNT(*) AS reached FROM visited GROUP BY stage), current AS (SELECT COALESCE(custom_stage,stage) AS stage,COUNT(*) AS current FROM cohort GROUP BY COALESCE(custom_stage,stage))
   SELECT reach.stage AS id,reach.reached,COALESCE(current.current,0) AS current FROM reach LEFT JOIN current ON current.stage=reach.stage`
   const reasonsSql=cohort+" SELECT CASE WHEN trim(loss_reason)='' THEN 'Не указана' ELSE trim(loss_reason) END AS reason,COUNT(*) AS count FROM cohort WHERE stage='lost' GROUP BY 1 ORDER BY count DESC,reason LIMIT 30"
   const ownerSql="SELECT u.id,COALESCE(NULLIF(u.display_name,''),u.login,'Сотрудник #'||u.id) AS name FROM app_users u WHERE "+(user.role==='admin'?"(EXISTS(SELECT 1 FROM crm_leads l WHERE l.owner_user_id=u.id) OR (u.role='manager' AND u.is_active=1 AND EXISTS(SELECT 1 FROM managers m WHERE m.id=u.manager_id AND m.role='Менеджер' AND m.is_active=1)))":"u.id=?")+" ORDER BY name,id"
   // All SELECTs run in one D1 batch so the report uses a consistent read snapshot.
   const result=await db.batch([
    db.prepare(aggregation).bind(...cohortArgs,today,start,end,now,end,now,today),
-   db.prepare(stagesSql).bind(...cohortArgs,now),
+   db.prepare(stagesSql).bind(...cohortArgs,pipeline,now),
    db.prepare(reasonsSql).bind(...cohortArgs),
    db.prepare(scoped+','+orderFacts+' SELECT '+moneyProjection+' FROM order_facts WHERE valid=1 AND orderDate>=? AND orderDate<=?').bind(...args,filter.from,filter.to),
    db.prepare(ownerSql).bind(...(user.role==='admin'?[]:[user.id]))
@@ -97,7 +103,7 @@ export async function handleCrmAnalytics(db:D1Database,request:Request,user:Auth
   const dayRows=group('day'),byDay=analyticsDays(filter).map(key=>dayRows.find(r=>r.key===key)||{key,label:key,...emptyMetric()})
   const periodOrders=emptyMoney(),moneyRow=result[3].results[0] as Partial<AnalyticsMoney>|undefined
   for(const key of Object.keys(periodOrders) as (keyof AnalyticsMoney)[])periodOrders[key]=Number(moneyRow?.[key]||0)
-  const data:CrmAnalytics={ok:true,filter,asOf:now,summary,bySource:group('source').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byOwner:group('owner').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byDay,stages:crmStages.map(([id])=>stageRows.find(r=>r.id===id)||{id,current:0,reached:0}),lossReasons:reasons,otherLosses:Math.max(0,summary.lost-reasons.reduce((n,r)=>n+r.count,0)),periodOrders,owners:result[4].results as CrmAnalytics['owners']}
+  const data:CrmAnalytics={ok:true,filter,asOf:now,summary,bySource:group('source').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byOwner:group('owner').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byDay,stages:[...crmStages.map(([id])=>stageRows.find(r=>r.id===id)||{id,current:0,reached:0}),...stageRows.filter(r=>r.id.startsWith('s_'))],lossReasons:reasons,otherLosses:Math.max(0,summary.lost-reasons.reduce((n,r)=>n+r.count,0)),periodOrders,owners:result[4].results as CrmAnalytics['owners']}
   return json(data,{headers:{'Cache-Control':'no-store'}})
  }catch(e){console.error('CRM analytics failed',e instanceof Error?e.message:'unknown');return fail('Не удалось рассчитать аналитику CRM. Попробуйте обновить отчёт.',503)}
 }

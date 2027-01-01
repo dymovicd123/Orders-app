@@ -8,6 +8,8 @@ const sql=new DatabaseSync(':memory:');sql.exec("PRAGMA foreign_keys=ON; CREATE 
 for(const p of ['0155_crm_foundation.sql','0156_crm_order_links.sql','0157_crm_inbox.sql','0158_crm_media.sql'])sql.exec(readFileSync('migrations/'+p,'utf8'))
 sql.exec(readFileSync('migrations/0157_crm_inbox.sql','utf8'))
 sql.exec(readFileSync('migrations/0161_crm_management.sql','utf8'))
+sql.exec(readFileSync('migrations/0160_crm_pipeline_settings.sql','utf8'))
+sql.exec(readFileSync('migrations/0166_crm_positions.sql','utf8'))
 function stmt(query,args=[]){return{bind(...v){return stmt(query,v)},async first(){return sql.prepare(query).get(...args)||null},async all(){return{results:sql.prepare(query).all(...args)}},async run(){return{meta:{changes:Number(sql.prepare(query).run(...args).changes)}}}}}
 const db={prepare:query=>stmt(query),async batch(statements){sql.exec('SAVEPOINT inbox_test');try{const results=[];for(const s of statements)results.push(await s.run());sql.exec('RELEASE inbox_test');return results}catch(e){sql.exec('ROLLBACK TO inbox_test; RELEASE inbox_test');throw e}}}
 const admin={id:20,role:'admin',login:'admin',displayName:'Админ'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',login:'one',displayName:'А'},two={...one,id:12,managerId:2,login:'two'},target={...one,employeeRole:'Таргетолог'}
