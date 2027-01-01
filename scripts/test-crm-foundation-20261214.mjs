@@ -1,3 +1,4 @@
+import {automationFixture} from './crm-automation-fixture.mjs'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
@@ -11,6 +12,7 @@ for(let i=0;i<2;i++)sqlite.exec(readFileSync('migrations/0160_crm_pipeline_setti
 sqlite.exec(readFileSync('migrations/0157_crm_inbox.sql','utf8'));sqlite.exec(readFileSync('migrations/0161_crm_management.sql','utf8'))
 sqlite.exec(readFileSync('migrations/0166_crm_positions.sql','utf8'))
 sqlite.exec(readFileSync('migrations/0167_crm_details.sql','utf8'))
+automationFixture(sqlite)
 const stmt=(sql,args=[])=>({bind(...a){return stmt(sql,a)},async all(){return{results:sqlite.prepare(sql).all(...args)}},async first(){return sqlite.prepare(sql).get(...args)||null},async run(){
  const total=()=>sqlite.prepare('SELECT total_changes() AS n').get().n
  const before=total()

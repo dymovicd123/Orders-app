@@ -154,6 +154,37 @@ def ensure_crm_positions(target, execute):
     print('CRM board schema verified on', target['name'], flush=True)
 
 
+def ensure_crm_automation(target, execute):
+    require(target == TARGETS['branch2'] and target['db'] != TARGETS['main']['db'], 'Wrong CRM target')
+    file = Path(__file__).resolve().parent.parent / 'migrations/0168_crm_automation.sql'
+    require(hashlib.sha256(file.read_bytes()).hexdigest() ==
+            'ff569d86300a6badc4f60ae307fc8c1aee5b5bcb690c5e1941faada55f0104c1', 'Unexpected CRM automation schema')
+    expected = {'crm_rules', 'crm_rule_history', 'crm_rules_created', 'crm_rules_changed',
+                'crm_enabled_rules', 'crm_routing_log', 'idx_crm_rotation', 'crm_route_created',
+                'crm_stage_task', 'idx_crm_contact_threads', 'crm_route_inbound', 'auto_route'}
+
+    def schema():
+        return {row['name'] for row in execute("""SELECT name FROM pragma_table_info('crm_leads')
+                UNION ALL SELECT name FROM sqlite_master WHERE name LIKE 'crm_%' OR name LIKE 'idx_crm_%'""")}
+
+    have = schema()
+    if expected.issubset(have):
+        return
+    require({'pipeline_id', 'details_json', 'crm_tasks', 'crm_conversations', 'crm_messages',
+             'crm_manager_permissions', 'crm_pipeline_settings'}.issubset(have), 'Missing CRM tables')
+    execute("""SELECT t.work_date,t.work_until,a.status,a.finished_at FROM team_timesheet t
+               LEFT JOIN team_attendance_marks a ON a.work_date=t.work_date AND a.manager_id=t.manager_id LIMIT 0""")
+    statement = ''
+    for line in file.read_text().splitlines(True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            if 'ADD COLUMN auto_route ' not in statement or 'auto_route' not in have:
+                execute(statement)
+            statement = ''
+    require(expected.issubset(schema()), 'Incomplete CRM automation schema')
+    print('CRM automation schema verified on', target['name'], flush=True)
+
+
 def main(branch, mode):
     target, env = TARGETS[branch], os.environ
     require(mode in ('config', 'dry', 'publish', 'inspect'), 'Invalid mode')
@@ -185,6 +216,7 @@ def main(branch, mode):
                 require(data['success'] and data['result'][0]['success'], 'CRM schema check failed')
                 return data['result'][0]['results']
             ensure_crm_positions(target, execute)
+            ensure_crm_automation(target, execute)
             ensure_head(branch)
         cmd = ['node_modules/.bin/wrangler', 'versions', command, '--name', target['worker'],
                '--config', str(config), '--message', branch + ' ' + env['GITHUB_SHA'], *args]

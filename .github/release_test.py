@@ -40,6 +40,19 @@ class Guards(unittest.TestCase):
                 r['ensure_crm_positions'](targets['branch2'], db.execute)
             self.assertEqual(tuple(db.execute('SELECT pipeline_id,custom_stage,stage,revision FROM crm_leads').fetchone()),
                              ('default', None, 'new', 1))
+            for name in ('0157_crm_inbox','0159_crm_tasks','0160_crm_pipeline_settings','0161_crm_management'):
+                db.executescript(Path('migrations/' + name + '.sql').read_text())
+            db.executescript("""CREATE TABLE team_timesheet(manager_id,work_date,work_until);
+                              CREATE TABLE team_attendance_marks(manager_id,work_date,status,finished_at);""")
+            if partial:
+                db.execute('ALTER TABLE crm_leads ADD COLUMN auto_route INTEGER NOT NULL DEFAULT 0')
+            with self.assertRaises(ValueError):
+                r['ensure_crm_automation'](targets['main'], lambda _: self.fail('Unexpected main DB call'))
+            for _ in range(2):
+                r['ensure_crm_automation'](targets['branch2'], db.execute)
+            self.assertEqual(tuple(db.execute('SELECT auto_route,revision,owner_user_id FROM crm_leads').fetchone()),
+                             (0, 1, None))
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM crm_routing_log').fetchone()[0], 0)
             db.close()
 
     def test_bindings(self):
