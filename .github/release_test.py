@@ -53,6 +53,13 @@ class Guards(unittest.TestCase):
             self.assertEqual(tuple(db.execute('SELECT auto_route,revision,owner_user_id FROM crm_leads').fetchone()),
                              (0, 1, None))
             self.assertEqual(db.execute('SELECT COUNT(*) FROM crm_routing_log').fetchone()[0], 0)
+            with self.assertRaises(ValueError):
+                r['ensure_crm_channels'](targets['main'], lambda _: self.fail('Unexpected main DB call'))
+            db.execute("INSERT INTO crm_channel_accounts VALUES ('old','other','Old','external','connected')")
+            for _ in range(2):
+                r['ensure_crm_channels'](targets['branch2'], db.execute)
+            self.assertEqual(tuple(db.execute('SELECT state,mode,revision FROM crm_channel_status').fetchone()),
+                             ('connected', 'enabled', 0))
             db.close()
 
     def test_bindings(self):

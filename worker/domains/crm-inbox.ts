@@ -1,3 +1,4 @@
+import {deliveryReason} from '../../shared/crm-channels.ts'
 import {readMessageAttachments} from './crm-media.ts'
 import {json} from '../core/http.ts'
 import type {AuthUser} from '../core/types.ts'
@@ -8,7 +9,7 @@ const fail=(message:string,status=400)=>reply({ok:false,message},status)
 const validId=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=128&&/^[a-zA-Z0-9_-]+$/.test(v)
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(v)
 const safeInt=(v:unknown,max=Number.MAX_SAFE_INTEGER)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=max
-const from=` FROM crm_conversations c JOIN crm_channel_accounts a ON a.id=c.account_id
+const from=` FROM crm_conversations c JOIN crm_channel_status a ON a.id=c.account_id
  JOIN crm_contacts p ON p.id=c.contact_id LEFT JOIN crm_leads l ON l.id=c.lead_id
  LEFT JOIN app_users u ON u.id=l.owner_user_id LEFT JOIN crm_conversation_reads r ON r.conversation_id=c.id AND r.user_id=? `
 const scope=(u:AuthUser)=>u.role==='admin'?{where:'1=1',args:[] as number[]}:{where:'l.owner_user_id=?',args:[u.id]}
@@ -18,7 +19,7 @@ const unread="(SELECT COUNT(*) FROM crm_messages m WHERE m.conversation_id=c.id 
 const projection=`c.id,c.account_id AS accountId,a.channel,a.label AS accountLabel,a.state AS accountState,
  p.name,c.lead_id AS leadId,COALESCE(l.name,'') AS leadName,COALESCE(NULLIF(u.display_name,''),u.login,'') AS ownerName,c.last_at AS lastAt,
  COALESCE((SELECT CASE WHEN m.body<>'' THEN m.body ELSE CASE m.kind WHEN 'image' THEN 'Фото' WHEN 'video' THEN 'Видео' WHEN 'audio' THEN 'Аудио' WHEN 'document' THEN 'Документ' ELSE 'Сообщение' END END FROM crm_messages m WHERE m.conversation_id=c.id AND m.merged_into_id IS NULL ORDER BY m.occurred_at DESC,m.seq DESC LIMIT 1),'') AS preview,`+unread+' AS unread'
-const messageProjection=`m.seq,m.id,m.direction,m.body,m.kind,m.origin,m.status,m.occurred_at AS occurredAt,COALESCE(NULLIF(u.display_name,''),u.login,'') AS actorName,m.reply_to_id AS replyToId`
+const messageProjection=`o.attempts,o.last_error AS reason,m.actor_id AS actorId,m.seq,m.id,m.direction,m.body,m.kind,m.origin,m.status,m.occurred_at AS occurredAt,COALESCE(NULLIF(u.display_name,''),u.login,'') AS actorName,m.reply_to_id AS replyToId`
 async function findConversation(db:D1Database,user:AuthUser,id:string){
  const s=scope(user)
  return db.prepare('SELECT '+projection+from+'WHERE c.id=? AND '+s.where).bind(user.id,id,...s.args).first<InboxConversation>()
@@ -33,6 +34,8 @@ export async function handleCrmInboxRoute(db:D1Database,request:Request,user:Aut
    const p=url.searchParams,channel=p.get('channel')||'',leadId=p.get('leadId')||'',q=(p.get('q')||'').trim().toLowerCase().slice(0,120),offset=Number(p.get('offset')||0),s=scope(user),clauses=[s.where],args:(number|string)[]=[user.id,...s.args]
    if(!safeInt(offset,100000))return fail('Неверная страница.')
    if(channel){if(!crmChannels.some(c=>c[0]===channel))return fail('Неверный канал.');clauses.push('a.channel=?');args.push(channel)}
+   const account=p.get('account')
+   if(account){if(!validId(account))return fail('Неверный аккаунт.');clauses.push('a.id=?');args.push(account)}
    if(leadId){if(!uuid(leadId))return fail('Неверная сделка.');clauses.push('c.lead_id=?');args.push(leadId)}
    if(p.get('unassigned')==='1'){
     if(user.role!=='admin')return fail('Распределение доступно администратору.',403)
@@ -41,20 +44,25 @@ export async function handleCrmInboxRoute(db:D1Database,request:Request,user:Aut
    if(p.get('unread')==='1')clauses.push(unread+'>0')
    if(q){clauses.push("(instr(p.search_text,?)>0 OR instr(COALESCE(l.search_text,''),?)>0 OR EXISTS(SELECT 1 FROM crm_messages m WHERE m.conversation_id=c.id AND m.merged_into_id IS NULL AND instr(m.search_text,?)>0))");args.push(q,q,q)}
    const rows=await db.prepare('SELECT '+projection+from+'WHERE '+clauses.join(' AND ')+' ORDER BY c.last_at DESC,c.id LIMIT 51 OFFSET ?').bind(...args,offset).all<InboxConversation>()
-   const accounts=await db.prepare('SELECT id,channel,label,state FROM crm_channel_accounts ORDER BY channel,label,id LIMIT 100').all<InboxAccount>()
+   const accounts=await db.prepare('SELECT id,channel,label,state FROM crm_channel_status WHERE mode<>\'archived\' ORDER BY channel,label,id LIMIT 100').all<InboxAccount>()
    return reply({ok:true,accounts:accounts.results||[],conversations:(rows.results||[]).slice(0,50),hasMore:(rows.results||[]).length>50})
   }
-  const match=path.match(/^\/api\/crm\/inbox\/([^/]+)(\/(?:read|messages|lead))?$/)
+  const match=path.match(/^\/api\/crm\/inbox\/([^/]+)(\/(?:read|messages|lead|retry))?$/)
   if(!match||!validId(match[1]))return fail('Диалог не найден.',404)
   const id=match[1],conversation=await findConversation(db,user,id)
   if(!conversation)return fail('Диалог не найден.',404)
   if(!match[2]&&method==='GET'){
    const before=Number(url.searchParams.get('before')||Number.MAX_SAFE_INTEGER)
    if(!safeInt(before)||before===0)return fail('Неверная страница.')
-   const rows=await db.prepare('SELECT '+messageProjection+' FROM crm_messages m JOIN crm_conversations c ON c.id=m.conversation_id LEFT JOIN app_users u ON u.id=m.actor_id WHERE c.id=? AND m.seq<? AND m.merged_into_id IS NULL AND '+guard(user)+' ORDER BY m.seq DESC LIMIT 51').bind(id,before,...guardArgs(user)).all<InboxMessage>()
+   const rows=await db.prepare('SELECT '+messageProjection+' FROM crm_messages m JOIN crm_conversations c ON c.id=m.conversation_id LEFT JOIN app_users u ON u.id=m.actor_id LEFT JOIN crm_outbox o ON o.message_id=m.id WHERE c.id=? AND m.seq<? AND m.merged_into_id IS NULL AND '+guard(user)+' ORDER BY m.seq DESC LIMIT 51').bind(id,before,...guardArgs(user)).all<InboxMessage&{actorId:number}>()
    const current=await findConversation(db,user,id);if(!current)return fail('Диалог не найден.',404)
    const messages=(rows.results||[]).slice(0,50).reverse(),attachments=await readMessageAttachments(db,messages.map(m=>m.id))
-   return reply({ok:true,conversation:current,messages:messages.map(m=>({...m,attachment:attachments.get(m.id)})),hasMore:(rows.results||[]).length>50})
+   return reply({ok:true,conversation:current,messages:messages.map(({reason,actorId,...m})=>({
+    ...m,attachment:attachments.get(m.id),
+    reason:m.status==='failed'||m.status==='uncertain'?deliveryReason(m.status,reason):undefined,
+    canRetry:m.status==='failed'&&current.accountState==='connected'&&(user.role==='admin'||actorId===user.id)
+      &&(m.kind==='text'||attachments.get(m.id)?.state==='ready')
+   })),hasMore:(rows.results||[]).length>50})
   }
   if(match[2]==='/read'&&method==='POST'){
    const input=await request.json() as {throughSeq?:unknown};if(!safeInt(input?.throughSeq))return fail('Неверный указатель сообщения.')
@@ -69,6 +77,22 @@ export async function handleCrmInboxRoute(db:D1Database,request:Request,user:Aut
    if(!result.meta.changes)return fail('Диалог уже связан с другой сделкой или сделка недоступна.',409)
    return reply({ok:true,conversation:await findConversation(db,user,id)})
   }
+  if(match[2]==='/retry'&&method==='POST'){
+   const b=await request.json() as {id?:unknown;attempts?:unknown}
+   if(!uuid(b?.id)||!safeInt(b?.attempts)||!b.attempts)return fail('Проверьте сообщение.')
+   const result=await db.prepare(`INSERT INTO crm_retry_events(message_id,attempts,actor_id,created_at)
+    SELECT m.id,o.attempts,?,? FROM crm_messages m JOIN crm_conversations c ON c.id=m.conversation_id
+    JOIN crm_outbox o ON o.message_id=m.id JOIN crm_channel_status a ON a.id=m.account_id
+    WHERE c.id=? AND m.id=? AND a.state='connected' AND o.state='failed' AND o.attempts=?
+     AND m.status='failed' AND m.direction='out' AND m.origin='crm' AND m.merged_into_id IS NULL
+     AND m.external_message_id IS NULL AND (?=1 OR (m.actor_id=? AND
+      (COALESCE((SELECT mask FROM crm_manager_permissions WHERE user_id=m.actor_id),31) & 16)<>0))
+     AND (m.kind='text' OR EXISTS(SELECT 1 FROM crm_media_links k JOIN crm_media_files f ON f.id=k.file_id
+      WHERE k.message_id=m.id AND f.conversation_id=c.id AND f.state='ready'))
+     AND ${guard(user)} ON CONFLICT DO NOTHING RETURNING message_id`)
+    .bind(user.id,new Date().toISOString(),id,b.id,b.attempts,user.role==='admin'?1:0,user.id,...guardArgs(user)).first()
+   return result?reply({ok:true,messageId:b.id},202):fail('Повтор недоступен. Обновите переписку и проверьте канал.',409)
+  }
   if(match[2]==='/messages'&&method==='POST'){
    const input=await request.json() as {id?:unknown;body?:unknown;replyToId?:unknown;attachmentId?:unknown}
    if(!uuid(input?.id)||typeof input?.body!=='string'||(!input.body.trim()&&!input.attachmentId)||input.body.length>3000||(input.replyToId!=null&&!validId(input.replyToId))||(input.attachmentId!=null&&!uuid(input.attachmentId)))return fail('Проверьте сообщение.')
@@ -76,7 +100,7 @@ export async function handleCrmInboxRoute(db:D1Database,request:Request,user:Aut
    if(conversation.accountState!=='connected')return fail('Канал не подключён. Сообщение не отправлено.',409)
    await db.batch([
     db.prepare(`INSERT INTO crm_messages(id,conversation_id,account_id,direction,body,search_text,kind,origin,status,actor_id,occurred_at,created_at,reply_to_id)
- SELECT ?,c.id,c.account_id,'out',?,?,COALESCE((SELECT kind FROM crm_media_files WHERE id=?),'text'),'crm','queued',?,?,?,? FROM crm_conversations c JOIN crm_channel_accounts a ON a.id=c.account_id
+ SELECT ?,c.id,c.account_id,'out',?,?,COALESCE((SELECT kind FROM crm_media_files WHERE id=?),'text'),'crm','queued',?,?,?,? FROM crm_conversations c JOIN crm_channel_status a ON a.id=c.account_id
  WHERE c.id=? AND a.state='connected' AND (? IS NULL OR EXISTS(SELECT 1 FROM crm_messages m LEFT JOIN crm_messages canonical ON canonical.id=m.merged_into_id WHERE m.id=? AND m.conversation_id=c.id AND COALESCE(m.external_message_id,canonical.external_message_id) IS NOT NULL)) AND (? IS NULL OR EXISTS(SELECT 1 FROM crm_media_files f WHERE f.id=? AND f.conversation_id=c.id AND f.state='ready')) AND `+guard(user)+' ON CONFLICT(id) DO NOTHING').bind(input.id,body,body.toLowerCase(),fileId,user.id,now,now,replyToId,id,replyToId,replyToId,fileId,fileId,...guardArgs(user)),
     db.prepare(`INSERT INTO crm_media_links(message_id,file_id) SELECT m.id,f.id FROM crm_messages m JOIN crm_conversations c ON c.id=m.conversation_id JOIN crm_media_files f ON f.id=? AND f.conversation_id=c.id AND f.state='ready'
  WHERE m.id=? AND c.id=? AND m.actor_id=? AND m.origin='crm' AND m.direction='out' AND m.body=? AND m.reply_to_id IS ? AND m.kind=f.kind AND NOT EXISTS(SELECT 1 FROM crm_outbox o WHERE o.message_id=m.id) AND `+guard(user)+' ON CONFLICT(message_id) DO NOTHING').bind(fileId,input.id,id,user.id,body,replyToId,...guardArgs(user)),

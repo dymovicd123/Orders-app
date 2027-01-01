@@ -1,3 +1,4 @@
+import {handleChannels} from './crm-channels.ts'
 import {handleAutomation} from './crm-automation.ts'
 import {emptyDetails,parseDetails,searchableDetails,tagKey} from '../../shared/crm-details.ts'
 import type {DistributionLead,DistributionOwner,DistributionList} from '../../shared/crm-distribution.ts'
@@ -61,6 +62,7 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(!url.pathname.startsWith('/api/crm/'))return null
  if(!user)return response('Войдите в систему.',401)
  if(!canUseCrm(user))return response('CRM доступна администраторам и менеджерам по продажам.',403)
+ if(url.pathname==='/api/crm/channels')return handleChannels(db,request,user)
  if(url.pathname==='/api/crm/automation')return handleAutomation(db,request,user)
  if(url.pathname==='/api/crm/analytics')return handleCrmAnalytics(db,request,user)
  if(url.pathname==='/api/crm/permissions'||url.pathname==='/api/crm/permissions/me')return handleCrmPermissions(db,request,user)

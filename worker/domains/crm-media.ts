@@ -57,7 +57,7 @@ export async function handleCrmMediaRoute(db:D1Database,bucket:R2Bucket|undefine
   if(!bucket)return fail('Хранилище не подключено.',503)
   const id=url.searchParams.get('id'),thread=url.searchParams.get('conversationId')||'',sha=(request.headers.get('X-File-SHA256')||'').toLowerCase(),mime=(request.headers.get('Content-Type')||'').toLowerCase().split(';')[0],kind=crmMediaKind(mime),bytes=Number(request.headers.get('Content-Length')),name=(url.searchParams.get('name')||'Файл').replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,180)
   if(!uuid(id)||!thread||thread.length>128||!kind||!request.body||!Number.isSafeInteger(bytes)||bytes<=0||bytes>CRM_MAX_FILE_BYTES||!/^[a-f0-9]{64}$/.test(sha))return fail('Неподдерживаемый тип или размер файла.')
-  const allowed=await db.prepare('SELECT c.id FROM crm_conversations c JOIN crm_channel_accounts a ON a.id=c.account_id WHERE c.id=? AND a.state=\'connected\' AND '+scope(user)).bind(thread,...args(user)).first()
+  const allowed=await db.prepare('SELECT c.id FROM crm_conversations c JOIN crm_channel_status a ON a.id=c.account_id WHERE c.id=? AND a.state=\'connected\' AND '+scope(user)).bind(thread,...args(user)).first()
   if(!allowed)return fail('Диалог недоступен.',404)
   const existing=await db.prepare('SELECT '+projection+',f.conversation_id AS conversationId,f.object_key AS key,f.sha256 FROM crm_media_files f JOIN crm_conversations c ON c.id=f.conversation_id WHERE c.id=? AND f.sha256=? AND f.mime=? AND f.bytes=? AND f.state IN (\'uploading\',\'ready\',\'deleting\') AND '+scope(user)).bind(thread,sha,mime,bytes,...args(user)).first<InternalFile>()
   if(existing?.state==='ready')return ok({file:publicFile(existing),reused:true})
@@ -73,7 +73,7 @@ export async function handleCrmMediaRoute(db:D1Database,bucket:R2Bucket|undefine
   if(existing)return fail('Файл удаляется. Повторите позже.',409)
   const key='crm/'+id,now=new Date().toISOString()
   const inserted=await db.prepare(`INSERT INTO crm_media_files(id,conversation_id,actor_id,name,mime,kind,bytes,sha256,object_key,state,created_at)
- SELECT ?,c.id,?,?,?,?,?,?,?,'uploading',? FROM crm_conversations c JOIN crm_channel_accounts a ON a.id=c.account_id JOIN crm_media_policy p ON p.id=1
+ SELECT ?,c.id,?,?,?,?,?,?,?,'uploading',? FROM crm_conversations c JOIN crm_channel_status a ON a.id=c.account_id JOIN crm_media_policy p ON p.id=1
  WHERE c.id=? AND a.state='connected' AND `+scope(user)+" AND (p.hard_limit=0 OR (SELECT COALESCE(SUM(bytes),0) FROM crm_media_files WHERE state<>'deleted')+?<=p.budget_bytes) ON CONFLICT DO NOTHING").bind(id,user.id,name,mime,kind,bytes,sha,key,now,thread,...args(user),bytes).run()
   if(!inserted.meta.changes)return fail('Достигнут лимит хранения или файл уже загружается.',409)
   try{
