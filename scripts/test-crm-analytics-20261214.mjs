@@ -15,6 +15,7 @@ sql.exec(`PRAGMA foreign_keys=ON;
 `)
 for(const f of ['0155_crm_foundation.sql','0156_crm_order_links.sql','0157_crm_inbox.sql','0159_crm_tasks.sql','0160_crm_pipeline_settings.sql','0161_crm_management.sql','0162_crm_analytics_indexes.sql','0162_crm_analytics_indexes.sql'])sql.exec(readFileSync('migrations/'+f,'utf8'))
 sql.exec(readFileSync('migrations/0166_crm_positions.sql','utf8'))
+sql.exec(readFileSync('migrations/0167_crm_details.sql','utf8'))
 const stmt=(q,args=[])=>({q,args,bind(...v){return stmt(q,v)},async all(){return{success:true,results:sql.prepare(q).all(...args)}},async first(){return sql.prepare(q).get(...args)||null},async run(){return{success:true,meta:{changes:Number(sql.prepare(q).run(...args).changes)}}}})
 const db={prepare:q=>stmt(q),async batch(ss){sql.exec('SAVEPOINT analytics_test');try{const r=[];for(const s of ss)r.push(await s.all());sql.exec('RELEASE analytics_test');return r}catch(e){sql.exec('ROLLBACK TO analytics_test; RELEASE analytics_test');throw e}}}
 const admin={id:20,role:'admin',login:'admin',displayName:'Админ'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',login:'one',displayName:'А'},two={...one,id:12,managerId:2,login:'two'},stock={...one,id:13,managerId:3,employeeRole:'Завсклад'}
