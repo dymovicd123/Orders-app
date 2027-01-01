@@ -1,3 +1,4 @@
+import {ActionConfirmationModal} from '../../components/dialogs/ActionConfirmationModal'
 import {useEffect,useState} from 'react'
 import type {Automation,Rules} from '../../../shared/crm-automation'
 import {crmClosed,type CrmStage} from '../../../shared/crm'
@@ -17,6 +18,7 @@ async function request(fetcher:Fetcher,id:string,body?:{rules:Rules;revision:num
 export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config:PipelineConfig;initialId:string}){
  const [id,setId]=useState(initialId),[saved,setSaved]=useState<Automation|null>(null),[rules,setRules]=useState<Rules|null>(null)
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0)
+ const [pending,setPending]=useState<string|null>(null)
  const pipeline=pipelineFor(config,id)
  const stages=pipeline.stages.filter(([key])=>key!=='new'&&!crmClosed(key)&&!pipeline.hidden.includes(key))
  useEffect(()=>{
@@ -39,9 +41,9 @@ export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config
  }
  return <form className="crm-automation" onSubmit={e=>{e.preventDefault();void save()}}>
   <div className="card crm-rule-head"><label>Воронка<select value={id} disabled={busy} onChange={e=>{
-   if(!dirty||window.confirm('Перейти к другой воронке и отменить изменения?'))setId(e.target.value)
+   if(dirty)setPending(e.target.value);else setId(e.target.value)
   }}>{config.pipelines.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-  <button className="secondary compact" type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Отменить изменения?'))setReload(x=>x+1)}}>Обновить</button></div>
+  <button className="secondary compact" type="button" disabled={busy} onClick={()=>{if(dirty)setPending(id);else setReload(x=>x+1)}}>Обновить</button></div>
   {saved&&rules&&saved.pipelineId===id?<fieldset disabled={busy}>
    <section className="card"><h3>Распределение новых сделок</h3>
     <label>Способ назначения<select value={rules.mode} onChange={e=>change({mode:e.target.value as Rules['mode']})}>
@@ -81,5 +83,12 @@ export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config
   </fieldset>:!error&&<p>Загрузка…</p>}
   <div className="card crm-rule-head"><button type="submit" className="primary" disabled={!dirty||busy||!!(rules&&rules.mode!=='manual'&&!rules.members.length)}>Сохранить правила</button>
   {notice&&<span role="status">{notice}</span>}{error&&<span role="alert" className="error">{error}</span>}</div>
+  <ActionConfirmationModal message={pending?'Отменить несохранённые изменения правил?':null} onDecision={confirmed=>{
+   if(confirmed&&pending){
+    if(pending===id)setReload(x=>x+1)
+    else setId(pending)
+   }
+   setPending(null)
+  }}/>
  </form>
 }
