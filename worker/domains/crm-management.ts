@@ -47,9 +47,9 @@ export async function handleCrmPermissions(db:D1Database,request:Request,user:Au
   if(current.mask===b.mask)return reply({ok:true,manager:current})
   const actor=user.displayName||user.login,now=new Date().toISOString()
   const r=b.revision===0?
-   await db.prepare('INSERT INTO crm_manager_permissions(user_id,mask,revision,actor_id,actor_name,updated_at) SELECT staff.id,?,1,?,?,? FROM ('+activeManagers+') staff WHERE staff.id=? ON CONFLICT(user_id) DO NOTHING').bind(b.mask,user.id,actor,now,b.id).run():
-   await db.prepare('UPDATE crm_manager_permissions SET mask=?,revision=revision+1,actor_id=?,actor_name=?,updated_at=? WHERE user_id=? AND revision=? AND EXISTS(SELECT 1 FROM ('+activeManagers+') staff WHERE staff.id=?)').bind(b.mask,user.id,actor,now,b.id,b.revision,b.id).run()
-  if(r.meta.changes!==1)return fail('Права или доступность менеджера изменились. Обновите список.',409)
+   await db.prepare('INSERT INTO crm_manager_permissions(user_id,mask,revision,actor_id,actor_name,updated_at) SELECT staff.id,?,1,?,?,? FROM ('+activeManagers+') staff WHERE staff.id=? ON CONFLICT(user_id) DO NOTHING RETURNING revision').bind(b.mask,user.id,actor,now,b.id).first<{revision:number}>():
+   await db.prepare('UPDATE crm_manager_permissions SET mask=?,revision=revision+1,actor_id=?,actor_name=?,updated_at=? WHERE user_id=? AND revision=? AND EXISTS(SELECT 1 FROM ('+activeManagers+') staff WHERE staff.id=?) RETURNING revision').bind(b.mask,user.id,actor,now,b.id,b.revision,b.id).first<{revision:number}>()
+  if(!r)return fail('Права или доступность менеджера изменились. Обновите список.',409)
   return reply({ok:true,manager:{...current,mask:b.mask,revision:current.revision+1}})
  }catch(e){if(e instanceof SyntaxError)return fail('Неверные данные запроса.');console.error('CRM permissions request failed');return fail('Не удалось загрузить или сохранить права.',503)}
 }

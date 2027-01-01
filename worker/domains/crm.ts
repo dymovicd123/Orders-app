@@ -90,8 +90,8 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
   const lead=await getLead(db,user,b.id as string)
   if(!lead||crmClosed(lead.stage)||lead.revision!==b.revision)return response('Сделка изменена или закрыта. Обновите очередь.',409)
   if(lead.ownerId===assigned)return json({ok:true,lead})
-  const result=await db.prepare("UPDATE crm_leads AS l SET owner_user_id=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND l.stage NOT IN ('won','lost') AND (? IS NULL OR EXISTS("+ownerSql+" AND u.id=?))").bind(assigned,new Date().toISOString(),user.id,user.displayName||user.login,b.id,b.revision,assigned,assigned).run()
-  if(result.meta.changes!==1)return response('Сделка или доступность менеджера изменились. Обновите очередь.',409)
+  const result=await db.prepare("UPDATE crm_leads AS l SET owner_user_id=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND l.stage NOT IN ('won','lost') AND (? IS NULL OR EXISTS("+ownerSql+" AND u.id=?)) RETURNING revision").bind(assigned,new Date().toISOString(),user.id,user.displayName||user.login,b.id,b.revision,assigned,assigned).first<{revision:number}>()
+  if(!result)return response('Сделка или доступность менеджера изменились. Обновите очередь.',409)
   return json({ok:true,lead:await getLead(db,user,b.id as string)})
  }
  if(path==='/api/crm/leads'&&method==='GET'){
@@ -146,8 +146,8 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
   if(input.revision!==lead.revision)return response('Обращение уже изменено. Обновите карточку.',409)
   const f=await fields(db,{...lead,...input},lead),assigned=input.ownerId===undefined||input.ownerId===lead.ownerId?lead.ownerId:await owner(db,user,input.ownerId)
   if(user.role!=='admin'&&input.ownerId!==undefined&&input.ownerId!==user.id)return response('Назначение ответственного доступно администратору.',403)
-  const result=await db.prepare(`UPDATE crm_leads AS l SET name=?,phone=?,source=?,stage=?,custom_stage=?,pipeline_id=?,owner_user_id=?,search_text=?,subject=?,next_action=?,due_date=?,loss_reason=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND (SELECT revision FROM crm_pipeline_settings WHERE id=1)=? AND `+s.sql).bind(f.name,f.phone,f.source,f.base,f.custom,f.pipelineId,assigned,[f.name,f.phone,f.subject].join(' ').toLowerCase(),f.subject,crmClosed(f.stage)?'':f.nextAction,crmClosed(f.stage)?'':f.dueDate,f.lossReason,new Date().toISOString(),user.id,user.displayName||user.login,id,lead.revision,f.configRevision,...s.args).run()
-  if(result.meta.changes!==1)return response('Обращение уже изменено. Обновите карточку.',409)
+  const result=await db.prepare(`UPDATE crm_leads AS l SET name=?,phone=?,source=?,stage=?,custom_stage=?,pipeline_id=?,owner_user_id=?,search_text=?,subject=?,next_action=?,due_date=?,loss_reason=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND (SELECT revision FROM crm_pipeline_settings WHERE id=1)=? AND `+s.sql+ ' RETURNING revision').bind(f.name,f.phone,f.source,f.base,f.custom,f.pipelineId,assigned,[f.name,f.phone,f.subject].join(' ').toLowerCase(),f.subject,crmClosed(f.stage)?'':f.nextAction,crmClosed(f.stage)?'':f.dueDate,f.lossReason,new Date().toISOString(),user.id,user.displayName||user.login,id,lead.revision,f.configRevision,...s.args).first<{revision:number}>()
+  if(!result)return response('Обращение уже изменено. Обновите карточку.',409)
   return json({ok:true,lead:await getLead(db,user,id)})
  }
  return response('Действие не поддерживается.',405)

@@ -10,7 +10,12 @@ sqlite.exec(readFileSync('migrations/0155_crm_foundation.sql','utf8'))
 for(let i=0;i<2;i++)sqlite.exec(readFileSync('migrations/0160_crm_pipeline_settings.sql','utf8'))
 sqlite.exec(readFileSync('migrations/0157_crm_inbox.sql','utf8'));sqlite.exec(readFileSync('migrations/0161_crm_management.sql','utf8'))
 sqlite.exec(readFileSync('migrations/0166_crm_positions.sql','utf8'))
-const stmt=(sql,args=[])=>({bind(...a){return stmt(sql,a)},async all(){return{results:sqlite.prepare(sql).all(...args)}},async first(){return sqlite.prepare(sql).get(...args)||null},async run(){return{meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}}}})
+const stmt=(sql,args=[])=>({bind(...a){return stmt(sql,a)},async all(){return{results:sqlite.prepare(sql).all(...args)}},async first(){return sqlite.prepare(sql).get(...args)||null},async run(){
+ const total=()=>sqlite.prepare('SELECT total_changes() AS n').get().n
+ const before=total()
+ sqlite.prepare(sql).run(...args)
+ return {meta:{changes:total()-before}} // D1 counts trigger writes too
+}})
 const db={prepare:sql=>stmt(sql)}
 const admin={id:20,role:'admin',displayName:'Администратор',login:'admin'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',displayName:'Менеджер А',login:'one'},two={...one,id:12,managerId:2,login:'two'},warehouse={...one,id:13,managerId:3,employeeRole:'Завсклад'},target={...one,employeeRole:'Таргетолог'},inactive={...one,employeeRole:''}
 const request=async(path,method,user,body)=>{const res=await handleCrmRoute(db,new Request('https://local.invalid/api/crm/'+path,{method,...(body?{body:JSON.stringify(body)}:{})}),user);return{status:res.status,data:await res.json()}}
@@ -83,7 +88,14 @@ const flow=structuredClone(cfg.pipelines[0]),custom='s_'+'a'.repeat(32)
 flow.id='p_'+'b'.repeat(32);flow.name='Примерки';flow.colors[custom]='#0273ae'
 flow.stages.splice(2,0,[custom,'В бутике']);cfg.pipelines.push(flow)
 const save=async()=>request('pipeline','PATCH',admin,{revision:cfg.revision,pipelines:cfg.pipelines})
-assert.equal((await save()).status,200);cfg.revision++
+const firstSave=await save()
+assert.equal(firstSave.status,200)
+assert.equal((await save()).data.config.revision,firstSave.data.config.revision)
+const concurrent=structuredClone(cfg)
+concurrent.pipelines[0].name='Другой администратор'
+assert.equal((await request('pipeline','PATCH',admin,concurrent)).status,409)
+assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM crm_pipeline_events').get().n,2)
+cfg.revision++
 assert.equal((await save()).data.config.revision,cfg.revision)
 const route='leads/'+id2
 const update=async(revision,patch)=>request(route,'PATCH',two,{revision,...patch})

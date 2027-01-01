@@ -24,13 +24,17 @@ export async function handleCrmPipeline(db:D1Database,request:Request,user:AuthU
   const b=await request.json() as Record<string,unknown>
   if(typeof b?.revision!=='number'||!Number.isSafeInteger(b.revision)||b.revision<1)return fail('Проверьте настройки.')
   const current=await readPipeline(db)
-  if(current.revision!==b.revision)return fail('Настройки уже изменены. Обновите их перед сохранением.',409)
+  if(current.revision!==b.revision){
+   // A response can be lost after commit. Accept an exact replay without another write.
+   if(b.revision===current.revision-1&&Array.isArray(b.pipelines)&&configUpdate(current,b)?.revision===current.revision)return result(current)
+   return fail('Воронки изменились с момента открытия.',409)
+  }
   const next=configUpdate(current,b)
   if(!next)return fail('Проверьте названия, цвета и порядок этапов.')
   if(next.revision===current.revision)return result(current)
-  const r=await db.prepare('UPDATE crm_pipeline_settings SET stages_json=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE id=1 AND revision=?')
-   .bind(JSON.stringify({pipelines:next.pipelines}),new Date().toISOString(),user.id,user.displayName||user.login,b.revision).run()
-  if(r.meta.changes!==1)return fail('Настройки уже изменены. Обновите их.',409)
+  const r=await db.prepare('UPDATE crm_pipeline_settings SET stages_json=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE id=1 AND revision=? RETURNING revision')
+   .bind(JSON.stringify({pipelines:next.pipelines}),new Date().toISOString(),user.id,user.displayName||user.login,b.revision).first<{revision:number}>()
+  if(r?.revision!==next.revision)return fail('Настройки уже изменены. Обновите их.',409)
   return result(next)
  }catch(e){if(e instanceof SyntaxError)return fail('Неверные данные запроса.');console.error('CRM pipeline request failed');return fail('Не удалось загрузить или сохранить настройки воронки.',503)}
 }
