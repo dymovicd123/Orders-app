@@ -134,6 +134,10 @@ def ensure_crm_positions(target, execute):
     require({'stage', 'revision', 'owner_user_id'}.issubset(have), 'Missing CRM foundation')
     expected = {'pipeline_id', 'custom_stage', 'idx_crm_pipeline_board',
                 'crm_position_events', 'crm_position_created', 'crm_position_changed'}
+    details = file.with_name('0167_crm_details.sql')
+    require(hashlib.sha256(details.read_bytes()).hexdigest() ==
+            '2994379dd9fa8331ad11fea3d89516f834a59f8c3147536db19b3b7c3382b66a', 'Unexpected CRM details schema')
+    expected.add('details_json')
     if expected.issubset(have):
         return
     statement = ''
@@ -144,6 +148,8 @@ def ensure_crm_positions(target, execute):
                        for key in ('pipeline_id', 'custom_stage')):
                 execute(statement)
             statement = ''
+    if 'details_json' not in have:
+        execute(details.read_text())
     require(expected.issubset(schema()), 'Incomplete CRM schema')
     print('CRM board schema verified on', target['name'], flush=True)
 

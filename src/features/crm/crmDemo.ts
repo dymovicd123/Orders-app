@@ -1,3 +1,4 @@
+import {parseDetails,searchableDetails,tagKey} from '../../../shared/crm-details'
 import {canPlace} from '../../../shared/crm-pipeline'
 import {createDemoAnalytics} from './crmDemoAnalytics'
 import {createDemoManagement} from './crmDemoManagement'
@@ -6,7 +7,7 @@ import {createDemoDistribution} from './crmDemoDistribution'
 import {createDemoTasks} from './crmDemoTasks'
 import {createDemoStorage} from './crmDemoStorage'
 import {crmMediaKind,type CrmMediaFile} from '../../../shared/crm-media'
-import {crmClosed,type CrmLead,type CrmEvent,type CrmOwner,type CrmStage,type CrmSource} from '../../../shared/crm'
+import {crmContactPhone,crmClosed,type CrmLead,type CrmEvent,type CrmOwner,type CrmStage,type CrmSource} from '../../../shared/crm'
 export type DemoMessage={id:string;direction:'in'|'out';body:string;createdAt:string;attachment?:CrmMediaFile;attachmentUrl?:string}
 export type DemoConversation={leadId:string;messages:DemoMessage[];unread:number}
 const day=(offset=0)=>{const d=new Date();d.setUTCDate(d.getUTCDate()+offset);return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}
@@ -55,6 +56,10 @@ export function createCrmDemo(){
  const distribution=createDemoDistribution(leads,owners,(lead,old)=>event(lead,'changed','',old))
  const fetcher=async(input:RequestInfo|URL,init:RequestInit={})=>{
   const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,'https://demo.invalid'),m=init.method||'GET',p=url.searchParams
+  if(url.pathname==='/api/crm/contact-matches'&&m==='POST'){
+   const contact=crmContactPhone(JSON.parse(String(init.body)).phone)
+   return result({ok:true,matches:leads.filter(l=>contact&&crmContactPhone(l.phone)===contact&&!crmClosed(l.stage)).slice(0,5)})
+  }
   if(url.pathname==='/api/crm/analytics')return analytics(url)
   if(url.pathname.startsWith('/api/crm/permissions')||url.pathname.startsWith('/api/crm/notifications'))return management(url,init)
   if(url.pathname==='/api/crm/pipeline')return pipeline(url,init)
@@ -64,9 +69,15 @@ export function createCrmDemo(){
   const match=url.pathname.match(/^\/api\/crm\/leads(?:\/([^/]+)(\/notes)?)?$/)
   if(!match)return fail('Действие недоступно в демо.',404)
   const body=init.body?JSON.parse(String(init.body)):{},id=match[1],l=leads.find(x=>x.id===id)
+  if((m==='POST'||m==='PATCH')&&body.details!==undefined){
+   const details=parseDetails(body.details)
+   if(typeof details==='string')return fail(details)
+   body.details=details
+  }
   if(!id&&m==='GET'){
+   const tag=tagKey(p.get('tag')||'')
    const q=(p.get('q')||'').toLowerCase(),status=p.get('status'),source=p.get('source'),owner=p.get('owner'),task=p.get('task'),offset=Number(p.get('offset')||0)
-   const rows=leads.filter(x=>(!p.get('pipeline')||(x.pipelineId??'default')===p.get('pipeline'))&&(!p.get('stage')||x.stage===p.get('stage'))&&(status==='closed'?crmClosed(x.stage):status==='all'||!crmClosed(x.stage))&&(!source||x.source===source)&&(!owner||(owner==='unassigned'?x.ownerId===null:x.ownerId===Number(owner)))&&(!q||[x.name,x.phone,x.subject].join(' ').toLowerCase().includes(q))&&(!task||!!x.dueDate&&(task==='today'?x.dueDate===day():task==='overdue'?x.dueDate<day():x.dueDate>day()))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))
+   const rows=leads.filter(x=>(!tag||x.details?.tags.some(t=>tagKey(t)===tag))&&(!p.get('pipeline')||(x.pipelineId??'default')===p.get('pipeline'))&&(!p.get('stage')||x.stage===p.get('stage'))&&(status==='closed'?crmClosed(x.stage):status==='all'||!crmClosed(x.stage))&&(!source||x.source===source)&&(!owner||(owner==='unassigned'?x.ownerId===null:x.ownerId===Number(owner)))&&(!q||[x.name,x.phone,x.subject,...searchableDetails(x.details)].join(' ').toLowerCase().includes(q))&&(!task||!!x.dueDate&&(task==='today'?x.dueDate===day():task==='overdue'?x.dueDate<day():x.dueDate>day()))).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))
    const counts:Partial<Record<CrmStage,number>>={};rows.forEach(x=>counts[x.stage]=(counts[x.stage]||0)+1)
    return result({ok:true,leads:rows.slice(offset,offset+100),owners,counts,total:rows.length,hasMore:rows.length>offset+100})
   }

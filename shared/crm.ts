@@ -10,7 +10,7 @@ export const crmSourceLabel=(source:CrmSource)=>crmSources.find(s=>s[0]===source
 export function canUseCrm(user:{role:string;employeeRole?:string;managerId?:number|null}|null|undefined){
  return !!user&&(user.role==='admin'||(user.role==='manager'&&user.employeeRole==='Менеджер'&&Number(user.managerId)>0))
 }
-export type CrmLead={pipelineId?:string;id:string;name:string;phone:string;source:CrmSource;stage:CrmStage;ownerId:number|null;ownerName:string;subject:string;nextAction:string;dueDate:string;lossReason:string;revision:number;createdAt:string;updatedAt:string}
+export type CrmLead={details?:import('./crm-details.ts').DealDetails;pipelineId?:string;id:string;name:string;phone:string;source:CrmSource;stage:CrmStage;ownerId:number|null;ownerName:string;subject:string;nextAction:string;dueDate:string;lossReason:string;revision:number;createdAt:string;updatedAt:string}
 export type CrmOwner={id:number;name:string}
 export type CrmEvent={fromPipeline?:string;toPipeline?:string;id:string;kind:'created'|'changed'|'note';actorName:string;body:string;fromStage:CrmStage|null;toStage:CrmStage|null;fromOwner:number|null;toOwner:number|null;createdAt:string}
 export type CrmList={ok:true;leads:CrmLead[];owners:CrmOwner[];total:number;counts:Partial<Record<CrmStage,number>>;hasMore:boolean}

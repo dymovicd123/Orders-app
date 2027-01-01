@@ -259,3 +259,19 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
  .crm-flow-bar .crm-flow-actions button{flex:1 1 auto}
  .crm-flow-editor .crm-flow-save{bottom:calc(58px + env(safe-area-inset-bottom))}
 }
+
+.crm-shell .crm-tags{display:flex;flex-wrap:wrap;gap:4px;max-width:100%;min-width:0}
+.crm-shell .crm-tags>span{display:inline-block;font-size:12px;font-weight:550;color:var(--crm-accent);background:var(--crm-hover);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere;white-space:normal}
+.crm-shell .crm-extra-values{margin:0;display:grid;gap:4px}
+.crm-extra-values>div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;font-size:13px;overflow-wrap:anywhere}
+.crm-extra-values dt{color:var(--crm-muted)}
+.crm-extra-values dd{margin:0}
+.crm-extra-editor{display:grid;gap:8px;min-width:0}
+.crm-extra-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;gap:5px;align-items:center}
+.crm-shell .crm-extra-row input{min-width:0;width:100%}
+.crm-shell .crm-extra-row button{font-size:18px;min-width:32px}
+.crm-shell .crm-template-tools{display:flex;gap:5px;flex-wrap:wrap;align-items:center;min-width:0}
+.crm-template-list{display:grid;width:100%;max-height:155px;overflow:auto;gap:4px}
+.crm-shell .crm-template-list button{text-align:left;white-space:normal;height:auto;overflow-wrap:anywhere}
+.crm-contact-matches{display:grid;gap:6px;padding:9px;background:var(--crm-soft);border-radius:8px;font-size:13px;min-width:0}
+.crm-shell .crm-contact-matches button{height:auto;text-align:left;white-space:normal;overflow-wrap:anywhere}
