@@ -1,0 +1,35 @@
+.crm-shell .crm-focused>.crm-work {display:none}
+.crm-shell[data-view=tasks] .crm-workspace:not(.crm-focused) {max-width:1000px}
+.crm-work .crm-task-head,.crm-work-filters,.crm-work-meta,.crm-work-owner {
+ display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0
+}
+.crm-shell .crm-work .crm-task-head {justify-content:space-between}
+.crm-shell .crm-work .crm-work-owner {max-width:100%;font-size:13px;color:var(--crm-muted)}
+.crm-shell .crm-work-owner select {width:220px;max-width:100%}
+.crm-work-filters {gap:6px}
+.crm-shell .crm-work-filters button {display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px}
+.crm-shell .crm-work-filters b {font-variant-numeric:tabular-nums}
+.crm-shell .crm-work-filters button[aria-pressed=true] {background:var(--crm-accent);color:var(--crm-panel)}
+.crm-work-details {display:grid;min-width:0;gap:5px;justify-items:start}
+.crm-work-details strong {font-size:15px}
+.crm-work-meta {font-size:12px;color:var(--crm-muted);line-height:1.45}
+.crm-work-meta [data-bucket] {font-weight:650;color:var(--crm-accent)}
+.crm-work-meta :is([data-bucket=overdue],[data-bucket=stalled]) {color:var(--crm-warning)}
+.crm-shell button.crm-work-link {height:auto;text-align:left;padding:2px 0;color:var(--crm-accent);background:none;border:none;white-space:normal;overflow-wrap:anywhere;font-size:13px}
+.crm-shell button.crm-work-link:hover {text-decoration:underline}
+.crm-shell .crm-work .crm-task-row {border-top:1px solid var(--crm-border);padding:13px 0 1px}
+.crm-shell .crm-work .crm-task-row form {align-items:end}
+.crm-shell .crm-work .crm-task-actions button {min-height:34px}
+@media(max-width:820px){
+ .crm-shell .crm-work {padding:12px;gap:10px}
+ .crm-shell .crm-work .crm-task-row {grid-template-columns:minmax(0,1fr)}
+ .crm-shell .crm-work-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .crm-shell .crm-work-filters button {font-size:12px;padding:7px 3px}
+ .crm-shell .crm-work .crm-task-actions button {min-height:39px}
+ .crm-shell .crm-work .crm-task-form {grid-template-columns:minmax(0,1fr)}
+ .crm-shell .crm-work .crm-work-owner select {flex:1;min-width:120px}
+}
+.crm-shell [data-kind=waiting] button.crm-work-link {color:var(--crm-text);font-weight:650;font-size:15px}
+.crm-shell [data-kind=waiting] button.crm-work-link:hover {color:var(--crm-accent)}
+.crm-shell .crm-quick-contact {color:var(--crm-accent);overflow-wrap:anywhere}
+.crm-shell .crm-work .crm-task-form strong {grid-column:1/-1;overflow-wrap:anywhere}

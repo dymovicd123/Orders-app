@@ -1,3 +1,4 @@
+import {crmWork} from './crm-work.ts'
 import {json} from '../core/http.ts'
 import type {AuthUser} from '../core/types.ts'
 import {canUseCrm} from '../../shared/crm.ts'
@@ -15,6 +16,7 @@ export async function handleCrmTasksRoute(db:D1Database,request:Request,user:Aut
  const url=new URL(request.url),path=url.pathname,method=request.method,s=scope(user)
  try{
   if(path==='/api/crm/tasks'&&method==='GET'){
+   if(url.searchParams.get('workspace')==='1')return await crmWork(db,user,url.searchParams)
    const p=url.searchParams,leadId=p.get('leadId'),state=p.get('state')||'open',offset=Number(p.get('offset')||0),today=crmTaskToday(),clauses=[s.sql],args:(string|number)[]=[...s.args]
    if(!['open','done','all','overdue','today','upcoming'].includes(state)||!Number.isSafeInteger(offset)||offset<0||offset>100000)return fail('Неверный фильтр.')
    if(leadId){if(!idOk(leadId))return fail('Неверная сделка.');clauses.push('l.id=?');args.push(leadId)}

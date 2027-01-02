@@ -29,7 +29,7 @@ export function CrmProgressRules({rules,change,stages,won}:Props){
    {rules.orderStage==='won'&&<strong className="crm-progress-warn">Сделка закроется при оформлении заказа, до оплаты и отправки.</strong>}
   </section>
   <section className="card"><h3>Сроки на этапах</h3>
-   <small>Если сделка задержится, напомним менеджеру и администратору. Считаем часы с момента перехода, включая выходные.</small>
+   <small>Когда срок истечёт, сделка появится в «Задачах» у менеджера и администратора. Время считаем с перехода на этап, включая выходные.</small>
    {limits.map((item,i)=><div className="crm-rule-limit" key={i}>
     <label>Этап<select value={item.stage} onChange={e=>edit(i,{stage:e.target.value as CrmStage})}>
      {!stages.some(([key])=>key===item.stage)&&<option value={item.stage}>Этап в архиве</option>}
