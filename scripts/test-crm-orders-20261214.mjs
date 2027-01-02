@@ -130,12 +130,17 @@ try{
  const activity=(await api(profile)).data.items
  assert.equal(activity.filter(x=>!x.threadId).length,2)
  assert.equal((await api('/api/crm/leads/'+unknownId+'/customer')).data.customer.client.id,detail.customer.client.id)
+ const automation=(await api('/api/crm/automation')).data
+ await api('/api/crm/automation','PATCH',{revision:automation.revision,rules:{...automation.rules,orderStage:'offer'}})
  const beforeMismatch=counts()
  await api('/api/orders','POST',{...payload('linked-mismatch'),crmLeadId:unknownId,customerPhone:'77019990002'},400)
  assert.deepEqual({...counts()},{...beforeMismatch})
+ assert.equal((await api('/api/crm/leads/'+unknownId)).data.lead.stage,'new')
  await api(profile,'PATCH',{action:'unlink',contactId:'contact',linkId:activity.find(x=>x.threadId==='thread').linkId})
  assert.equal((await api('/api/crm/leads/'+unknownId+'/customer')).data.customer,null)
  await api('/api/orders','POST',{...payload('unknown-contact'),crmLeadId:unknownId,customerPhone:'77019990002',customerName:'New contact'},201)
+ assert.equal((await api('/api/crm/leads/'+unknownId)).data.lead.stage,'offer')
+ assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM crm_progress_log WHERE lead_id=?').get(unknownId).n,1)
  const linked=(await api('/api/crm/leads/'+unknownId+'/customer')).data;assert.equal(linked.customer.client.phone,'77019990002');assert.equal(linked.linkedOrders.length,1)
  const beforeWrong=counts();await api('/api/orders','POST',{...payload('wrong-buyer'),crmLeadId:unknownId,customerPhone:'77019990003'},400);assert.deepEqual({...counts()},{...beforeWrong})
  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM crm_order_links WHERE order_id=?').get(created.orderId).n,1)

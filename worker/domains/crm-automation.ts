@@ -20,11 +20,23 @@ function parse(value:unknown,p:Pipeline,data:Automation):Rules|null{
  const tasks:Rules['tasks']=[]
  for(const t of v.tasks){
   if(!t||typeof t.title!=='string'||!t.title.trim()||t.title.length>250||!validNumber(t.days,365)
-   ||!p.stages.some(([id])=>id===t.stage)||t.stage==='new'||crmClosed(t.stage)
+   ||!p.stages.some(([id])=>id===t.stage)||crmClosed(t.stage)
    ||p.hidden.includes(t.stage)||tasks.some(x=>x.stage===t.stage))return null
   tasks.push({stage:t.stage as CrmStage,title:t.title.trim(),days:t.days})
  }
- return {mode,members,schedule,accounts,managerMinutes,adminMinutes,tasks}
+ // Retain advanced settings on writes from a cached client.
+ const {replyStage,orderStage,limits:raw}={...data.rules,...v}
+ const active=(stage:CrmStage)=>p.stages.some(([key])=>key===stage)&&!p.hidden.includes(stage)
+ if(replyStage!==''&&(!active(replyStage)||replyStage==='new'||crmClosed(replyStage)))return null
+ if(orderStage!==''&&(!active(orderStage)||orderStage==='new'||orderStage==='lost'))return null
+ if(!Array.isArray(raw)||raw.length>40)return null
+ const limits:Rules['limits']=[]
+ for(const item of raw){
+  if(!item||!active(item.stage)||crmClosed(item.stage)||!validNumber(item.hours,8760)||item.hours<1
+    ||limits.some(x=>x.stage===item.stage))return null
+  limits.push({stage:item.stage,hours:item.hours})
+ }
+ return {mode,members,schedule,accounts,managerMinutes,adminMinutes,replyStage,orderStage,limits,tasks}
 }
 export async function handleAutomation(db:D1Database,request:Request,user:AuthUser){
  if(user.role!=='admin')return fail('Настройки доступны администратору.',403)
@@ -43,12 +55,12 @@ export async function handleAutomation(db:D1Database,request:Request,user:AuthUs
     (SELECT r.pipeline_id FROM crm_rules r,json_each(r.settings,'$.accounts') j WHERE j.value=a.id AND r.pipeline_id<>?) AS otherPipeline
     FROM crm_channel_status a WHERE a.mode<>'archived' ORDER BY name,a.id`).bind(pipelineId).all<Automation['accounts'][number]>()
   ])
-  const data:Automation={pipelineId,revision:row?.revision??0,rules:row?JSON.parse(row.settings):defaultRules(),managers:staff.results,accounts:channels.results}
+  const data:Automation={pipelineId,revision:row?.revision??0,rules:{...defaultRules(),...row?JSON.parse(row.settings):{}},managers:staff.results,accounts:channels.results}
   const result=()=>json({ok:true,...data},{headers:{'Cache-Control':'no-store'}})
   if(request.method==='GET')return result()
   const b=await request.json() as Partial<Automation>
   const rules=parse(b?.rules,p,data)
-  if(!rules)return fail('Проверьте менеджеров, каналы, сроки и этапы задач.')
+  if(!rules)return fail('Проверьте выбранные этапы, сроки, каналы и менеджеров.')
   const settings=JSON.stringify(rules)
   if(validNumber(b.revision,Number.MAX_SAFE_INTEGER)&&settings===JSON.stringify(data.rules))return result()
   const conflict=()=>fail('Настройки воронки или канала изменились. Обновите правила.',409)

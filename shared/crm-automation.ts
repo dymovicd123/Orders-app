@@ -7,6 +7,9 @@ export type Rules={
  accounts:string[]
  managerMinutes:number
  adminMinutes:number
+ replyStage:CrmStage|''
+ orderStage:CrmStage|''
+ limits:{stage:CrmStage;hours:number}[]
  tasks:{stage:CrmStage;title:string;days:number}[]
 }
 export type Automation={
@@ -16,4 +19,4 @@ export type Automation={
  managers:CrmOwner[]
  accounts:{id:string;name:string;otherPipeline:string|null}[]
 }
-export const defaultRules=():Rules=>({mode:'manual',members:[],schedule:false,accounts:[],managerMinutes:0,adminMinutes:0,tasks:[]})
+export const defaultRules=():Rules=>({mode:'manual',members:[],schedule:false,accounts:[],managerMinutes:0,adminMinutes:0,replyStage:'',orderStage:'',limits:[],tasks:[]})

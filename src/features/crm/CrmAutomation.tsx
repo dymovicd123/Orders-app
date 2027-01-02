@@ -1,3 +1,4 @@
+import {CrmProgressRules} from './CrmProgressRules'
 import {ActionConfirmationModal} from '../../components/dialogs/ActionConfirmationModal'
 import {useEffect,useState} from 'react'
 import type {Automation,Rules} from '../../../shared/crm-automation'
@@ -20,7 +21,7 @@ export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0)
  const [pending,setPending]=useState<string|null>(null)
  const pipeline=pipelineFor(config,id)
- const stages=pipeline.stages.filter(([key])=>key!=='new'&&!crmClosed(key)&&!pipeline.hidden.includes(key))
+ const stages=pipeline.stages.filter(([key])=>!crmClosed(key)&&!pipeline.hidden.includes(key))
  useEffect(()=>{
   let active=true
   setSaved(null);setRules(null);setError('');setNotice('')
@@ -65,7 +66,9 @@ export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config
      <label>Администратору<input type="number" min="0" max="1440" required value={Number.isNaN(rules.adminMinutes)?"":rules.adminMinutes} onChange={e=>change({adminMinutes:e.target.valueAsNumber})}/></label>
     </div>
    </section>
+   <CrmProgressRules stages={stages} rules={rules} change={change} won={pipeline.stages.find(([key])=>key==='won')?.[1]||'Успешно'}/>
    <section className="card"><h3>Задачи при переходе на этап</h3>
+    <small>На первом этапе задача появится сразу при создании сделки. Срок 0 означает сегодня.</small>
     {rules.tasks.map((t,i)=><div key={i} className="crm-rule-task">
      <label>Этап<select value={t.stage} onChange={e=>task(i,{stage:e.target.value as CrmStage})}>
       {!stages.some(([k])=>k===t.stage)&&<option value={t.stage}>Этап в архиве</option>}

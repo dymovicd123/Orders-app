@@ -1,3 +1,4 @@
+import {progressReport} from './crm-progress-report.ts'
 import {json} from '../core/http.ts'
 import type {AuthUser} from '../core/types.ts'
 import {canUseCrm,crmStages,type CrmStage} from '../../shared/crm.ts'
@@ -44,12 +45,12 @@ export async function handleCrmAnalytics(db:D1Database,request:Request,user:Auth
   WHERE m.direction='in' AND m.merged_into_id IS NULL AND m.occurred_at>=? AND m.occurred_at<? AND m.occurred_at<=?
  ),
  first_match AS (
-  SELECT f.lead_id,f.occurred_at,
+  SELECT f.conversationId,f.lead_id,f.occurred_at,
    (SELECT m.seq FROM crm_messages m WHERE m.conversation_id=f.conversationId AND m.direction='out' AND m.merged_into_id IS NULL AND m.status IN ('sent','delivered','read') AND (m.occurred_at>f.occurred_at OR (m.occurred_at=f.occurred_at AND m.seq>f.seq)) AND m.occurred_at<? AND m.occurred_at<=? ORDER BY m.occurred_at,m.seq LIMIT 1) AS replySeq
   FROM first_in f WHERE f.rn=1
  ),
  replies AS (
-  SELECT f.lead_id,f.occurred_at,m.occurred_at AS replyAt,CASE WHEN m.origin='crm' THEN m.actor_id END AS responder
+  SELECT f.conversationId,f.lead_id,f.occurred_at,m.occurred_at AS replyAt,CASE WHEN m.origin='crm' THEN m.actor_id END AS responder
   FROM first_match f LEFT JOIN crm_messages m ON m.seq=f.replySeq
  )`
  const authors=cohort+','+firstReplies+`
@@ -106,6 +107,7 @@ ${firstReplies},
    db.prepare(reasonsSql).bind(...cohortArgs),
    db.prepare(scoped+','+orderFacts+' SELECT '+moneyProjection+' FROM order_facts WHERE valid=1 AND orderDate>=? AND orderDate<=?').bind(...args,filter.from,filter.to),
    db.prepare(ownerSql).bind(...(user.role==='admin'?[]:[user.id])),
+   ...progressReport(db,cohort,cohortArgs,now,firstReplies,start,end,user.role==='admin'),
    ...(user.role==='admin'?[db.prepare(authors).bind(...cohortArgs,start,end,now,end,now)]:[])
   ])
   if(result.some(r=>!r.success))throw Error('Incomplete report')
@@ -114,7 +116,9 @@ ${firstReplies},
   const dayRows=group('day'),byDay=analyticsDays(filter).map(key=>dayRows.find(r=>r.key===key)||{key,label:key,...emptyMetric()})
   const periodOrders=emptyMoney(),moneyRow=result[3].results[0] as Partial<AnalyticsMoney>|undefined
   for(const key of Object.keys(periodOrders) as (keyof AnalyticsMoney)[])periodOrders[key]=Number(moneyRow?.[key]||0)
-  const data:CrmAnalytics={ok:true,responders:result[5]?.results as CrmAnalytics['responders'],filter,asOf:now,summary,bySource:group('source').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byOwner:group('owner').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byDay,stages:[...crmStages.map(([id])=>stageRows.find(r=>r.id===id)||{id,current:0,reached:0}),...stageRows.filter(r=>r.id.startsWith('s_'))],lossReasons:reasons,otherLosses:Math.max(0,summary.lost-reasons.reduce((n,r)=>n+r.count,0)),periodOrders,owners:result[4].results as CrmAnalytics['owners']}
+  const progress={stages:result[5].results,delayed:result[6].results,automation:result[7].results[0],
+   accounts:result[8].results,authors:result[9]?.results} as CrmAnalytics['progress']
+  const data:CrmAnalytics={ok:true,progress,responders:result[10]?.results as CrmAnalytics['responders'],filter,asOf:now,summary,bySource:group('source').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byOwner:group('owner').sort((a,b)=>b.leads-a.leads||a.key.localeCompare(b.key)),byDay,stages:[...crmStages.map(([id])=>stageRows.find(r=>r.id===id)||{id,current:0,reached:0}),...stageRows.filter(r=>r.id.startsWith('s_'))],lossReasons:reasons,otherLosses:Math.max(0,summary.lost-reasons.reduce((n,r)=>n+r.count,0)),periodOrders,owners:result[4].results as CrmAnalytics['owners']}
   return json(data,{headers:{'Cache-Control':'no-store'}})
  }catch(e){console.error('CRM analytics failed',e instanceof Error?e.message:'unknown');return fail('Не удалось рассчитать аналитику CRM. Попробуйте обновить отчёт.',503)}
 }

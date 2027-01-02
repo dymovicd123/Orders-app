@@ -196,3 +196,81 @@ for(const {linkId,contactId} of linkedContacts){
 assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM crm_customer_log').get().n,4)
 assert.equal((await ok(profile)).items.filter(x=>x.threadId).length,2)
 console.log('CRM_BULK_ARCHIVE_RESTORE_SCOPE_HISTORY_CONTACTS_PASS')
+
+// Opt-in flows. Repeated delivery receipts and edits must not run the move twice.
+const advanced={...config,members:[11],replyStage:'contacted',orderStage:'won',
+ limits:[{stage:'contacted',hours:2}],tasks:[{stage:'new',title:'Первичный контакт',days:0},{stage:'contacted',title:'Замеры',days:1}]}
+const revision=(await ok('automation')).revision
+for(const patch of [{limits:[{stage:'won',hours:1}]},{limits:[{stage:'working',hours:0}]},{replyStage:'won'},{orderStage:'lost'},{limits:[...advanced.limits,...advanced.limits]}]){
+ assert.equal((await call('automation','PATCH',admin,{rules:{...advanced,...patch},revision})).status,400)
+}
+const advancedSaved=await saveRules(advanced,revision)
+assert.equal(advancedSaved.rules.replyStage,'contacted')
+assert.equal((await saveRules(advanced,revision)).revision,advancedSaved.revision)
+const leadEvent={...event,eventId:'initial',threadId:'initial',messageId:'initial',contactId:'initial'}
+const conversation=(await ingestCrmMessage(db,leadEvent)).conversationId
+const deal=linked(conversation)
+const getDeal=async()=> (await ok('leads/'+deal)).lead
+const listTasks=()=>sql.prepare("SELECT title FROM crm_tasks WHERE lead_id=? ORDER BY rowid").all(deal).map(t=>t.title)
+assert.deepEqual(listTasks(),['Первичный контакт'])
+assert.equal((await getDeal()).ownerId,11)
+const messageId=crypto.randomUUID()
+assert.equal((await call('inbox/'+conversation+'/messages','POST',one,{id:messageId,body:'Добрый день'})).status,202)
+const confirmReply=sql.prepare('UPDATE crm_messages SET status=? WHERE id=?')
+confirmReply.run('failed',messageId)
+assert.equal((await getDeal()).stage,'new')
+confirmReply.run('sent',messageId)
+const contacted=await getDeal()
+assert.equal(contacted.stage,'contacted')
+confirmReply.run('delivered',messageId)
+confirmReply.run('read',messageId)
+assert.equal((await getDeal()).revision,contacted.revision)
+assert.deepEqual(listTasks(),['Первичный контакт','Замеры'])
+const stalled=async user=>(await ok('notifications','GET',user)).items.find(n=>n.kind==='stalled'&&n.leadId===deal)
+assert.ok(!await stalled(one))
+sql.prepare("UPDATE crm_events SET created_at=? WHERE lead_id=? AND to_stage='contacted'").run(new Date(Date.now()-3*3600000).toISOString(),deal)
+const alert=await stalled(one)
+assert.ok(alert&&await stalled(admin))
+assert.ok(!await stalled(two))
+await ok('notifications/read','POST',one,{keys:[alert.key]})
+await ok('leads/'+deal,'PATCH',one,{revision:contacted.revision,subject:'Замеры'})
+assert.equal((await stalled(one)).read,true)
+const linkOrder=sql.prepare("INSERT INTO crm_order_links VALUES(?,?,?,31,11,?)")
+linkOrder.run(400,'R400',deal,new Date().toISOString())
+assert.equal((await getDeal()).stage,'won')
+assert.ok(!await stalled(one))
+assert.equal(sql.prepare('SELECT count(*) n FROM crm_progress_log WHERE lead_id=?').get(deal).n,2)
+const reopen=await ok('leads/'+deal,'PATCH',one,{revision:(await getDeal()).revision,stage:'new'})
+linkOrder.run(401,'R401',deal,new Date().toISOString())
+assert.equal((await getDeal()).revision,reopen.lead.revision)
+await ingestCrmMessage(db,{...leadEvent,eventId:'repeat',messageId:'repeat',direction:'out',occurredAt:new Date().toISOString()})
+assert.equal((await getDeal()).stage,'new')
+const another=(await ingestCrmMessage(db,{...leadEvent,eventId:'fresh',messageId:'fresh',threadId:'fresh',contactId:'fresh'})).conversationId
+await ingestCrmMessage(db,{...leadEvent,eventId:'outside',messageId:'outside',threadId:'fresh',contactId:'fresh',direction:'out',occurredAt:new Date().toISOString()})
+assert.equal((await ok('leads/'+linked(another))).lead.stage,'contacted')
+console.log('CRM_PROGRESS_TASK_REPLY_ORDER_STALLED_REPEAT_PASS')
+
+const customStep='s_'+'7'.repeat(32)
+const beforeConfig=(await ok('pipeline')).config
+const mainFlow=beforeConfig.pipelines[0]
+const steps=[...mainFlow.stages]
+steps.splice(2,0,[customStep,'Подбор'])
+const setSteps=(revision,hidden)=>ok('pipeline','PATCH',admin,{revision,pipelines:[{...mainFlow,stages:steps,hidden},...beforeConfig.pipelines.slice(1)]})
+const customFlow=(await setSteps(beforeConfig.revision,[])).config
+const configured=await saveRules({...advanced,orderStage:customStep},advancedSaved.revision)
+const place=async(i,stage='new')=>{
+ const lead=await createAuto({ownerId:11})
+ if(stage!=='new')await ok('leads/'+lead.id,'PATCH',one,{revision:lead.revision,stage})
+ linkOrder.run(i,'R'+i,lead.id,new Date().toISOString())
+ return (await ok('leads/'+lead.id)).lead.stage
+}
+assert.equal(await place(406,'working'),customStep)
+assert.equal(await place(407,'offer'),'offer')
+assert.equal(await place(408,'won'),'won')
+const hiddenFlow=(await setSteps(customFlow.revision,[customStep])).config
+assert.equal(await place(409),'new')
+await setSteps(hiddenFlow.revision,[])
+const oldClient={...config,members:[11]}
+delete oldClient.orderStage;delete oldClient.replyStage;delete oldClient.limits
+assert.equal((await saveRules(oldClient,configured.revision)).rules.orderStage,customStep)
+console.log('CRM_PROGRESS_HIDDEN_FORWARD_CUSTOM_OLD_CLIENT_PASS')
