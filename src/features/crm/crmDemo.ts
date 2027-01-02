@@ -35,9 +35,9 @@ export function createCrmDemo(){
  const storage=createDemoStorage()
  const urls:string[]=[]
  const leads:CrmLead[]=examples.map(([name,subject,stage,source,ownerId,nextAction,offset],i)=>({id:'demo-'+(i+1),name,subject,stage,source,ownerId,ownerName:owners.find(x=>x.id===ownerId)?.name||'',phone:'demo_'+(i+1),nextAction,dueDate:offset===null?'':day(offset),lossReason:stage==='lost'?'Не подошёл размер':'',revision:1,createdAt:stamp(-1440-i*30),updatedAt:stamp(-i*22)}))
- const demoTasks=createDemoTasks(leads)
  const events:Record<string,CrmEvent[]>={}
  const conversations:DemoConversation[]=[]
+ const demoTasks=createDemoTasks(leads,conversations)
  for(const l of leads){
   events[l.id]=[{id:crypto.randomUUID(),kind:'created',actorName:'Демо CRM',body:'',fromStage:null,toStage:'new',fromOwner:null,toOwner:l.ownerId,createdAt:l.createdAt}]
   if(l.stage!=='new')events[l.id].unshift({id:crypto.randomUUID(),kind:'changed',actorName:l.ownerName||'Демо CRM',body:'',fromStage:'new',toStage:l.stage,fromOwner:l.ownerId,toOwner:l.ownerId,createdAt:stamp(-90)})

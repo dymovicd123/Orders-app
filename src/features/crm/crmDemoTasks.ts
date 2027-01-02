@@ -1,8 +1,9 @@
 import type {CrmLead} from '../../../shared/crm'
 import {crmClosed} from '../../../shared/crm'
-import {crmTaskToday,validCrmTaskDate,type CrmTask,type CrmTaskEvent} from '../../../shared/crm-tasks'
+import type {DemoConversation} from './crmDemo'
+import {workBuckets,workSummary,type WorkRow,crmTaskToday,validCrmTaskDate,type CrmTask,type CrmTaskEvent} from '../../../shared/crm-tasks'
 type Stored=Omit<CrmTask,'leadName'|'ownerId'|'ownerName'>
-export function createDemoTasks(leads:CrmLead[]){
+export function createDemoTasks(leads:CrmLead[],threads:DemoConversation[]=[]){
  const tasks:Stored[]=[],events:Record<string,CrmTaskEvent[]>={}
  const today=crmTaskToday(),now=()=>new Date().toISOString()
  const event=(t:Stored,kind:CrmTaskEvent['kind'])=>(events[t.id]??=[]).unshift({revision:t.revision,kind,actorName:'Демо менеджер',title:t.title,dueDate:t.dueDate,state:t.state,createdAt:t.updatedAt})
@@ -14,6 +15,25 @@ export function createDemoTasks(leads:CrmLead[]){
   const method=init.method||'GET',p=url.searchParams,id=url.pathname.split('/')[4],b=init.body?JSON.parse(String(init.body)):{},day=crmTaskToday()
   if(!id&&method==='GET'){
    const all=tasks.filter(t=>!p.get('leadId')||t.leadId===p.get('leadId')),state=p.get('state')||'open',offset=Number(p.get('offset')||0)
+   if(p.get('workspace')==='1'){
+    const owner=p.get('owner')||''
+    const dated=(date:string)=>date<day?'overdue':date===day?'today':'upcoming'
+    const items:WorkRow[]=all.map(t=>({...project(t),subject:leads.find(l=>l.id===t.leadId)?.subject||'',kind:'task',
+     bucket:t.state==='done'?'done':dated(t.dueDate),channel:'',account:''}))
+    for(const l of leads){
+     if(crmClosed(l.stage))continue
+     const common={id:l.id,leadId:l.id,leadName:l.name,ownerId:l.ownerId,ownerName:l.ownerName,subject:l.subject,
+      state:'open' as const,revision:l.revision,createdAt:l.createdAt,completedAt:null,updatedAt:l.updatedAt,account:'',channel:''}
+     if(l.dueDate)items.push({...common,kind:'contact',bucket:dated(l.dueDate),dueDate:l.dueDate,title:l.nextAction||'Связаться с клиентом'})
+     const messages=threads.find(t=>t.leadId===l.id)?.messages||[]
+     const first=messages.slice(messages.map(m=>m.direction).lastIndexOf('out')+1).find(m=>m.direction==='in')
+     if(first)items.push({...common,kind:'waiting',bucket:'waiting',dueDate:'',title:'Ответить клиенту',
+      channel:l.source,createdAt:first.createdAt,updatedAt:first.createdAt})
+    }
+    const rows=items.filter(t=>(!owner||Number(owner)===(t.ownerId??0))&&(state==='open'?t.state==='open':t.bucket===state))
+     .sort((a,b)=>workBuckets.indexOf(a.bucket)-workBuckets.indexOf(b.bucket)||a.dueDate.localeCompare(b.dueDate)||a.updatedAt.localeCompare(b.updatedAt))
+    return reply({ok:true,...workSummary(items.map(t=>({...t,n:1})),owner),tasks:rows.slice(offset,offset+50),hasMore:rows.length>offset+50,today:day})
+   }
    const counts={overdue:all.filter(t=>t.state==='open'&&t.dueDate<day).length,today:all.filter(t=>t.state==='open'&&t.dueDate===day).length,upcoming:all.filter(t=>t.state==='open'&&t.dueDate>day).length,done:all.filter(t=>t.state==='done').length}
    const rows=all.filter(t=>state==='all'||state==='done'&&t.state==='done'||t.state==='open'&&(state==='open'||state==='overdue'&&t.dueDate<day||state==='today'&&t.dueDate===day||state==='upcoming'&&t.dueDate>day)).sort((a,b)=>Number(a.state==='done')-Number(b.state==='done')||a.dueDate.localeCompare(b.dueDate)||a.id.localeCompare(b.id))
    return reply({ok:true,tasks:rows.slice(offset,offset+50).map(project),counts,hasMore:rows.length>offset+50,today:day})

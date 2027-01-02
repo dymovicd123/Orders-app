@@ -64,7 +64,7 @@ export function CrmAutomation({fetcher,config,initialId,channelSetup}:{channelSe
     {rules.members.filter(m=>!saved.managers.some(x=>x.id===m)).map(m=><button type="button" key={m} className="secondary compact" onClick={()=>change({members:toggle(rules.members,m)})}>Убрать недоступного менеджера №{m}</button>)}
    </section>
    <section className="card crm-half-rule"><h3>Если клиент ждёт ответа</h3>
-    <small>Через сколько минут напомнить о сообщении. 0 отключает напоминание.</small>
+    <small>В «Задачах» диалог виден сразу. Укажите, через сколько минут прислать уведомление. 0 отключает уведомления.</small>
     <div className="crm-rule-pair">
      <label>Менеджеру<input type="number" min="0" max="1440" required value={Number.isNaN(rules.managerMinutes)?"":rules.managerMinutes} onChange={e=>change({managerMinutes:e.target.valueAsNumber})}/></label>
      <label>Администратору<input type="number" min="0" max="1440" required value={Number.isNaN(rules.adminMinutes)?"":rules.adminMinutes} onChange={e=>change({adminMinutes:e.target.valueAsNumber})}/></label>
@@ -72,7 +72,7 @@ export function CrmAutomation({fetcher,config,initialId,channelSetup}:{channelSe
    </section>
    <CrmProgressRules stages={stages} rules={rules} change={change} won={pipeline.stages.find(([key])=>key==='won')?.[1]||'Успешно'}/>
    <section className="card"><h3>Какие задачи создавать на этапах</h3>
-    <small>На первом этапе задача появится сразу при создании сделки. Срок 0 означает сегодня.</small>
+    <small>При переходе на выбранный этап менеджер получит задачу. Для первого этапа она появится при создании сделки. Срок 0 означает сегодня.</small>
     {rules.tasks.map((t,i)=><div key={i} className="crm-rule-task">
      <label>Этап<select value={t.stage} onChange={e=>task(i,{stage:e.target.value as CrmStage})}>
       {!stages.some(([k])=>k===t.stage)&&<option value={t.stage}>Этап в архиве</option>}
