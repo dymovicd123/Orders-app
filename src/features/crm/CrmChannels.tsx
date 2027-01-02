@@ -1,3 +1,4 @@
+import {CrmSourceBadge} from './CrmSourceBadge'
 import {useEffect,useRef,useState} from 'react'
 import {ActionConfirmationModal} from '../../components/dialogs/ActionConfirmationModal'
 import {crmChannels} from '../../../shared/crm-inbox'
@@ -78,7 +79,7 @@ export function CrmChannels({fetcher,config,open,automate}:Props){
    const p=config.pipelines.find(x=>x.id===a.pipelineId)
    return <article key={a.id} className="card crm-channel-profile">
     <div className="crm-channel-bar"><h3>{a.label}</h3><span className="crm-channel-state" data-on={a.state==='connected'}>{status(a)}</span></div>
-    <div>{label(a.channel)} · {p?p.name+(p.archived?' (архив)':''):'Воронка не выбрана'}</div>
+    <div><CrmSourceBadge source={a.channel}/> · {p?p.name+(p.archived?' (архив)':''):'Воронка не выбрана'}</div>
     {!archive&&a.draft&&<small>Сообщения пока не поступают. {p?'Осталось подключить аккаунт через сервис обмена сообщениями.':'Сначала выберите воронку для этого аккаунта.'}</small>}
     {!archive&&<>
      {!a.draft&&<><div className="crm-rule-pair"><small>Последнее входящее<br/>{time(a.lastIn)}</small><small>Последнее исходящее<br/>{time(a.lastOut)}</small></div>

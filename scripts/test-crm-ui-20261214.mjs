@@ -111,7 +111,20 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  check(inputFor('После ответа клиенту').value==='contacted'&&inputFor('Срок, часов').value==='4'&&inputFor('После оформления заказа').value==='won','automation options lost')
  await click('← Настройки');await click('Воронки и этапы');await until(()=>q('input[aria-label="Название этапа working"]'),'pipeline settings missing');await change(q('input[aria-label="Название этапа working"]'),'Обработка');await click('Ниже working');await click('Сохранить изменения');await click('Сделки');await until(()=>q('.crm-stage-working .crm-column-head').textContent.includes('Обработка'),'stage rename missing');check(document.querySelectorAll('.crm-column')[1].classList.contains('crm-stage-contacted'),'stage order not changed');
  await click('Список');await until(()=>q('.crm-list tbody tr'),'list missing')
- await click('Айгуль');await until(()=>q('.crm-deal-summary'),'detail missing');check(!inputFor('Этап'),'edit form exposed by default');await click('Редактировать сделку');await until(()=>inputFor('Этап'),'edit missing');await click('Задачи по сделке')
+ await click('Айгуль');await until(()=>q('.crm-deal-summary'),'detail missing');check(!inputFor('Этап'),'edit form exposed by default')
+ check(q('.crm-deal-summary [data-source=instagram]')?.textContent.includes('Instagram'),'source label missing')
+ await change(q('[aria-label="Сменить ответственного"]'),'12')
+ await click('Передать сделку')
+ await until(()=>window.calls.some(c=>c.method==='PATCH'&&c.body.ownerId===12&&c.body.revision===1)&&q('.crm-direct')&&!q('.crm-direct-save'),'owner not changed from deal')
+ await change(q('[aria-label="Сменить ответственного"]'),'11');await click('Передать сделку')
+ await until(()=>!q('.crm-direct-save'),'owner not restored')
+ await change(q('[aria-label="Сменить этап"]'),'working');await click('Сохранить изменения')
+ await until(()=>!q('.crm-direct-save')&&q('[aria-label="Сменить этап"]').value==='working','direct stage not applied')
+ await click('Редактировать сделку');await until(()=>inputFor('Этап'),'edit missing')
+ const fields=q('.crm-edit-fields .crm-fields'),footer=q('.crm-edit-footer')
+ fields.scrollTop=fields.scrollHeight
+ check(footer.getBoundingClientRect().top>=fields.getBoundingClientRect().bottom-1&&q('.crm-order-action').getBoundingClientRect().bottom<=fields.getBoundingClientRect().top+1,'order or save covered by editor')
+ await click('Задачи по сделке')
  await until(()=>q('.crm-task-panel .crm-task-row'),'task panel missing')
  await click('+ Задача');await change(inputFor('Новая задача'),'Тестовая самостоятельная задача');await click('Добавить задачу');await until(()=>[...document.querySelectorAll('.crm-task-row')].some(r=>r.textContent.includes('Тестовая самостоятельная задача')),'task creation missing')
  const rowTask=()=>[...document.querySelectorAll('.crm-task-row')].find(r=>r.textContent.includes('Тестовая самостоятельная задача'))
@@ -120,7 +133,7 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  await click('Создать заказ');check(window.orderSeeds[0]?.phone==='77001111111'&&window.orderSeeds[0]?.leadId&&window.orderSeeds[0]?.city==='Алматы','wrong handoff seed');await click('Открыть заказ');check(window.openedOrders[0]?.id===42,'linked order open missing')
  check(q('.crm-workspace.crm-focused')&&getComputedStyle(q('.crm-results-head')).display==='none','deal must have focused workspace')
  await change(inputFor('Этап'),'contacted')
- await click('Сохранить');await until(()=>window.calls.some(c=>c.method==='PATCH'&&c.body.stage==='contacted')&&q('.crm-deal-summary .crm-stage-pill')?.textContent.includes('Контакт установлен'),'stage save missing');await click('Редактировать сделку');await click('Заметки')
+ await click('Сохранить');await until(()=>window.calls.some(c=>c.method==='PATCH'&&c.body.stage==='contacted')&&q('.crm-deal-summary .crm-stage-pill')?.value==='contacted','stage save missing');await click('Редактировать сделку');await click('Заметки')
  await change(inputFor('Что интересует'),'Черновик')
  await change(inputFor('Новая заметка'),'Уточнили размер')
  await click('Добавить заметку');await until(()=>[...document.querySelectorAll('.crm-events p')].some(e=>e.textContent==='Уточнили размер'),'note missing')
@@ -134,7 +147,14 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  await change(inputFor('Ответственный'),'12')
  await click('Создать сделку');await until(()=>window.calls.some(c=>c.method==='POST'&&c.body.name==='Новый клиент'&&c.body.ownerId===12)&&q('.crm-deal-summary'),'create missing')
  await click('← К сделкам');await until(()=>!q('.crm-detail'),'detail not closed')
- await click('Сделки');await click('Распределение');await until(()=>q('.crm-distribution')?.textContent.includes('Нагрузка менеджеров'),'distribution missing');q('.crm-distribution .crm-bulk summary').click();await change(inputFor('Состояние'),'all');await until(()=>q('.crm-distribution-row'),'assigned rows missing');await click('Нераспределённые диалоги');await until(()=>window.calls.some(c=>c.path.includes('/api/crm/inbox?unassigned=1')),'unassigned inbox filter missing');
+ await click('Сделки');await click('Распределение сделок');await until(()=>q('.crm-distribution')?.textContent.includes('Нагрузка менеджеров'),'distribution missing');check(q('.crm-distribution .crm-segment button[aria-pressed=true]')?.textContent.includes('Все открытые'),'default filter hides assigned deals');await until(()=>q('.crm-distribution-row'),'assigned rows missing');check(document.querySelectorAll('.crm-distribution-row').length===2,'assigned deals missing')
+ q('.crm-route-selection input').click();await wait(50)
+ await change(q('[aria-label="Новый ответственный"]'),'11')
+ await click('Передать · 1');check(q('[role=alertdialog]'),'batch handoff missing confirmation')
+ await click('Отмена');await click('Снять выбор')
+ await click('Айгуль');await until(()=>q('.crm-direct'),'distribution detail missing')
+ await click('← К распределению');await until(()=>q('.crm-distribution-row'),'distribution lost after return')
+ await click('Нераспределённые диалоги');await until(()=>window.calls.some(c=>c.path.includes('/api/crm/inbox?unassigned=1')),'unassigned inbox filter missing');
  await click('Задачи');await until(()=>q('.crm-task-panel'),'tasks missing');await click('+ Задача');await change(q('[aria-label="Поиск сделки для задачи"]'),'Айгуль')
  await until(()=>q('.crm-task-picker div>button strong')?.textContent==='Айгуль','task deal picker missing')
  q('.crm-task-picker div>button strong').click()
@@ -180,11 +200,11 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  check(document.documentElement.scrollWidth<=window.innerWidth+2,'wide delay report')
  await click('Аккаунты');await until(()=>q('.crm-analytics').textContent.includes('Менеджер Б')&&q('.crm-analytics').textContent.includes('WhatsApp · Розница'),'account performance missing')
  check(document.documentElement.scrollWidth<=window.innerWidth+2,'wide channels report')
- await click('Менеджеры');await until(()=>q('.crm-analytics-table tbody tr'),'manager analytics missing');check(document.documentElement.scrollWidth<=window.innerWidth+2,'analytics page overflow');await click('Источники');await until(()=>q('.crm-analytics-table tbody tr'),'source analytics missing');await click('Заказы CRM');await until(()=>q('.crm-analytics').textContent.includes('Связанные заказы по дате заказа'),'order analytics missing');await click('Задачи и ответы');await until(()=>q('.crm-analytics').textContent.includes('Нет данных'),'missing response sample rendered as zero');q('.crm-analytics .crm-bulk summary').click();await change(q('select[aria-label="Источник аналитики CRM"]'),'telegram');await until(()=>window.calls.some(c=>c.path.includes('/api/crm/analytics?')&&c.path.includes('source=telegram'))&&q('.crm-analytics-tabs'),'analytics filter missing');
+ await click('Менеджеры');await until(()=>q('.crm-analytics-table tbody tr'),'manager analytics missing');check(document.documentElement.scrollWidth<=window.innerWidth+2,'analytics page overflow');await click('Источники');await until(()=>q('.crm-analytics-table tbody tr'),'source analytics missing');await click('Заказы CRM');await until(()=>q('.crm-analytics').textContent.includes('Заказы, оформленные в выбранный период'),'order analytics missing');await click('По дате обращения');check(q('.crm-analytics').textContent.includes('Все заказы по сделкам')&&!q('.crm-analytics').textContent.includes('Не складывать'),'sales switch missing');await click('Задачи и ответы');await until(()=>q('.crm-analytics').textContent.includes('Нет данных'),'missing response sample rendered as zero');q('.crm-analytics .crm-bulk summary').click();await change(q('select[aria-label="Источник аналитики CRM"]'),'telegram');await until(()=>window.calls.some(c=>c.path.includes('/api/crm/analytics?')&&c.path.includes('source=telegram'))&&q('.crm-analytics-tabs'),'analytics filter missing');
  const beforeDemo=window.calls.length;
  if(window.innerWidth<=820&&!btn('Демо-режим'))await click('Другие разделы CRM');await click('Демо-режим');await until(()=>q('.crm-shell[data-demo=true]')&&q('.crm-results-head button'),'demo workspace missing');if(window.innerWidth<=820)await click('Доска');await until(()=>document.querySelectorAll('.crm-lead').length>=10,'demo populated board missing')
  check(q('.crm-demo-banner').textContent.includes('Вымышленные данные'),'demo boundary missing')
- if(window.innerWidth<=820&&!btn('Аналитика'))await click('Другие разделы CRM');await click('Аналитика');await until(()=>q('.crm-analytics-stage'),'demo analytics missing');check(q('.crm-analytics').textContent.includes('Демонстрационные данные'),'demo analytics boundary missing');await click('Заказы CRM');await until(()=>q('.crm-analytics').textContent.includes('Заказы по обращениям за период'),'demo sales missing');await click('Сделки');
+ if(window.innerWidth<=820&&!btn('Аналитика'))await click('Другие разделы CRM');await click('Аналитика');await until(()=>q('.crm-analytics-stage'),'demo analytics missing');check(q('.crm-analytics').textContent.includes('Демонстрационные данные'),'demo analytics boundary missing');await click('Заказы CRM');await click('По дате обращения');await until(()=>q('.crm-analytics').textContent.includes('Все заказы по сделкам'),'demo sales missing');await click('Сделки');
  await click('Уведомления');await until(()=>q('.crm-notification-row'),'demo notifications missing');if(window.innerWidth<=820&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Права CRM');await until(()=>q('.crm-permission-row input'),'demo permissions missing');check(q('.crm-permission-row input').checked,'live permission leaked into demo');await click('Сделки');
  if(window.innerWidth<=820&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Воронки и этапы');await until(()=>q('input[aria-label="Название этапа working"]'),'demo pipeline settings missing');check(q('input[aria-label="Название этапа working"]').value==='В работе','live settings leaked into demo');await change(q('input[aria-label="Название этапа working"]'),'Демо обработка');await click('Сохранить изменения');await click('Сделки');await until(()=>q('.crm-stage-working .crm-column-head')?.textContent.includes('Демо обработка'),'demo pipeline not saved');
  await click('+ Создать воронку')
@@ -202,7 +222,7 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  await change(flow,flow.options[1].value)
  const stage=inputFor('Этап'),custom=[...stage.options].find(o=>o.text==='В бутике')
  check(custom,'custom stage missing');await change(stage,custom.value);await click('Сохранить')
- await until(()=>q('.crm-stage-pill')?.textContent.includes('Примерки · В бутике'),'deal move failed')
+ await until(()=>q('.crm-stage-pill')?.value===custom.value&&q('.crm-position')?.textContent.includes('Примерки'),'deal move failed')
  await click('← К сделкам')
  await until(()=>q('.crm-stage-'+custom.value+' .crm-lead'),'custom column empty')
  check(document.querySelectorAll('.crm-lead').length===1,'pipeline filter leaked')
@@ -215,10 +235,13 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  await until(()=>q('.crm-event')?.parentElement.textContent.includes('Примерки · В бутике'),'pipeline history missing')
  await click('Задачи по сделке');await until(()=>q('.crm-task-panel .crm-task-row'),'lost task after move')
  await click('Редактировать сделку');await change(inputFor('Воронка'),'default');await click('Сохранить')
- await until(()=>q('.crm-stage-pill')?.textContent.includes('Продажи · Новый лид'),'transfer back missing')
+ await until(()=>q('.crm-stage-pill')?.value==='new'&&q('.crm-position')?.textContent.includes('Продажи'),'transfer back missing')
  await click('← К сделкам')
  await until(()=>q('.crm-stage-new .crm-lead'),'missing default pipeline')
- await click('Сделки');await click('Распределение');await until(()=>q('.crm-distribution-row'),'demo distribution missing');const distributed=[...document.querySelectorAll('.crm-distribution-row')].find(r=>r.querySelector('button').textContent==='Айгуль');const distributionName=distributed.querySelector('button').textContent;await change(distributed.querySelector('select'),'9001');distributed.querySelector('.primary').click();await until(()=>![...document.querySelectorAll('.crm-distribution-row')].some(r=>r.querySelector('button').textContent===distributionName),'demo assignment not applied');await click('Сделки');await until(()=>q('.crm-stage-new .crm-lead'),'board missing after distribution');
+ await click('Сделки');await click('Распределение сделок');await until(()=>q('.crm-distribution-row'),'demo distribution missing');const distributed=[...document.querySelectorAll('.crm-distribution-row')].find(r=>r.querySelector('button').textContent==='Айгуль');const distributionName=distributed.querySelector('button').textContent;await change(distributed.querySelector('select'),'9001');distributed.querySelector('.primary').click();await until(()=>q('.crm-distribution [role=status]')&&[...document.querySelectorAll('.crm-distribution-row')].some(r=>r.querySelector('button').textContent===distributionName&&r.querySelector('select').value==='9001'),'demo assignment not applied')
+ const assigned=[...document.querySelectorAll('.crm-distribution-row')].find(r=>r.querySelector('button').textContent===distributionName)
+ await change(assigned.querySelector('select'),'9002');assigned.querySelector('.primary').click()
+ await until(()=>!q('.crm-distribution .crm-route-search button:last-child').disabled&&assigned.querySelector('select').value==='9002','demo reassignment failed');await click('Сделки');await until(()=>q('.crm-stage-new .crm-lead'),'board missing after distribution');
  q('.crm-stage-new .crm-lead').click();await until(()=>q('.crm-detail .crm-message'),'demo conversation missing in deal')
  await click('Задачи по сделке');await until(()=>q('.crm-task-panel .crm-task-row'),'demo task missing');await click('+ Задача');await change(inputFor('Новая задача'),'Локальная демо задача');await click('Добавить задачу');await until(()=>q('.crm-task-panel')?.textContent.includes('Локальная демо задача'),'demo task creation missing')
  const reply=q('textarea[aria-label="Тестовое сообщение"]')

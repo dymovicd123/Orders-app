@@ -1,3 +1,4 @@
+import {CrmSourceBadge} from './CrmSourceBadge'
 import {useEffect,useState} from 'react'
 import type {CrmStage} from '../../../shared/crm'
 import {crmChannels} from '../../../shared/crm-inbox'
@@ -48,7 +49,7 @@ export function CrmCustomerActivity({id,buyer,fetcher,admin,openThread,openDeal,
   {search&&<input aria-label="Найти контакт из переписки" placeholder="Имя в мессенджере" disabled={busy} value={query} onChange={e=>{reset();type(e.target.value)}}/>}
   {notice&&<small role="status">{notice}</small>}
   {rows.map(r=><div className="crm-activity-row" key={r.threadId||r.leadId}>
-   <div><strong>{r.threadId?contact(r):r.subject||r.name}</strong>
+   <div><strong>{r.threadId?<><CrmSourceBadge source={r.channel}/> {[r.account,r.contactName].filter(Boolean).join(' · ')}</>:r.subject||r.name}</strong>
     <small>{[date(r.at||r.lastAt),r.stage&&position(r.stage,r.pipelineId),r.owner,r.archived?'Архив':''].filter(Boolean).join(' · ')}</small>
    </div>
    <div className="crm-group-bar">
