@@ -11,7 +11,9 @@ export async function validateCrmOrderLink(db:D1Database,leadId:unknown,actor:Au
  if(phone&&phone!==customerPhone)throw new OrderInputValidationError('Телефон заказа не совпадает с контактом сделки CRM. Уточните контакт в сделке.')
  // Existing linked orders may have a different current customer after ERP correction.
  // Do not silently link an order for another buyer to the same deal.
- const existing=await db.prepare('SELECT DISTINCT c.phone_normalized AS phone FROM crm_order_links x JOIN customers c ON c.id=x.customer_id WHERE x.lead_id=? LIMIT 2').bind(leadId).all<{phone:string}>()
+ const existing=await db.prepare(`SELECT c.phone_normalized AS phone FROM crm_order_links x JOIN customers c ON c.id=x.customer_id WHERE x.lead_id=?
+ UNION SELECT c.phone_normalized FROM crm_conversations t JOIN crm_customer_contacts m ON t.contact_id=m.contact_id
+ LEFT JOIN customers c ON c.id=m.customer_id WHERE t.lead_id=?`).bind(leadId,leadId).all<{phone:string}>()
  if((existing.results||[]).some(x=>x.phone!==customerPhone))throw new OrderInputValidationError('Сделка уже связана с другим клиентом.')
  return {leadId,actorId:actor.id}
 }

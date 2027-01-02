@@ -34,7 +34,13 @@ let mockRules={revision:0,rules:{mode:'manual',members:[],accounts:[],schedule:f
 const mockManagement=createDemoManagement(leads,owners,[],mockTasks)
 const mockAnalytics=createDemoAnalytics(leads,owners,events,[],mockTasks)
 const mockDistribution=createDemoDistribution(leads,owners,()=>{})
-async function apiFetch(input,init={}){const u=new URL(input,location.href),p=u.searchParams,m=init.method||'GET',body=typeof init.body==='string'?JSON.parse(init.body):{},key=u.pathname.split('/')[4];window.calls.push({path:u.pathname+u.search,method:m,body});if(u.pathname==='/api/crm/channels'){
+async function apiFetch(input,init={}){const u=new URL(input,location.href),p=u.searchParams,m=init.method||'GET',body=typeof init.body==='string'?JSON.parse(init.body):{},key=u.pathname.split('/')[4];window.calls.push({path:u.pathname+u.search,method:m,body});
+ if(u.pathname==='/api/crm/bulk')return Response.json({ok:true,changed:body.items.length})
+ if(u.pathname==='/api/crm/customers/12'){
+  const row={threadId:convo.id,contactId:'person',contactName:customer.name,account:convo.accountLabel,channel:convo.channel,at:now}
+  return Response.json({ok:true,items:p.has('q')?[row]:[row,{leadId:id,name:customer.name,stage:'new',at:now}],more:false})
+ }
+ if(u.pathname==='/api/crm/channels'){
  if(m==='POST'&&!p.has('check'))profiles.push({...body,revision:1,draft:true,state:'disconnected',pending:0,failed:0,sending:0,uncertain:0})
  return Response.json({ok:true,accounts:profiles,issues:[],hasMore:false})
 }if(u.pathname==='/api/crm/automation'){
@@ -54,6 +60,10 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
 (async()=>{try{
  await until(()=>q('.crm-results-head button'),'workspace missing');if(window.innerWidth<=760){await until(()=>q('.crm-list'),'mobile CRM should default to table');await click('Доска')}await until(()=>q('.crm-stage-new .crm-lead'),'board missing')
  check(q('.crm-stage-new .crm-lead').textContent.includes('Айгуль'),'lead missing')
+ await click('Выбрать сделки');await click('Выбрать все');await change(q('[aria-label="Новые теги"]'),'VIP')
+ check(document.documentElement.scrollWidth<=window.innerWidth+2,'wide bulk toolbar')
+ await click('Применить');check(q('[role=alertdialog]')&&!window.calls.some(c=>c.path==='/api/crm/bulk'),'bulk before confirmation')
+ await click('Подтвердить действие');await until(()=>window.calls.some(c=>c.path==='/api/crm/bulk'&&c.body.tags[0]==='VIP'&&c.body.items[0].revision===1)&&q('.crm-stage-new .crm-lead'),'bulk missing')
  check(q('.crm-shell[data-workspace=crm] .crm-sidebar a[href="#orders"]'),'separate CRM workspace / return switch missing')
  check(document.querySelectorAll('.crm-column').length===5,'active stages missing');check(!q('.crm-nav button[aria-label="Права CRM"]')&&!q('.crm-nav button[aria-label="Распределение"]')&&q('.crm-bell'),'navigation not simplified')
  if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Каналы связи')
@@ -106,6 +116,11 @@ const change=async(el,v)=>{check(el,'missing field');const proto=el instanceof H
  window.inboxConnected=true;await click('Обновить');await until(()=>q('.crm-inbox-live .crm-conversation'),'server inbox missing');q('.crm-inbox-live .crm-conversation').click();await until(()=>q('.crm-chat-panel .crm-message')&&window.inboxRead===1,'live message and read cursor missing');
  await click('Клиент');await until(()=>q('.crm-quick-deal .crm-create-order'),'quick deal missing');await until(()=>!q('.crm-quick-deal .crm-create-order').disabled,'quick order unavailable');await change(q('select[aria-label="Этап в переписке"]'),'offer');await click('Сохранить этап');await until(()=>window.calls.some(c=>c.method==='PATCH'&&c.body.stage==='offer')&&!q('.crm-quick-deal .crm-create-order')?.disabled,'quick stage not saved');await change(q('select[aria-label="Этап в переписке"]'),'contacted');await click('Сохранить этап');await until(()=>window.calls.filter(c=>c.method==='PATCH'&&c.body.stage==='contacted').length>=2&&!q('.crm-quick-deal .crm-create-order')?.disabled,'quick stage not restored');await click('Закрыть сведения');await click('Ответить');await until(()=>q('.crm-reply-draft'),'reply missing');await change(q('textarea[aria-label="Сообщение клиенту"]'),'Проверка очереди');await click('Отправить');await until(()=>q('.crm-chat-panel').textContent.includes('В очереди'),'queued status missing');check(window.calls.some(c=>c.path==='/api/crm/inbox/thread-a/messages'&&c.body.replyToId==='message-a'),'reply request missing');await click('Открыть сделку');await until(()=>q('.crm-detail .crm-message')&&q('.crm-detail').textContent.includes('Проверка очереди'),'server timeline missing');await click('Закрыть');await until(()=>!q('.crm-detail'),'live deal did not close');window.inboxConnected=false;
  await click('Клиенты');await until(()=>q('.crm-customers .crm-conversation'),'customers missing');q('.crm-customers .crm-conversation').click();await until(()=>q('.crm-customer-detail').textContent.includes('O42'),'client order history missing');check(window.calls.some(c=>c.path.includes('/api/clients?')&&c.path.includes('salesChannel=retail')),'retail client filter missing');
+ await until(()=>q('.crm-average')&&document.querySelectorAll('.crm-activity-row').length===2,'customer conversations and deals missing')
+ check(document.documentElement.scrollWidth<=window.innerWidth+2,'wide customer profile')
+ await click('Привязать контакт');await click('Привязать');check(q('[role=alertdialog]'),'contact confirmation missing')
+ await click('Подтвердить действие');await until(()=>window.calls.some(c=>c.path==='/api/crm/customers/12'&&c.body.contactId==='person'&&c.body.action==='link'),'contact link missing')
+
  if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Хранилище');await until(()=>q('.crm-storage-file')&&q('.crm-storage-alert'),'storage usage warning missing');check(q('.crm-storage').textContent.includes('8.50 ГБ'),'storage bytes missing');check(q('.crm-storage-warning'),'sidebar storage warning missing');await click('Выбрать доступные');await click('Удалить выбранные');await until(()=>q('.crm-storage-confirm'),'delete confirmation missing');check(window.mediaFiles.length===1,'file deleted before confirmation');await click('Подтвердить удаление');await until(()=>!window.mediaFiles.length&&q('.crm-storage').textContent.includes('Освобождено'),'storage cleanup missing');
  if(window.innerWidth<=760&&!btn('Настройки CRM'))await click('Другие разделы CRM');await click('Настройки CRM');await click('Права CRM');await until(()=>q('.crm-permission-row input'),'permissions missing');const perm=q('.crm-permission-row input');perm.click();await click('Сохранить права');await until(()=>window.calls.some(c=>c.path==='/api/crm/permissions'&&c.method==='PATCH'&&c.body.mask===30),'permission not saved');
  await click('Уведомления');await until(()=>q('.crm-notification-row'),'notifications missing');await click('Отметить видимые прочитанными');await until(()=>q('.crm-management h3')?.textContent.includes('непрочитано 0'),'notifications not read');

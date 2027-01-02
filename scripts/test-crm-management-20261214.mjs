@@ -54,6 +54,7 @@ assert.equal((await call('permissions','PATCH',admin,{id:13,mask:0,revision:0}))
 assert.equal((await call('permissions','PATCH',admin,{id:11,mask:32,revision:0})).status,400)
 assert.equal((await ok('permissions','PATCH',admin,{id:11,mask:0,revision:0})).manager.revision,1)
 assert.equal((await call('permissions','PATCH',admin,{id:11,mask:31,revision:0})).status,409)
+assert.equal((await call('bulk','PATCH',one,{items:[{id,revision:1}],action:'tags',tags:['A']})).status,403)
 assert.equal((await ok('permissions/me','GET',one)).mask,0)
 for(const [path,method,body] of [['leads','POST',{id:crypto.randomUUID(),name:'X'}],['leads/'+id,'PATCH',{revision:1,stage:'working'}],['leads/'+id+'/notes','POST',{id:crypto.randomUUID(),body:'X'}],['tasks','POST',{id:crypto.randomUUID(),leadId:id,title:'X',dueDate:today}],['tasks/'+task,'PATCH',{revision:3,state:'done'}],['inbox/'+msg.conversationId+'/messages','POST',{id:crypto.randomUUID(),body:'X'}],['media/upload','PUT',{}]])assert.equal((await call(path,method,one,body)).status,403,path)
 assert.equal((await ok('leads/'+id,'GET',one)).lead.id,id)
@@ -137,3 +138,61 @@ assert.equal((await createAuto()).ownerId,11)
 assert.equal((await createAuto({ownerId:12})).ownerId,12)
 assert.equal(sql.prepare('SELECT count(*) n FROM crm_rule_history').get().n,4)
 console.log('CRM_RULES_CHANNEL_EXCLUSIVITY_SEPARATE_PIPELINES_PERMISSIONS_PASS')
+
+sql.exec("CREATE TABLE customers(id INTEGER PRIMARY KEY,phone_normalized TEXT,is_active INTEGER); INSERT INTO customers VALUES(31,'77000000001',1),(32,'77000000002',1)")
+const bulkA=crypto.randomUUID(),bulkB=crypto.randomUUID()
+for(const key of [bulkA,bulkB])await ok('leads','POST',admin,{id:key,name:'Тест',phone:'+7 (700) 000-00-01',ownerId:key===bulkA?11:12,details:{tags:['старый'],fields:[['Поле','Текст']]}})
+const items=[bulkA,bulkB].map(id=>({id,revision:1}))
+const batch={items,action:'tags',tags:['#VIP','vip']}
+assert.equal((await call('bulk','PATCH',one,batch)).status,409)
+assert.equal((await call('bulk','PATCH',one,{...batch,action:'owner',ownerId:11})).status,403)
+assert.equal((await call('bulk','PATCH',admin,{...batch,action:'archive'})).status,400)
+assert.equal((await call('bulk','PATCH',admin,{...batch,items:[items[0],items[0]]})).status,400)
+assert.equal((await ok('bulk','PATCH',admin,batch)).changed,2)
+assert.deepEqual((await ok('leads/'+bulkA)).lead.details,{tags:['старый','VIP'],fields:[['Поле','Текст']]})
+assert.equal((await ok('leads?tag=vip')).leads.filter(x=>items.some(i=>i.id===x.id)).length,2)
+items[0].revision=2
+assert.equal((await call('bulk','PATCH',admin,{items,action:'stage',stage:'offer'})).status,409)
+assert.equal((await ok('leads/'+bulkA)).lead.stage,'new')
+items[1].revision=2
+assert.equal((await ok('bulk','PATCH',admin,{items,action:'owner',ownerId:11})).changed,1)
+items[1].revision++
+assert.equal((await call('bulk','PATCH',one,{items,action:'stage',stage:'lost'})).status,400)
+assert.equal((await ok('bulk','PATCH',one,{items,action:'stage',stage:'won'})).changed,2)
+items.forEach(i=>i.revision++)
+await ok('bulk','PATCH',admin,{items,action:'archive'})
+assert.equal((await ok('leads?status=archived')).total,2)
+assert(!(await ok('leads?status=all')).leads.some(x=>x.id===bulkA))
+items.forEach(i=>i.revision++)
+await ok('bulk','PATCH',admin,{items,action:'restore'})
+assert.equal((await ok('leads?status=archived')).total,0)
+assert.equal((await ok('leads/'+bulkA)).lead.stage,'won')
+const profile='customers/31'
+assert.equal((await ok(profile,'GET',one)).items.length,2)
+assert.equal((await ok(profile,'GET',two)).items.length,0)
+assert.equal((await call(profile+'?q=','GET',one)).status,403)
+sql.exec("INSERT INTO crm_channel_accounts VALUES('ig','instagram','Direct','profile-ig','connected')")
+for(const account of ['account','ig']){
+ const thread=await ingestCrmMessage(db,{accountId:account,eventId:'client',threadId:'client',contactId:'client',contactName:'Покупатель',messageId:'client',direction:'in',body:'Тест',kind:'text',occurredAt:new Date().toISOString()})
+ sql.prepare('UPDATE crm_conversations SET lead_id=? WHERE id=?').run(bulkA,thread.conversationId)
+}
+const choices=(await ok(profile+'?q=ПОКУПАТЕЛЬ')).items
+assert.equal(choices.length,2)
+for(const {contactId} of choices){
+ const link={action:'link',contactId}
+ assert.equal((await call(profile,'PATCH',one,link)).status,403)
+ assert.equal((await call('customers/32','PATCH',admin,link)).status,409)
+ await ok(profile,'PATCH',admin,link)
+ assert.equal((await call(profile,'PATCH',admin,link)).status,409)
+}
+assert.equal((await ok(profile,'GET',one)).items.filter(x=>x.threadId).length,2)
+assert.equal((await ok(profile,'GET',two)).items.length,0)
+const linkedContacts=(await ok(profile)).items.filter(x=>x.linkId)
+assert.equal(linkedContacts.length,2)
+for(const {linkId,contactId} of linkedContacts){
+ await ok(profile,'PATCH',admin,{action:'unlink',linkId,contactId})
+ assert.equal((await call(profile,'PATCH',admin,{action:'unlink',linkId,contactId})).status,409)
+}
+assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM crm_customer_log').get().n,4)
+assert.equal((await ok(profile)).items.filter(x=>x.threadId).length,2)
+console.log('CRM_BULK_ARCHIVE_RESTORE_SCOPE_HISTORY_CONTACTS_PASS')

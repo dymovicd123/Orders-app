@@ -332,3 +332,21 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
  .crm-automation .crm-rule-pair label{line-height:1.35}
  .crm-shell .crm-rule-head:last-child{padding-bottom:14px}
 }
+
+/* Customer history and multi-selection */
+.crm-shell .crm-group-bar{display:flex;flex-flow:row wrap;align-items:center;gap:6px;min-width:0}
+.crm-shell .crm-group-bar>input,.crm-shell .crm-group-bar>select{flex:1 1 155px;min-width:0;max-width:100%;width:auto}
+.crm-bulk,.crm-bulk-box,.crm-activity{display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.crm-bulk{gap:4px}
+.crm-bulk-box,.crm-shell .crm-bulk-row{background:var(--crm-panel);border-radius:8px;border:1px solid var(--crm-border);padding:10px 12px}
+.crm-bulk-box>.crm-group-bar:first-child{justify-content:space-between}
+.crm-shell .crm-bulk-row{display:flex;flex-flow:row nowrap;align-items:center;gap:12px;cursor:pointer;overflow-wrap:anywhere;font-weight:400}
+.crm-shell .crm-bulk-row input[type=checkbox]{width:18px;height:18px;min-height:0;flex:none;margin:0;accent-color:var(--crm-accent)}
+.crm-shell .crm-bulk-row:has(:checked){background:var(--crm-hover);border-color:var(--crm-accent)}
+.crm-bulk small,.crm-activity small{display:block;color:var(--crm-muted);font-size:12px}
+.crm-activity{padding-block:5px 8px;border-bottom:1px solid var(--crm-border)}
+.crm-activity-row{display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between;gap:6px;padding:8px;background:var(--crm-soft);border-radius:6px;overflow-wrap:anywhere}
+.crm-activity-row>div:first-child{flex:1 1 180px;min-width:0}
+.crm-customer-metrics>.crm-average{grid-column:1/-1}
+@media(min-width:1150px){.crm-customer-detail .crm-customer-metrics{grid-template-columns:repeat(5,minmax(0,1fr))}.crm-customer-detail .crm-average{grid-column:auto}}
+@media(max-width:760px){.crm-shell .crm-filter-new .crm-status-switch button{flex:1 1 auto;padding-inline:5px!important;font-size:12px!important;white-space:nowrap;min-width:0}.crm-shell .crm-results-head .crm-tabs{width:100%}.crm-results-head .crm-tabs button:first-child{margin-right:auto}.crm-group-bar>.primary{flex:auto}}

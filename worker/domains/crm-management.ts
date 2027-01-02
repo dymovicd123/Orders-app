@@ -14,6 +14,7 @@ export async function readCrmMask(db:D1Database,user:AuthUser):Promise<number>{
  return row.mask
 }
 export function crmWritePermission(path:string,method:string):CrmPermission|null{
+ if(path==='/api/crm/bulk'&&method==='PATCH')return 'edit'
  if(path==='/api/crm/leads'&&method==='POST')return 'create'
  if(/^\/api\/crm\/leads\/[^/]+$/.test(path)&&method==='PATCH')return 'edit'
  if(/^\/api\/crm\/leads\/[^/]+\/notes$/.test(path)&&method==='POST')return 'notes'

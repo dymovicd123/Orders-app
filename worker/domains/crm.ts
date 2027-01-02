@@ -1,3 +1,5 @@
+import {customerActivity} from './crm-customer-activity.ts'
+import {bulkDeals} from './crm-bulk.ts'
 import {handleChannels} from './crm-channels.ts'
 import {handleAutomation} from './crm-automation.ts'
 import {emptyDetails,parseDetails,searchableDetails,tagKey} from '../../shared/crm-details.ts'
@@ -74,6 +76,9 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
  if(url.pathname.startsWith('/api/crm/inbox'))return handleCrmInboxRoute(db,request,user)
  try{
  const method=request.method,path=url.pathname,s=scope(user)
+ const profile=path.match(/^\/api\/crm\/customers\/(\d+)$/)
+ if(profile)return await customerActivity(db,user,request,Number(profile[1]),pageOffset(url.searchParams.get('offset')))
+ if(path==='/api/crm/bulk'&&method==='PATCH')return await bulkDeals(db,user,request,ownerSql)
  if(path==='/api/crm/contact-matches'&&method==='POST'){
   const b=await request.json() as {phone?:unknown}
   const phone=crmContactPhone(b?.phone)
@@ -126,9 +131,10 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
   if(tag){clauses.push("EXISTS (SELECT 1 FROM json_each(l.details_json,'$.tagKeys') WHERE value=?)");args.push(tag)}
   if(pipeline){clauses.push('l.pipeline_id=?');args.push(pipeline)}
   if(stage){clauses.push('COALESCE(l.custom_stage,l.stage)=?');args.push(stage)}
+  clauses.push(status==='archived'?'l.archived=1':'l.archived=0')
   if(status==='active')clauses.push("l.stage NOT IN ('won','lost')")
   else if(status==='closed')clauses.push("l.stage IN ('won','lost')")
-  else if(status!=='all')error('Неверный статус.')
+  else if(status!=='all'&&status!=='archived')error('Неверный статус.')
   if(source){if(!crmSources.some(x=>x[0]===source))error('Неверный источник.');clauses.push('l.source=?');args.push(source)}
   if(ownerFilter){if(user.role!=='admin')return response('Недостаточно прав.',403);if(ownerFilter==='unassigned')clauses.push('l.owner_user_id IS NULL');else{const n=Number(ownerFilter);if(!Number.isSafeInteger(n)||n<=0)error('Неверный ответственный.');clauses.push('l.owner_user_id=?');args.push(n)}}
   if(task){if(!['today','overdue','upcoming'].includes(task))error('Неверный срок.');clauses.push("l.stage NOT IN ('won','lost') AND l.due_date<>'' AND l.due_date "+(task==='today'?'=':task==='overdue'?'<':'>')+' ?');args.push(businessDate())}
@@ -172,7 +178,7 @@ export async function handleCrmRoute(db:D1Database,request:Request,user:AuthUser
   if(input.revision!==lead.revision)return response('Обращение уже изменено. Обновите карточку.',409)
   const f=await fields(db,{...lead,...input},lead),assigned=input.ownerId===undefined||input.ownerId===lead.ownerId?lead.ownerId:await owner(db,user,input.ownerId)
   if(user.role!=='admin'&&input.ownerId!==undefined&&input.ownerId!==user.id)return response('Назначение ответственного доступно администратору.',403)
-  const result=await db.prepare(`UPDATE crm_leads AS l SET name=?,phone=?,source=?,stage=?,custom_stage=?,pipeline_id=?,details_json=?,owner_user_id=?,search_text=?,subject=?,next_action=?,due_date=?,loss_reason=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND (SELECT revision FROM crm_pipeline_settings WHERE id=1)=? AND `+s.sql+ ' RETURNING revision').bind(f.name,f.phone,f.source,f.base,f.custom,f.pipelineId,f.detailsJson,assigned,f.searchText,f.subject,crmClosed(f.stage)?'':f.nextAction,crmClosed(f.stage)?'':f.dueDate,f.lossReason,new Date().toISOString(),user.id,user.displayName||user.login,id,lead.revision,f.configRevision,...s.args).first<{revision:number}>()
+  const result=await db.prepare(`UPDATE crm_leads AS l SET archived=CASE WHEN ? IN ('won','lost') THEN archived ELSE 0 END,name=?,phone=?,source=?,stage=?,custom_stage=?,pipeline_id=?,details_json=?,owner_user_id=?,search_text=?,subject=?,next_action=?,due_date=?,loss_reason=?,revision=revision+1,updated_at=?,actor_id=?,actor_name=? WHERE l.id=? AND l.revision=? AND (SELECT revision FROM crm_pipeline_settings WHERE id=1)=? AND `+s.sql+ ' RETURNING revision').bind(f.base,f.name,f.phone,f.source,f.base,f.custom,f.pipelineId,f.detailsJson,assigned,f.searchText,f.subject,crmClosed(f.stage)?'':f.nextAction,crmClosed(f.stage)?'':f.dueDate,f.lossReason,new Date().toISOString(),user.id,user.displayName||user.login,id,lead.revision,f.configRevision,...s.args).first<{revision:number}>()
   if(!result)return response('Обращение уже изменено. Обновите карточку.',409)
   return json({ok:true,lead:await getLead(db,user,id)})
  }

@@ -14,7 +14,8 @@ export async function readCrmLeadCustomer(db:D1Database,lead:CrmLead){
  LEFT JOIN retained_order_summaries s ON s.original_order_id=x.order_id AND s.external_id=x.order_ref AND s.sales_channel='retail' AND o.id IS NULL
  WHERE x.lead_id=? ORDER BY x.created_at DESC,x.order_id DESC LIMIT 51`).bind(lead.id).all<CrmLinkedOrder&{customerId:number}>()
  const rows=links.results||[]
- const identities=await db.prepare('SELECT DISTINCT customer_id AS customerId FROM crm_order_links WHERE lead_id=? LIMIT 2').bind(lead.id).all<{customerId:number}>()
+ const identities=await db.prepare(`SELECT customer_id AS customerId FROM crm_order_links WHERE lead_id=?
+ UNION SELECT m.customer_id FROM crm_customer_contacts m JOIN crm_conversations c ON c.contact_id=m.contact_id WHERE c.lead_id=? LIMIT 2`).bind(lead.id,lead.id).all<{customerId:number}>()
  const ids=(identities.results||[]).map(x=>x.customerId)
  let customerId:number|null=null,ambiguous=false
  if(phone){
