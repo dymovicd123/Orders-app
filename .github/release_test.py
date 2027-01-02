@@ -60,6 +60,13 @@ class Guards(unittest.TestCase):
                 r['ensure_crm_channels'](targets['branch2'], db.execute)
             self.assertEqual(tuple(db.execute('SELECT state,mode,revision FROM crm_channel_status').fetchone()),
                              ('connected', 'enabled', 0))
+            with self.assertRaises(ValueError):
+                r['ensure_crm_customers'](targets['main'], lambda _: self.fail('Unexpected main DB call'))
+            if partial:
+                db.execute('ALTER TABLE crm_leads ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
+            for _ in range(2):
+                r['ensure_crm_customers'](targets['branch2'], db.execute)
+            self.assertEqual(db.execute('SELECT archived FROM crm_leads').fetchone()[0], 0)
             db.close()
 
     def test_bindings(self):

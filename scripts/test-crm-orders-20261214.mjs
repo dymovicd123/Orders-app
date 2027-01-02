@@ -123,6 +123,18 @@ try{
  const all=(await api('/api/crm/leads/'+leadId+'/customer')).data;assert.equal(all.customer.client.orderCount,2);assert.equal(all.linkedOrders.length,1)
  const second=(await api('/api/orders','POST',{...payload('second'),crmLeadId:leadId},201)).data;assert(second.orderId!==created.orderId);assert.equal((await api('/api/crm/leads/'+leadId+'/customer')).data.linkedOrders.length,2)
  const social=(await api('/api/crm/leads/'+unknownId+'/customer')).data;assert.equal(social.customer,null,'digits in a social handle must not identify a buyer')
+ const profile='/api/crm/customers/'+detail.customer.client.id
+ sqlite.exec("INSERT INTO crm_channel_accounts VALUES('ig','instagram','Direct','instagram-id','connected'); INSERT INTO crm_contacts VALUES('contact','Buyer','buyer','2027-01-02')")
+ sqlite.prepare("INSERT INTO crm_conversations VALUES('thread','ig','direct','contact',?,'2027-01-02')").run(unknownId)
+ await api(profile,'PATCH',{action:'link',contactId:'contact'})
+ const activity=(await api(profile)).data.items
+ assert.equal(activity.filter(x=>!x.threadId).length,2)
+ assert.equal((await api('/api/crm/leads/'+unknownId+'/customer')).data.customer.client.id,detail.customer.client.id)
+ const beforeMismatch=counts()
+ await api('/api/orders','POST',{...payload('linked-mismatch'),crmLeadId:unknownId,customerPhone:'77019990002'},400)
+ assert.deepEqual({...counts()},{...beforeMismatch})
+ await api(profile,'PATCH',{action:'unlink',contactId:'contact',linkId:activity.find(x=>x.threadId==='thread').linkId})
+ assert.equal((await api('/api/crm/leads/'+unknownId+'/customer')).data.customer,null)
  await api('/api/orders','POST',{...payload('unknown-contact'),crmLeadId:unknownId,customerPhone:'77019990002',customerName:'New contact'},201)
  const linked=(await api('/api/crm/leads/'+unknownId+'/customer')).data;assert.equal(linked.customer.client.phone,'77019990002');assert.equal(linked.linkedOrders.length,1)
  const beforeWrong=counts();await api('/api/orders','POST',{...payload('wrong-buyer'),crmLeadId:unknownId,customerPhone:'77019990003'},400);assert.deepEqual({...counts()},{...beforeWrong})

@@ -213,6 +213,33 @@ def ensure_crm_channels(target, execute):
     print('CRM channels schema verified on', target['name'], flush=True)
 
 
+def ensure_crm_customers(target, execute):
+    require(target == TARGETS['branch2'] and target['db'] != TARGETS['main']['db'], 'Wrong CRM target')
+    file = Path(__file__).resolve().parent.parent / 'migrations/0170_crm_customers.sql'
+    require(hashlib.sha256(file.read_bytes()).hexdigest() ==
+            '2e6323d9cc091440b821d2386a20a73d6cb51ef439b95fb88f236b749b89535a', 'Unexpected CRM customers schema')
+    expected = {'crm_customer_contacts', 'idx_crm_customer_contacts', 'crm_customer_log',
+                'crm_customer_linked', 'crm_customer_unlink', 'crm_archive_log', 'archived'}
+
+    def schema():
+        return {row['name'] for row in execute("""SELECT name FROM pragma_table_info('crm_leads')
+                UNION ALL SELECT name FROM sqlite_master WHERE name LIKE 'crm_%' OR name LIKE 'idx_crm_%'""")}
+
+    have = schema()
+    if expected.issubset(have):
+        return
+    require({'crm_contacts', 'crm_leads', 'crm_events', 'crm_channel_status'}.issubset(have), 'Missing CRM tables')
+    statement = ''
+    for line in file.read_text().splitlines(True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            if 'ADD COLUMN archived ' not in statement or 'archived' not in have:
+                execute(statement)
+            statement = ''
+    require(expected.issubset(schema()), 'Incomplete CRM customers schema')
+    print('CRM customers schema verified on', target['name'], flush=True)
+
+
 def main(branch, mode):
     target, env = TARGETS[branch], os.environ
     require(mode in ('config', 'dry', 'publish', 'inspect'), 'Invalid mode')
@@ -246,6 +273,7 @@ def main(branch, mode):
             ensure_crm_positions(target, execute)
             ensure_crm_automation(target, execute)
             ensure_crm_channels(target, execute)
+            ensure_crm_customers(target, execute)
             ensure_head(branch)
         cmd = ['node_modules/.bin/wrangler', 'versions', command, '--name', target['worker'],
                '--config', str(config), '--message', branch + ' ' + env['GITHUB_SHA'], *args]
