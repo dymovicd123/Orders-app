@@ -136,3 +136,6 @@
 .crm-task-picker small {display:block;color:var(--crm-muted)}
 html[data-orders-theme="dark"] .crm-shell .data-table thead th {color:var(--crm-text)!important;background:var(--crm-soft)!important}
 html[data-orders-theme="dark"] .crm-shell :is(input,textarea)::placeholder {color:var(--crm-muted);opacity:1}
+@media(max-width:640px) {
+  .crm-shell .crm-filter-new .crm-search-field {flex:1 0 100%}
+}
