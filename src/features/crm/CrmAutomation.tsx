@@ -16,7 +16,7 @@ async function request(fetcher:Fetcher,id:string,body?:{rules:Rules;revision:num
  if(!res.ok||!value.ok||value.pipelineId!==id)throw Error(value.message||'Не удалось загрузить правила.')
  return value as Automation
 }
-export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config:PipelineConfig;initialId:string}){
+export function CrmAutomation({fetcher,config,initialId,channelSetup}:{channelSetup:string;fetcher:Fetcher;config:PipelineConfig;initialId:string}){
  const [id,setId]=useState(initialId),[saved,setSaved]=useState<Automation|null>(null),[rules,setRules]=useState<Rules|null>(null)
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0)
  const [pending,setPending]=useState<string|null>(null)
@@ -46,7 +46,11 @@ export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config
   }}>{config.pipelines.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
   <button className="secondary compact" type="button" disabled={busy} onClick={()=>{if(dirty)setPending(id);else setReload(x=>x+1)}}>Обновить</button></div>
   {saved&&rules&&saved.pipelineId===id?<fieldset disabled={busy}>
-   <section className="card"><h3>Распределение новых сделок</h3>
+   {!!saved.accounts.length&&<section className="card crm-account-rules"><h3>Создавать сделки из диалогов</h3>
+    {channelSetup&&<small>Выберите воронку выше, отметьте аккаунт и сохраните правила.</small>}
+    {saved.accounts.map(a=><label className="crm-rule-check" data-selected={a.id===channelSetup} key={a.id}><input type="checkbox" disabled={!!a.otherPipeline} checked={rules.accounts.includes(a.id)} onChange={()=>change({accounts:toggle(rules.accounts,a.id)})}/>{a.name}{a.otherPipeline?' · Уже в воронке «'+pipelineFor(config,a.otherPipeline).name+'»':''}</label>)}
+   </section>}
+   <section className="card crm-half-rule"><h3>Распределение новых сделок</h3>
     <label>Способ назначения<select value={rules.mode} onChange={e=>change({mode:e.target.value as Rules['mode']})}>
      <option value="manual">Вручную</option><option value="round">По очереди</option><option value="load">Меньше открытых сделок</option>
     </select></label>
@@ -59,8 +63,8 @@ export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config
     </>}
     {rules.members.filter(m=>!saved.managers.some(x=>x.id===m)).map(m=><button type="button" key={m} className="secondary compact" onClick={()=>change({members:toggle(rules.members,m)})}>Убрать недоступного менеджера №{m}</button>)}
    </section>
-   <section className="card"><h3>Ожидание ответа</h3>
-    <small>Через сколько минут напомнить о сообщении без ответа. Укажите 0, чтобы отключить.</small>
+   <section className="card crm-half-rule"><h3>Если клиент ждёт ответа</h3>
+    <small>Через сколько минут напомнить о сообщении. 0 отключает напоминание.</small>
     <div className="crm-rule-pair">
      <label>Менеджеру<input type="number" min="0" max="1440" required value={Number.isNaN(rules.managerMinutes)?"":rules.managerMinutes} onChange={e=>change({managerMinutes:e.target.valueAsNumber})}/></label>
      <label>Администратору<input type="number" min="0" max="1440" required value={Number.isNaN(rules.adminMinutes)?"":rules.adminMinutes} onChange={e=>change({adminMinutes:e.target.valueAsNumber})}/></label>
@@ -80,11 +84,9 @@ export function CrmAutomation({fetcher,config,initialId}:{fetcher:Fetcher;config
     </div>)}
     {unused&&<button type="button" className="secondary compact" onClick={()=>change({tasks:[...rules.tasks,{stage:unused[0],title:'',days:0}]})}>+ Добавить задачу</button>}
    </section>
-   {!!saved.accounts.length&&<section className="card"><h3>Создавать сделки из диалогов</h3>
-    {saved.accounts.map(a=><label className="crm-rule-check" key={a.id}><input type="checkbox" disabled={!!a.otherPipeline} checked={rules.accounts.includes(a.id)} onChange={()=>change({accounts:toggle(rules.accounts,a.id)})}/>{a.name}{a.otherPipeline?' · '+pipelineFor(config,a.otherPipeline).name:''}</label>)}
-   </section>}
   </fieldset>:!error&&<p>Загрузка…</p>}
-  <div className="card crm-rule-head"><button type="submit" className="primary" disabled={!dirty||busy||!!(rules&&rules.mode!=='manual'&&!rules.members.length)}>Сохранить правила</button>
+  <div className="card crm-rule-head crm-save-rules"><button type="submit" className="primary" disabled={!dirty||busy||!!(rules&&rules.mode!=='manual'&&!rules.members.length)}>Сохранить правила</button>
+  {dirty&&!busy&&!error&&<small>Есть несохранённые изменения</small>}
   {notice&&<span role="status">{notice}</span>}{error&&<span role="alert" className="error">{error}</span>}</div>
   <ActionConfirmationModal message={pending?'Отменить несохранённые изменения правил?':null} onDecision={confirmed=>{
    if(confirmed&&pending){

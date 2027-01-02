@@ -75,15 +75,15 @@ export function CrmImportPreview({fetcher,config}:Props){
  const missing=kinds.filter(k=>!current?.present.has(k))
  return <div className="crm-amo">
   <section className="card">
-   <div className="crm-amo-line"><h3>Проверка выгрузки amoCRM</h3><span className="crm-amo-chip">Без переноса</span></div>
-   <p>Файлы обрабатываются только в браузере. При выходе из раздела предпросмотр и выбранные соответствия сбросятся.</p>
+   <div className="crm-amo-line"><h3>Проверка данных из amoCRM</h3><span className="crm-amo-chip">Без переноса</span></div>
+   <p>Начните с примера или выберите файл. Данные останутся в браузере до выхода из раздела.</p>
    <div className="crm-group-bar">
     <button type="button" className="primary" disabled={busy} onClick={()=>preview(amoExample,false,true)}>Проверить на примере</button>
     {fileButton()}
     <button type="button" className="secondary compact" onClick={()=>download('amo-example',amoExample)}>Скачать пример</button>
     {base&&<button type="button" className="secondary compact" disabled={busy} onClick={reset}>Очистить</button>}
    </div>
-   <small>Сводный JSON по образцу · до 12 МБ на файл и 50 000 записей суммарно. Для тестов используйте вымышленные данные.</small>
+   <details className="crm-method"><summary>Какой файл подходит</summary><p>Сводный JSON по образцу, до 12 МБ на файл и 50 000 записей суммарно. Для проверки используйте вымышленные данные.</p></details>
    {error&&<div className="error" role="alert">{error}</div>}
    {staffError&&<p role="alert">Не удалось получить список менеджеров. <button className="secondary compact" onClick={()=>reload(n=>n+1)}>Повторить</button></p>}
    {!config&&<small>Ожидаем настройки воронок.</small>}
