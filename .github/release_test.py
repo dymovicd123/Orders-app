@@ -67,6 +67,12 @@ class Guards(unittest.TestCase):
             for _ in range(2):
                 r['ensure_crm_customers'](targets['branch2'], db.execute)
             self.assertEqual(db.execute('SELECT archived FROM crm_leads').fetchone()[0], 0)
+            db.executescript(Path('migrations/0156_crm_order_links.sql').read_text())
+            with self.assertRaises(ValueError):
+                r['ensure_crm_progress'](targets['main'], lambda _: self.fail('Unexpected main DB call'))
+            for _ in range(2):
+                r['ensure_crm_progress'](targets['branch2'], db.execute)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM crm_progress_log').fetchone()[0], 0)
             db.close()
 
     def test_bindings(self):

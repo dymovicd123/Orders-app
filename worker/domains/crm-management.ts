@@ -91,7 +91,15 @@ function notificationQuery(user:AuthUser){
  args.push(...scopeArgs)
  // D1 accepts at most five terms in each compound SELECT.
  const waiting=parts.pop()
- const cte='WITH base_alerts AS ('+parts.join(' UNION ALL ')+'), alerts AS (SELECT * FROM base_alerts UNION ALL '+waiting+')'
+ const stalled=`SELECT 'stalled:'||k.entry||':'||t.hours,'stalled',l.id,NULL,
+  'Превышен срок этапа «'||t.label||'»',l.name||' · на этапе '||
+  CAST((unixepoch('now')-unixepoch(k.entered))/3600 AS INTEGER)||' ч из '||t.hours,
+  strftime('%Y-%m-%dT%H:%M:%fZ',k.entered,'+'||t.hours||' hours'),1
+  FROM crm_stage_limits t JOIN crm_leads l ON l.pipeline_id=t.pipeline_id AND COALESCE(l.custom_stage,l.stage)=t.stage
+  JOIN crm_stage_clock k ON k.id=l.id WHERE ${active} AND ${leadScope}
+  AND unixepoch(k.entered)+t.hours*3600<=unixepoch('now')`
+ args.push(...scopeArgs)
+ const cte='WITH base_alerts AS ('+parts.join(' UNION ALL ')+'), alerts AS (SELECT * FROM base_alerts UNION ALL '+waiting+' UNION ALL '+stalled+')'
  return {cte,args}
 }
 export async function handleCrmNotifications(db:D1Database,request:Request,user:AuthUser):Promise<Response>{

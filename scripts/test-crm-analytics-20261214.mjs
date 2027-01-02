@@ -1,3 +1,4 @@
+import {automationFixture} from './crm-automation-fixture.mjs'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
@@ -16,6 +17,7 @@ sql.exec(`PRAGMA foreign_keys=ON;
 for(const f of ['0155_crm_foundation.sql','0156_crm_order_links.sql','0157_crm_inbox.sql','0159_crm_tasks.sql','0160_crm_pipeline_settings.sql','0161_crm_management.sql','0162_crm_analytics_indexes.sql','0162_crm_analytics_indexes.sql'])sql.exec(readFileSync('migrations/'+f,'utf8'))
 sql.exec(readFileSync('migrations/0166_crm_positions.sql','utf8'))
 sql.exec(readFileSync('migrations/0167_crm_details.sql','utf8'))
+automationFixture(sql)
 const stmt=(q,args=[])=>({q,args,bind(...v){return stmt(q,v)},async all(){return{success:true,results:sql.prepare(q).all(...args)}},async first(){return sql.prepare(q).get(...args)||null},async run(){return{success:true,meta:{changes:Number(sql.prepare(q).run(...args).changes)}}}})
 const db={prepare:q=>stmt(q),async batch(ss){sql.exec('SAVEPOINT analytics_test');try{const r=[];for(const s of ss)r.push(await s.all());sql.exec('RELEASE analytics_test');return r}catch(e){sql.exec('ROLLBACK TO analytics_test; RELEASE analytics_test');throw e}}}
 const admin={id:20,role:'admin',login:'admin',displayName:'Админ'},one={id:11,role:'manager',managerId:1,employeeRole:'Менеджер',login:'one',displayName:'А'},two={...one,id:12,managerId:2,login:'two'},stock={...one,id:13,managerId:3,employeeRole:'Завсклад'}
@@ -63,7 +65,24 @@ const path='analytics?from='+from+'&to='+today
 const call=async(user=admin,suffix='',method='GET')=>{const r=await handleCrmRoute(db,new Request('https://local.invalid/api/crm/'+path+suffix,{method}),user);return {status:r.status,data:await r.json()}}
 const ok=async(user=admin,suffix='')=>{const r=await call(user,suffix);assert.equal(r.status,200,JSON.stringify(r.data));return r.data}
 assert.equal((await call(null)).status,401);assert.equal((await call(stock)).status,403);assert.equal((await call(one,'&owner=12')).status,403);assert.equal((await call(admin,'','POST')).status,405)
-let r=await ok();assert.deepEqual([r.summary.leads,r.summary.open,r.summary.won,r.summary.lost],[4,2,1,1]);assert.equal(r.summary.withOrders,2);assert.equal(r.summary.orders,3);assert.equal(r.summary.excludedOrders,4);assert.equal(r.summary.totalAmount,60000);assert.equal(r.summary.receivedAmount,56000);assert.equal(r.summary.debtAmount,4000);assert.equal(r.summary.returnAmount,1500)
+sql.prepare("INSERT INTO crm_rules VALUES('default',1,?,20,?)").run(JSON.stringify({limits:[{stage:'contacted',hours:1}]}),at(0))
+let r=await ok();
+assert.equal(r.progress.automation.wonSeconds,4200)
+assert.equal(r.progress.delayed.length,1)
+assert.equal(r.progress.delayed[0].id,c)
+assert.equal(r.progress.stages.find(s=>s.stage==='contacted').overdue,1)
+assert.equal(r.progress.accounts.length,1)
+assert.deepEqual([r.progress.accounts[0].threads,r.progress.accounts[0].answered,r.progress.accounts[0].replySeconds],[2,1,600])
+assert.equal(r.progress.authors.length,1)
+assert.equal(r.progress.authors[0].messages,1)
+assert.equal(r.progress.authors[0].actorId,null)
+assert.equal((await ok(one)).progress.authors,undefined)
+assert.equal((await ok(one)).progress.delayed.length,0)
+sql.prepare("UPDATE crm_messages SET origin='crm',actor_id=12 WHERE id='r1'").run()
+assert.equal((await ok(admin,'&owner=11')).progress.authors[0].actorId,12)
+assert.equal((await ok(admin,'&owner=12')).progress.authors.length,0)
+sql.prepare("UPDATE crm_messages SET origin='provider',actor_id=NULL WHERE id='r1'").run()
+assert.deepEqual([r.summary.leads,r.summary.open,r.summary.won,r.summary.lost],[4,2,1,1]);assert.equal(r.summary.withOrders,2);assert.equal(r.summary.orders,3);assert.equal(r.summary.excludedOrders,4);assert.equal(r.summary.totalAmount,60000);assert.equal(r.summary.receivedAmount,56000);assert.equal(r.summary.debtAmount,4000);assert.equal(r.summary.returnAmount,1500)
 assert.equal(r.periodOrders.orders,3);assert.equal(r.periodOrders.totalAmount,70000)
 assert.deepEqual([r.summary.tasksOpen,r.summary.tasksOverdue,r.summary.tasksDone,r.summary.contactsOverdue],[2,1,1,0])
 assert.deepEqual([r.summary.threads,r.summary.answered,r.summary.replySeconds],[2,1,600])

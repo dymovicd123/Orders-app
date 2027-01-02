@@ -240,6 +240,36 @@ def ensure_crm_customers(target, execute):
     print('CRM customers schema verified on', target['name'], flush=True)
 
 
+def ensure_crm_progress(target, execute):
+    require(target == TARGETS['branch2'] and target['db'] != TARGETS['main']['db'], 'Wrong CRM target')
+    file = Path(__file__).resolve().parent.parent / 'migrations/0171_crm_progress.sql'
+    require(hashlib.sha256(file.read_bytes()).hexdigest() ==
+            '49b0a8bff179db7b8d17f5d0fbb0c57e1e8fa3957cedad0aa6241c154de2ae28', 'Unexpected CRM progress schema')
+    expected = {'crm_progress_stages', 'crm_stage_limits', 'crm_stage_clock', 'crm_progress_log',
+                'crm_progress_targets', 'crm_progress_apply', 'crm_progress_order', 'crm_reply_targets',
+                'crm_progress_sent', 'crm_progress_confirmed', 'crm_initial_task'}
+
+    def schema():
+        return {r['name'] for r in execute("SELECT name FROM sqlite_master "
+                                           "WHERE name LIKE 'crm_%' OR name LIKE 'idx_crm_%'")}
+
+    have = schema()
+    if expected.issubset(have):
+        return
+    require({'crm_order_links', 'crm_messages', 'crm_position_events', 'crm_enabled_rules', 'crm_tasks'}.issubset(have),
+            'Missing CRM progress tables')
+    statement = ''
+    for line in file.read_text().splitlines(True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            execute(statement)
+            statement = ''
+    require(expected.issubset(schema()), 'Incomplete CRM progress schema')
+    execute('SELECT seq,target FROM crm_reply_targets LIMIT 0')
+    execute('SELECT entered,hours FROM crm_stage_clock JOIN crm_stage_limits USING(pipeline_id,stage) LIMIT 0')
+    print('CRM progress schema verified on', target['name'], flush=True)
+
+
 def main(branch, mode):
     target, env = TARGETS[branch], os.environ
     require(mode in ('config', 'dry', 'publish', 'inspect'), 'Invalid mode')
@@ -274,6 +304,7 @@ def main(branch, mode):
             ensure_crm_automation(target, execute)
             ensure_crm_channels(target, execute)
             ensure_crm_customers(target, execute)
+            ensure_crm_progress(target, execute)
             ensure_head(branch)
         cmd = ['node_modules/.bin/wrangler', 'versions', command, '--name', target['worker'],
                '--config', str(config), '--message', branch + ' ' + env['GITHUB_SHA'], *args]
