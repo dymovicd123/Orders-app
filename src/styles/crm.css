@@ -366,3 +366,33 @@ html[data-orders-theme="dark"] .crm-shell{--crm-bg:#151b23;--crm-panel:#202833;-
  .crm-progress .crm-analytics-metric:last-child:nth-child(odd){grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px}
  .crm-progress .crm-analytics-metric:last-child strong{white-space:nowrap}
 }
+
+/* Local import preview */
+.crm-amo,.crm-shell .crm-amo section.card,.crm-amo-flow{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;min-height:0;align-content:start}
+.crm-amo{max-width:960px;width:100%;overflow-wrap:anywhere}
+.crm-shell .crm-amo section.card{padding:14px}
+.crm-amo h3,.crm-amo p{margin:0}
+.crm-amo small{display:block;font-size:12px;color:var(--crm-muted);line-height:1.5}
+.crm-amo-line{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.crm-amo-chip{background:var(--crm-hover);color:var(--crm-accent);border-radius:6px;padding:4px 8px;font-weight:600}
+.crm-shell .crm-amo-file{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;min-height:34px;color:var(--crm-text);border:1px solid var(--crm-border);background:var(--crm-panel);border-radius:6px;padding:6px 12px;font-size:13px;font-weight:600}
+.crm-shell .crm-amo-file input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.crm-amo-file:focus-within{outline:2px solid var(--crm-accent)}
+.crm-amo-stats,.crm-amo-options,.crm-amo-record{display:grid;gap:8px;grid-template-columns:repeat(5,minmax(0,1fr))}
+.crm-shell .crm-amo-stats button.secondary{display:grid;gap:6px;background:var(--crm-soft);text-align:left;min-width:0;white-space:normal;align-content:space-between}
+.crm-amo-stats strong{font-size:20px}
+.crm-shell .crm-amo-stats button[aria-pressed=true]{background:var(--crm-hover);border-color:var(--crm-accent);color:var(--crm-accent)}
+.crm-amo-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+.crm-amo-flow,.crm-amo-record{border-top:1px solid var(--crm-border);padding-top:10px}
+.crm-amo-record{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:center}
+.crm-amo-flow>label{max-width:460px}
+.crm-amo label{min-width:0;display:grid;gap:4px}
+.crm-amo select{min-width:0;max-width:100%;width:100%}
+@media(max-width:780px){
+ .crm-amo-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .crm-shell .crm-amo-stats button:last-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between}
+ .crm-amo-options,.crm-amo-record{grid-template-columns:minmax(0,1fr)}
+ .crm-shell .crm-amo section.card{padding:10px}
+ .crm-amo .crm-group-bar>*{flex:1 1 auto}
+ .crm-shell .crm-amo-file{min-height:42px}
+}
