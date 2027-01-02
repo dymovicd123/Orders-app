@@ -8,7 +8,7 @@ type Props={
  fetcher:(input:RequestInfo|URL,init?:RequestInit)=>Promise<Response>
  config:PipelineConfig
  open:(conversation:string)=>void
- automate:(pipeline:string)=>void
+ automate:(pipeline:string,account:string)=>void
 }
 const label=(id:string)=>crmChannels.find(([c])=>c===id)?.[1]||'Другой канал'
 const time=(s:string|null)=>s?new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Almaty',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(s)):'—'
@@ -49,13 +49,18 @@ export function CrmChannels({fetcher,config,open,automate}:Props){
   try{
    await api('',create?'POST':'PATCH',change)
    setEdit(null);setArchive(false);await load()
-   setNotice(create?'Канал добавлен. Выберите воронку и отметьте аккаунт в разделе «Создавать сделки из диалогов».':'Изменения сохранены')
+   setNotice(create?'Аккаунт добавлен. Выберите, куда будут поступать новые сделки.':'Изменения сохранены')
   }catch(e){setError(errorText(e))}finally{setBusy(false);lock.current=false}
  }
  return <section className="crm-channels">
+  {!archive&&<ol className="crm-channel-steps">
+   <li><b>Добавьте аккаунт</b><small>По одному на каждый номер или страницу.</small></li>
+   <li><b>Выберите воронку</b><small>Отметьте аккаунт в правилах и сохраните их.</small></li>
+   <li><b>Проверьте связь</b><small>После подключения через сервис обмена сообщениями здесь появится статус «Подключён».</small></li>
+  </ol>}
   <div className="crm-channel-bar"><h3>Аккаунты</h3>
    <button type="button" className="primary" disabled={busy||!!edit||!data} onClick={()=>{setEdit(draft());setNotice('');setError('')}}>+ Добавить канал</button>
-   <button type="button" className="secondary" disabled={busy||!!edit} onClick={()=>void load(account,0,true)}>Проверить очередь</button>
+   <button type="button" className="secondary" disabled={busy||!!edit} onClick={()=>void load(account,0,true)}>Проверить доставку</button>
    {(archive||data?.accounts.some(a=>a.mode==='archived'))&&<button type="button" className="secondary" disabled={busy||!!edit} onClick={()=>setArchive(!archive)}>{archive?'К активным':'Архив'}</button>}
   </div>
   {error&&<p role="alert" className="error">{error}</p>}{notice&&<p role="status">{notice}</p>}
@@ -64,23 +69,24 @@ export function CrmChannels({fetcher,config,open,automate}:Props){
    <label>Название аккаунта<input required maxLength={64} disabled={busy} placeholder="Например, Розница" value={edit.label} onChange={e=>setEdit({...edit,label:e.target.value})}/></label>
    <button type="submit" className="primary" disabled={busy||!edit.label.trim()}>{current?'Сохранить':'Добавить'}</button>
    <button type="button" className="secondary" disabled={busy} onClick={()=>setEdit(null)}>Отмена</button>
-   {!current&&<small>Для приёма и отправки сообщений понадобится подключение сервиса.</small>}
+   {!current&&<small>Здесь вы задаёте название для команды. Авторизация в мессенджере выполняется отдельно.</small>}
   </form>}
   {!data&&busy&&<p>Загрузка…</p>}
   {data&&!visible.length&&!edit&&<div className="card crm-channel-empty"><h3>{archive?'Архив пуст':'Добавьте первый канал'}</h3>
-   {!archive&&<span>Для каждого номера или страницы можно выбрать свою воронку и менеджеров.</span>}</div>}
+   {!archive&&<span>Укажите, например, «WhatsApp · Розница», чтобы менеджеры видели, откуда пришло сообщение.</span>}</div>}
   <div className="crm-channel-cards">{visible.map(a=>{
    const p=config.pipelines.find(x=>x.id===a.pipelineId)
    return <article key={a.id} className="card crm-channel-profile">
     <div className="crm-channel-bar"><h3>{a.label}</h3><span className="crm-channel-state" data-on={a.state==='connected'}>{status(a)}</span></div>
     <div>{label(a.channel)} · {p?p.name+(p.archived?' (архив)':''):'Воронка не выбрана'}</div>
+    {!archive&&a.draft&&<small>Сообщения пока не поступают. {p?'Осталось подключить аккаунт через сервис обмена сообщениями.':'Сначала выберите воронку для этого аккаунта.'}</small>}
     {!archive&&<>
      {!a.draft&&<><div className="crm-rule-pair"><small>Последнее входящее<br/>{time(a.lastIn)}</small><small>Последнее исходящее<br/>{time(a.lastOut)}</small></div>
      <div className="crm-channel-counts"><span>В очереди <b>{a.pending}</b></span><span>Отправка <b>{a.sending}</b></span><span>Ошибки <b>{a.failed}</b></span><span>Без подтверждения <b>{a.uncertain}</b></span></div></>}
     </>}
     <div className="crm-channel-bar">
      {!archive&&<>
-      <button type="button" className="secondary compact" disabled={busy||!!edit} onClick={()=>automate(p&&!p.archived?p.id:'default')}>{p?'Настроить правила':'Выбрать воронку'}</button>
+      <button type="button" className={p?'secondary compact':'primary'} disabled={busy||!!edit} onClick={()=>automate(p&&!p.archived?p.id:'default',a.id)}>{p?'Настроить правила':'Выбрать воронку'}</button>
       <button type="button" className="secondary compact" disabled={busy||!!edit} onClick={()=>{setEdit(profile(a));requestAnimationFrame(()=>document.querySelector<HTMLInputElement>('.crm-channel-edit input')?.focus());setNotice('');setError('')}}>Переименовать</button>
       {!a.draft&&<button type="button" className="secondary compact" disabled={busy||!!edit} onClick={()=>setConfirm({...profile(a),mode:a.mode==='paused'?'enabled':'paused'})}>{a.mode==='paused'?'Возобновить':'Приостановить'}</button>}
      </>}
@@ -88,7 +94,7 @@ export function CrmChannels({fetcher,config,open,automate}:Props){
     </div>
    </article>
   })}</div>
-  {data&&!!data.accounts.length&&!archive&&<section className="card crm-channel-issues">
+  {data&&(data.issues.length>0||data.accounts.some(a=>!a.draft))&&!archive&&<section className="card crm-channel-issues">
    <div className="crm-channel-bar"><h3>Проблемы доставки</h3>
     <select aria-label="Аккаунт для проверки" disabled={busy} value={account} onChange={e=>void load(e.target.value)}><option value="">Все аккаунты</option>{visible.map(a=><option key={a.id} value={a.id}>{label(a.channel)} · {a.label}</option>)}</select>
    </div>

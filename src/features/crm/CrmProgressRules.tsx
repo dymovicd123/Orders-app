@@ -25,11 +25,11 @@ export function CrmProgressRules({rules,change,stages,won}:Props){
     {destination('replyStage','После ответа клиенту')}
     {destination('orderStage','После оформления заказа')}
    </div>
-   <small>Ответ с подтверждением отправки переводит сделку с первого этапа. Связанный заказ может продвинуть открытую сделку вперёд. Каждое правило срабатывает один раз на сделку.</small>
+   <small>Ответ переводит сделку только с первого этапа после подтверждения отправки. Заказ продвигает открытую сделку вперёд. Каждый переход срабатывает один раз.</small>
    {rules.orderStage==='won'&&<strong className="crm-progress-warn">Сделка закроется при оформлении заказа, до оплаты и отправки.</strong>}
   </section>
   <section className="card"><h3>Сроки на этапах</h3>
-   <small>Если сделка задержится на этапе, менеджер и администратор увидят напоминание в CRM. Срок считается в календарных часах с момента перехода.</small>
+   <small>Если сделка задержится, напомним менеджеру и администратору. Считаем часы с момента перехода, включая выходные.</small>
    {limits.map((item,i)=><div className="crm-rule-limit" key={i}>
     <label>Этап<select value={item.stage} onChange={e=>edit(i,{stage:e.target.value as CrmStage})}>
      {!stages.some(([key])=>key===item.stage)&&<option value={item.stage}>Этап в архиве</option>}

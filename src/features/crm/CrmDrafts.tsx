@@ -1,6 +1,23 @@
-import {createContext,useContext,useLayoutEffect,useState} from 'react'
+import {createContext,useContext,useSyncExternalStore} from 'react'
 import {memoryKey,recall,forget,remember,smallScreen} from '../../components/mobile/workspaceMemory'
-export const CrmActor=createContext({userId:0,demo:false})
+// Share text only within the current workspace. Attachments stay with their composer.
+export function createReplies(){
+  const values=new Map<string,string>()
+  const listeners=new Set<()=>void>()
+  return {
+    get:(key:string)=>values.get(key),
+    set(key:string,value:string){
+      if(!key)return
+      values.set(key,value)
+      listeners.forEach(update=>update())
+    },
+    subscribe(update:()=>void){
+      listeners.add(update)
+      return ()=>{listeners.delete(update)}
+    }
+  }
+}
+export const CrmActor=createContext({userId:0,demo:false,replies:createReplies()})
 export function useCrmStore(){
   const {userId,demo}=useContext(CrmActor)
   const key=(id:string)=>memoryKey(userId,(demo?'demo.':'inbox.')+id)
@@ -11,13 +28,12 @@ export function useCrmStore(){
 }
 export function useReply(id:string){
   const store=useCrmStore()
-  const [text,update]=useState(()=>store.get<string>(id)||'')
-  useLayoutEffect(()=>{update(store.get<string>(id)||'')},[id])
-  return [text,(next:string)=>{update(next);store.put(id,next)}] as const
+  const {replies}=useContext(CrmActor)
+  const text=useSyncExternalStore(replies.subscribe,()=>replies.get(id)??store.get<string>(id)??'')
+  return [text,(next:string)=>{store.put(id,next);replies.set(id,next)}] as const
 }
 export function ReplyPreview({id,preview}:{id:string;preview?:string|null}){
-  const store=useCrmStore()
-  const reply=store.get<string>(id)
+  const [reply]=useReply(id)
   return reply?<span className="crm-saved"><b>Черновик</b> · {reply}</span>:<span>{preview}</span>
 }
 export function fitReply(field:HTMLTextAreaElement|null){

@@ -1,0 +1,138 @@
+/* Visible priorities in the workspace. Segmented controls represent a choice. */
+.crm-shell button.primary:hover:enabled {background:#11498e}
+.crm-shell :is(button.secondary,button.primary):focus-visible,
+.crm-shell :is(input,select,textarea):focus-visible {outline:2px solid var(--crm-accent);outline-offset:2px}
+.crm-shell .crm-sidebar .crm-nav button.crm-nav-active {box-shadow:inset 3px 0 var(--crm-accent)}
+.crm-shell .crm-workspace {width:100%;max-width:1320px;justify-self:center}
+.crm-shell[data-view="pipeline"] .crm-workspace:not(.crm-focused) {max-width:1640px}
+.crm-shell .crm-top h1 {overflow-wrap:anywhere}
+.crm-shell .crm-workspace > :is(.crm-task-panel,.crm-distribution,.crm-analytics,.crm-channels,.crm-automation,.crm-storage,.crm-settings-home) {width:100%;max-width:1000px;min-width:0}
+.crm-shell :is(.crm-segment,.crm-inbox-tools,.crm-tabs) button.primary,
+.crm-shell button.secondary[aria-pressed=true] {
+  background:var(--crm-hover);color:var(--crm-accent);border-color:color-mix(in srgb,var(--crm-accent) 52%,var(--crm-border))
+}
+.crm-shell .crm-detail-nav button:last-child,
+.crm-shell button:is(.crm-flow-add,.crm-deal-task-toggle,.crm-edit-deal,.crm-buyer-back),
+.crm-shell :is(.crm-write-tools,.crm-customer-order,.crm-task-row>div:first-child,.crm-list) button.secondary {
+  color:var(--crm-accent);background:var(--crm-hover);border-color:transparent
+}
+.crm-shell button.crm-reload {font-size:20px;line-height:1;min-width:36px;padding:6px}
+.crm-shell .crm-chat-header {flex-wrap:wrap}
+.crm-shell .crm-chat-header>div {overflow-wrap:anywhere;min-width:min(140px,100%)}
+.crm-shell .crm-chat-header small,.crm-shell .crm-history-title small {font-size:12px}
+.crm-shell .crm-chat-header .crm-full-deal-link {min-height:38px}
+.crm-shell .crm-write-tools {display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.crm-write-tools:has(.crm-template-list) .crm-template-tools {flex:1 0 100%}
+.crm-shell .crm-write-tools button {font-size:12px;padding:6px 9px}
+.crm-shell .crm-inbox .crm-conversation.is-selected {box-shadow:inset 3px 0 var(--crm-accent)}
+.crm-shell .crm-chat-stream,.crm-shell .crm-history .crm-events {min-height:90px}
+.crm-shell .crm-message {line-height:1.48;font-size:14px}
+.crm-shell .crm-message small {font-size:11px}
+.crm-shell button.crm-lead:hover {border-color:var(--crm-accent)}
+.crm-shell .crm-lead-next {color:var(--crm-accent);font-size:12px}
+.crm-shell .crm-flow-bar {margin:0;align-items:end}
+.crm-shell .crm-flow-bar label {font-size:12px;font-weight:600}
+.crm-shell .crm-detail:has(.crm-detail-create) {max-width:670px;width:100%}
+.crm-shell .crm-deal-summary :is(small,.crm-stage-pill),.crm-shell .crm-fields label {font-size:13px}
+.crm-shell .crm-task-panel>label {max-width:280px}
+.crm-shell .crm-task-panel .crm-task-row {align-items:center}
+.crm-shell .crm-task-row small {margin-block:4px;color:var(--crm-muted)}
+.crm-shell .crm-task-row small.crm-overdue {color:var(--crm-warning)}
+.crm-shell .crm-task-actions button:first-child {color:var(--crm-accent)}
+.crm-shell .crm-task-actions button.primary {color:white}
+.crm-shell .crm-buyer-back {display:none}
+@media(min-width:821px) {
+  .crm-shell {--crm-room:max(480px,calc(100dvh - 90px))}
+  .crm-shell[data-demo=true] {--crm-room:max(450px,calc(100dvh - 158px))}
+  .crm-shell .crm-inbox {height:var(--crm-room);grid-template-rows:minmax(0,1fr)}
+  .crm-shell .crm-inbox .crm-conversations {display:flex;flex-direction:column;min-height:0;overflow:auto}
+  .crm-shell .crm-inbox .crm-conversation-list {min-height:110px;max-height:none}
+  .crm-shell .crm-inbox :is(.crm-chat-panel,.crm-demo-chat) {min-height:0;overflow:auto}
+  .crm-shell .crm-inbox .crm-inbox-deal {max-height:none}
+  .crm-shell .crm-inbox .crm-chat-stream {max-height:none;flex:1 1 100px}
+  .crm-shell .crm-inbox .crm-demo-chat>:not(.crm-chat-stream) {flex-shrink:0}
+  .crm-shell .crm-detail-grid:not(.crm-detail-create) {height:var(--crm-room);grid-template-rows:minmax(0,1fr)}
+  .crm-shell .crm-detail-grid:not(.crm-detail-create)>:is(.crm-detail-info,.crm-history) {min-height:0;overflow:auto}
+  .crm-shell .crm-detail-grid .crm-events {max-height:none}
+  .crm-shell .crm-customers {height:var(--crm-room);min-height:0;grid-template-columns:minmax(240px,30%) minmax(0,1fr)}
+  .crm-shell .crm-customers>div {overflow:auto;min-height:0}
+  .crm-shell .crm-workspace>.crm-task-panel .crm-task-row {grid-template-columns:minmax(0,1fr) auto}
+  .crm-shell .crm-task-history {grid-column:1/-1}
+  .crm-shell .crm-workspace>.crm-task-panel>.crm-muted {text-align:left;margin:0}
+}
+@media(max-width:820px) {
+  .crm-shell .crm-sidebar .crm-nav button.crm-nav-active {box-shadow:inset 0 3px var(--crm-accent)}
+  .crm-shell .crm-buyer-open>.crm-customers-list,
+  .crm-shell .crm-customers:not(.crm-buyer-open)>.crm-customer-detail {display:none}
+  .crm-shell .crm-customers .crm-customers-list {max-height:none}
+  .crm-shell .crm-buyer-back {display:block;margin-bottom:12px}
+  .crm-shell .crm-write-tools button {min-height:36px}
+  .crm-shell .crm-focused .crm-top {position:sticky;top:0;background:var(--crm-bg);z-index:4;padding-block:5px}
+  .crm-shell .crm-detail-nav button:last-child {min-height:36px;font-size:13px}
+}
+
+/* Settings, reports and admin tools */
+.crm-shell .crm-settings-home {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr));gap:14px}
+.crm-shell .crm-settings-home>.card {display:grid;align-content:start;gap:0;padding:6px 15px;min-width:0}
+.crm-settings-home h3 {font-size:16px;margin:10px 4px}
+.crm-shell button.crm-setting-tile {
+  display:flex;align-items:center;gap:12px;text-align:left;padding:16px 5px;
+  color:var(--crm-text);background:transparent;box-shadow:none;border:0;border-top:1px solid var(--crm-border);
+  border-radius:0;white-space:normal;font-size:15px
+}
+.crm-shell button.crm-setting-tile:enabled:hover {background:var(--crm-hover)}
+.crm-setting-tile span {color:var(--crm-accent);font-size:22px}
+.crm-setting-tile span:first-child {flex:0 0 32px;text-align:center;font-size:14px;line-height:32px;border-radius:10px;background:var(--crm-hover)}
+.crm-settings-home section+section .crm-setting-tile span:first-child {display:none}
+.crm-setting-tile div {flex:1}
+.crm-setting-tile small {display:block;font-size:13px;font-weight:400;color:var(--crm-muted);margin-top:3px}
+.crm-shell .crm-workspace summary {cursor:pointer;color:var(--crm-accent);font-weight:600}
+.crm-shell .crm-workspace details[open]>summary {margin-bottom:8px}
+.crm-shell .crm-workspace .crm-method summary {color:var(--crm-muted)}
+.crm-shell .crm-workspace [role=status]:not(.crm-muted) {color:var(--crm-accent);font-weight:600}
+.crm-shell .crm-channel-steps {list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));padding:14px;gap:12px;margin:0;background:var(--crm-hover);border-radius:12px;counter-reset:step}
+.crm-channel-steps li {counter-increment:step;display:grid;column-gap:9px;grid-template-columns:auto 1fr;align-content:start}
+.crm-channel-steps li:before {content:counter(step);color:var(--crm-accent);font-weight:700;width:28px;line-height:28px;text-align:center;background:var(--crm-panel);border-radius:50%;grid-row:1/3;align-self:start}
+.crm-channel-steps small {font-size:13px;margin-top:3px}
+.crm-shell .crm-channel-state[data-on=false] {color:var(--crm-warning)}
+.crm-shell .crm-automation .crm-rule-check[data-selected=true] {background:var(--crm-hover);border-radius:7px;padding:10px}
+.crm-shell .crm-automation .crm-save-rules {position:sticky;z-index:3;bottom:var(--crm-mobile-nav,8px);box-shadow:0 -3px 12px #1635590b}
+.crm-shell .crm-automation section>button.secondary {color:var(--crm-accent);background:var(--crm-hover)}
+.crm-shell .crm-distribution-panel .crm-muted {text-align:left;padding:0}
+.crm-shell .crm-storage {padding:0}
+.crm-shell .crm-storage-types {display:flex;gap:14px;flex-wrap:wrap}
+.crm-shell .crm-storage-types>div {border:0;padding:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:6px}
+.crm-shell .crm-storage small {font-size:12px}
+.crm-shell .crm-storage-options[open] {display:grid;gap:8px}
+.crm-shell .crm-storage-options .card {padding:12px;display:flex;align-items:center;flex-flow:row wrap;gap:12px}
+.crm-shell .crm-storage-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.crm-shell .crm-storage-filters>input {grid-column:1/-1}
+.crm-shell .crm-storage-file {background:var(--crm-panel)}
+.crm-shell .crm-storage-file:has(:checked) {background:var(--crm-hover);border-color:var(--crm-accent)}
+.crm-shell .crm-storage-file input[type=checkbox] {width:18px;height:18px;accent-color:var(--crm-accent)}
+.crm-shell .crm-analytics-headline .crm-analytics-metric {background:var(--crm-hover);border-color:transparent}
+.crm-shell .crm-analytics-headline .crm-analytics-metric strong {color:var(--crm-accent)}
+.crm-shell .crm-analytics .crm-analytics-bar {height:7px}
+.crm-shell .crm-management,.crm-shell .crm-amo {max-width:1000px}
+@media(min-width:1080px) {
+  .crm-shell .crm-storage-filters {grid-template-columns:1.4fr 1fr 1.1fr 1fr 1fr}
+  .crm-shell .crm-storage-filters>input {grid-column:auto}
+}
+@media(max-width:820px) {
+  .crm-shell .crm-filter-new>button.crm-reload {flex:0 0 40px;min-height:38px}
+  .crm-shell .crm-demo-banner span {flex:1 1 140px;line-height:1.25}
+  .crm-shell .crm-demo-banner button {margin:0}
+  .crm-shell .crm-flow-bar,.crm-shell .crm-filter-new {gap:6px}
+  .crm-shell .crm-flow-bar .crm-flow-actions button {font-size:12px;padding-inline:5px}
+  .crm-shell .crm-workspace>.crm-top .crm-page-title {flex:1 1 min-content}
+  .crm-shell .crm-workspace>.crm-top .crm-page-title h1 {word-break:normal;overflow-wrap:break-word}
+  .crm-shell .crm-filter-new .crm-status-switch {order:1}
+  .crm-shell .crm-filter-new .crm-extra-filters {order:2}
+}
+
+.crm-shell .crm-task-picker {display:grid;gap:8px;max-width:620px;min-width:0}
+.crm-shell .crm-task-picker>div:last-of-type {display:grid;max-height:35dvh;overflow:auto;gap:6px}
+.crm-shell .crm-task-picker>div:last-of-type button {text-align:left;overflow-wrap:anywhere;white-space:normal}
+.crm-task-picker small {display:block;color:var(--crm-muted)}
+html[data-orders-theme="dark"] .crm-shell .data-table thead th {color:var(--crm-text)!important;background:var(--crm-soft)!important}
+html[data-orders-theme="dark"] .crm-shell :is(input,textarea)::placeholder {color:var(--crm-muted);opacity:1}
