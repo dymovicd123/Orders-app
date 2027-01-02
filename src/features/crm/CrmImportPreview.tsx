@@ -75,7 +75,7 @@ export function CrmImportPreview({fetcher,config}:Props){
  const missing=kinds.filter(k=>!current?.present.has(k))
  return <div className="crm-amo">
   <section className="card">
-   <div className="crm-amo-line"><h3>Проверка данных из amoCRM</h3><span className="crm-amo-chip">Без переноса</span></div>
+   <div className="crm-amo-line"><h3>1. Проверка данных из amoCRM</h3><span className="crm-amo-chip">Без переноса</span></div>
    <p>Начните с примера или выберите файл. Данные останутся в браузере до выхода из раздела.</p>
    <div className="crm-group-bar">
     <button type="button" className="primary" disabled={busy} onClick={()=>preview(amoExample,false,true)}>Проверить на примере</button>
@@ -105,10 +105,10 @@ export function CrmImportPreview({fetcher,config}:Props){
     <small>Пропущено повторов — {current.repeated} · устаревших версий — {current.stale}</small>
     <small>Этапов — {plan.counts.stages} · тегов — {plan.counts.tags} · дополнительных полей — {plan.counts.fields}</small>
     {!!missing.length&&<small>В файле отсутствуют разделы — {missing.map(k=>groups[k]).join(', ')}.</small>}
-    <small>Сообщения и описания вложений отложены до проверки доступа к истории каналов. Сверка с действующей базой не выполняется.</small>
+    <small>Проверка охватывает только выбранные файлы. Переписки и вложения в неё не входят.</small>
    </section>
    {!!(owners.length||flows.length)&&<section className="card">
-    <h3>Сопоставление</h3>
+    <h3>2. Менеджеры, воронки и этапы</h3>
     {!!owners.length&&<><strong>Ответственные</strong><div className="crm-amo-options">{owners.map(choice)}</div></>}
     {flows.map(flow=><div key={flow.key} className="crm-amo-flow">
      <strong>Воронка и этапы</strong>

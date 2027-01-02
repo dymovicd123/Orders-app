@@ -46,11 +46,11 @@ export function CrmAutomation({fetcher,config,initialId,channelSetup}:{channelSe
   }}>{config.pipelines.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
   <button className="secondary compact" type="button" disabled={busy} onClick={()=>{if(dirty)setPending(id);else setReload(x=>x+1)}}>Обновить</button></div>
   {saved&&rules&&saved.pipelineId===id?<fieldset disabled={busy}>
-   {!!saved.accounts.length&&<section className="card crm-account-rules"><h3>Создавать сделки из диалогов</h3>
+   {!!saved.accounts.length&&<section className="card crm-account-rules"><h3>Из каких каналов создавать сделки</h3>
     {channelSetup&&<small>Выберите воронку выше, отметьте аккаунт и сохраните правила.</small>}
     {saved.accounts.map(a=><label className="crm-rule-check" data-selected={a.id===channelSetup} key={a.id}><input type="checkbox" disabled={!!a.otherPipeline} checked={rules.accounts.includes(a.id)} onChange={()=>change({accounts:toggle(rules.accounts,a.id)})}/>{a.name}{a.otherPipeline?' · Уже в воронке «'+pipelineFor(config,a.otherPipeline).name+'»':''}</label>)}
    </section>}
-   <section className="card crm-half-rule"><h3>Распределение новых сделок</h3>
+   <section className="card crm-half-rule"><h3>Кому назначать новые сделки</h3>
     <label>Способ назначения<select value={rules.mode} onChange={e=>change({mode:e.target.value as Rules['mode']})}>
      <option value="manual">Вручную</option><option value="round">По очереди</option><option value="load">Меньше открытых сделок</option>
     </select></label>
@@ -71,7 +71,7 @@ export function CrmAutomation({fetcher,config,initialId,channelSetup}:{channelSe
     </div>
    </section>
    <CrmProgressRules stages={stages} rules={rules} change={change} won={pipeline.stages.find(([key])=>key==='won')?.[1]||'Успешно'}/>
-   <section className="card"><h3>Задачи при переходе на этап</h3>
+   <section className="card"><h3>Какие задачи создавать на этапах</h3>
     <small>На первом этапе задача появится сразу при создании сделки. Срок 0 означает сегодня.</small>
     {rules.tasks.map((t,i)=><div key={i} className="crm-rule-task">
      <label>Этап<select value={t.stage} onChange={e=>task(i,{stage:e.target.value as CrmStage})}>
